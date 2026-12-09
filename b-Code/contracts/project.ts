@@ -1,0 +1,173 @@
+import type {VideoProject} from '../src/engine-types.js';
+import {westwardTerrainId} from './westward-terrain.js';
+
+export const historicalModeId='historical-map';
+export const westwardProjectPath='z-正片/1-美国西进/project.json';
+export const westwardProjectEndpoint='/historical-video/westward-expansion';
+export const historicalCountryEndpoint='/historical-video/timeline';
+export const historicalEventsEndpoint='/historical-events';
+export const historicalEventsPath='事件场/historical-events.json';
+export const westwardPolityId='United States of America';
+export const calendarDayMs=86_400_000;
+const worldEdge=20_037_508.35;
+
+type BoundaryPoint=[number,number];
+export interface HistoricalTerritory {id:string;rings:BoundaryPoint[][]}
+export interface HistoricalBoundaryPeriod {from:string;until:string;territories:HistoricalTerritory[]}
+export interface HistoricalEvent {
+ id:string;
+ date:string;
+ until?:string;
+ title:string;
+ description?:string;
+ coordinates:[longitude:number,latitude:number];
+ source:string;
+}
+
+export interface HistoricalTimeline {
+ title:string;
+ startDate:string;
+ endDate:string;
+ duration:number;
+ fps:number;
+ resolution:[number,number];
+ viewBounds:[number,number,number,number];
+ boundaries?:HistoricalBoundaryPeriod[];
+ events?:HistoricalEvent[];
+ regionCountry?:string;
+ terrainPrediction?:typeof westwardTerrainId;
+}
+
+export const calendarYear=(date:string)=>Number(date.slice(0,4));
+export const calendarYearStart=(year:number)=>String(year).padStart(4,'0')+'-01-01';
+
+export function calendarMonth(date:string){
+ return Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
+}
+
+export function calendarMonthStart(month:number){
+ return `${String(Math.floor(month/12)).padStart(4,'0')}-${String(month%12+1).padStart(2,'0')}-01`;
+}
+
+export function historicalSnapshotDate(date:string,changes:readonly string[]){
+ const start=date.slice(0,4)+'-01-01';
+ for(let i=changes.length-1;i>=0;i--){
+  if(changes[i]<=start)break;
+  if(changes[i]<=date)return changes[i];
+ }
+ return start;
+}
+
+function parseBoundaries(value:unknown){
+ if(!Array.isArray(value))throw Error('历史疆界须为分期数组');
+ let lastEnd=-Infinity;
+ for(const {from,until,territories} of value as HistoricalBoundaryPeriod[]){
+  const start=dateValue(from),end=dateValue(until);
+  if(start>=end||start<lastEnd)throw Error('疆界分期须按日期排序且不能重叠');
+  lastEnd=end;
+  if(!Array.isArray(territories)||!territories.length)throw Error('疆界分期缺少领土');
+  const ids=new Set<string>();
+  for(const {id,rings} of territories){
+   if(typeof id!=='string'||!id.trim()||ids.has(id))throw Error('同一分期的领土 ID 须唯一');
+   ids.add(id);
+   if(!Array.isArray(rings)||!rings.length)throw Error('领土缺少边界环');
+   for(const ring of rings){
+    if(!Array.isArray(ring)||ring.length<4||ring.some(point=>!Array.isArray(point)||point.length!==2||point.some(n=>!Number.isFinite(n)||Math.abs(n)>worldEdge)))throw Error('边界须为 EPSG:3857 米坐标');
+    const first=ring[0],last=ring[ring.length-1];
+    if(first[0]!==last[0]||first[1]!==last[1])throw Error('边界环必须闭合');
+   }
+  }
+ }
+ return value as HistoricalBoundaryPeriod[];
+}
+
+function dateValue(value:unknown){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('日期须使用 YYYY-MM-DD');
+ const date=new Date(value+'T00:00:00Z');
+ if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw Error('无效的公历日期：'+value);
+ return date.getTime();
+}
+
+function parseEvents(value:unknown,bounds?:{startDate:string;endDate:string}):HistoricalEvent[]{
+ if(!Array.isArray(value))throw Error('历史事件须为数组');
+ const ids=new Set<string>();
+ return value.map((entry:unknown)=>{
+  if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error('无效的历史事件');
+  const {id,date,until,title,description,coordinates,source}=entry as HistoricalEvent;
+  if(typeof id!=='string'||!id.trim()||ids.has(id.trim()))throw Error('历史事件 ID 须唯一且非空');
+  if(typeof title!=='string'||!title.trim())throw Error('历史事件缺少标题');
+  if(description!==undefined&&(typeof description!=='string'||!description.trim()))throw Error('历史事件描述须为非空文字：'+id);
+  const start=dateValue(date);
+  if(bounds&&(date<bounds.startDate||date>bounds.endDate))throw Error('历史事件日期超出项目时间轴：'+id);
+  if(until!==undefined&&dateValue(until)<=start)throw Error('历史事件的显示结束日须晚于发生日：'+id);
+  if(!Array.isArray(coordinates)||coordinates.length!==2||!coordinates.every(Number.isFinite)||
+   Math.abs(coordinates[0])>180||Math.abs(coordinates[1])>85.05112878)throw Error('历史事件须提供有效的经纬度：'+id);
+  if(typeof source!=='string'||URL.parse(source)?.protocol!=='https:')throw Error('历史事件须提供 HTTPS 史料链接：'+id);
+  ids.add(id.trim());
+  return {id:id.trim(),date,title:title.trim(),...(description===undefined?{}:{description:description.trim()}),
+   coordinates,source,...(until===undefined?{}:{until})};
+ }).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+}
+
+export function parseHistoricalEventField(value:unknown){
+ const field=value as {schemaVersion?:unknown;events?:unknown}|null;
+ if(field?.schemaVersion!==1)throw Error('无效的历史事件场版本');
+ return {schemaVersion:1 as const,events:parseEvents(field.events)};
+}
+
+export function historicalTimelineEvents(timeline:HistoricalTimeline,shared:readonly HistoricalEvent[]){
+ return timeline.events??shared.filter(event=>event.date>=timeline.startDate&&event.date<=timeline.endDate);
+}
+
+export function historicalEventsAt(timeline:HistoricalTimeline,date:string,events:readonly HistoricalEvent[]=timeline.events??[]){
+ const time=dateValue(date);
+ const daysPerSecond=(dateValue(timeline.endDate)-dateValue(timeline.startDate))/calendarDayMs/(timeline.duration-1);
+ // Give a point event at least two seconds at the project's playback speed.
+ const defaultDuration=Math.ceil(daysPerSecond*2)*calendarDayMs;
+ return events.filter(event=>event.date<=date&&
+  (event.until===undefined?time-dateValue(event.date)<defaultDuration:date<event.until));
+}
+
+export function parseHistoricalTimeline(value:unknown):HistoricalTimeline{
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('缺少历史地图时间轴');
+ const {title,startDate,endDate,duration,fps,resolution,viewBounds,boundaries,events,regionCountry,terrainPrediction}=value as HistoricalTimeline;
+ if(typeof title!=='string'||!title.trim())throw Error('缺少片名');
+ if(dateValue(startDate)>=dateValue(endDate))throw Error('结束日期须晚于开始日期');
+ if(!Number.isFinite(duration)||duration<2||!Number.isInteger(fps)||fps<1||fps>120)throw Error('片长至少 2 秒，帧率须为 1–120 的整数');
+ if(!Array.isArray(resolution)||resolution.length!==2||resolution.some(size=>!Number.isInteger(size)||size<16||size>4096||size%2))throw Error('分辨率须为 16–4096 的偶数宽高');
+ if(!Array.isArray(viewBounds)||viewBounds.length!==4||!viewBounds.every(Number.isFinite))throw Error('镜头范围须为西、南、东、北经纬度');
+ const [west,south,east,north]=viewBounds;
+ if(west<-180||east>180||south<-84||north>84||west>=east||south>=north||east-west>160)throw Error('镜头范围超出可用经纬度');
+ if(regionCountry!==undefined&&(typeof regionCountry!=='string'||!regionCountry.trim()))throw Error('区域场政权 ID 无效');
+ if(terrainPrediction!==undefined&&((terrainPrediction!==westwardTerrainId&&terrainPrediction!=='westward-240m')||regionCountry!==westwardPolityId))throw Error('120 米预测高程仅适用于美国西进项目');
+ return {title:title.trim(),startDate,endDate,duration,fps,resolution,viewBounds,
+  ...(boundaries===undefined?{}:{boundaries:parseBoundaries(boundaries)}),
+  ...(events===undefined?{}:{events:parseEvents(events,{startDate,endDate})}),...(regionCountry===undefined?{}:{regionCountry}),
+  ...(terrainPrediction?{terrainPrediction:westwardTerrainId}:{})};
+}
+
+export function historicalBoundaryAt(timeline:HistoricalTimeline,date:string){
+ const periods=timeline.boundaries??[];
+ let low=0,high=periods.length;
+ while(low<high){
+  const middle=(low+high)>>>1;
+  if(periods[middle].from<=date)low=middle+1;else high=middle;
+ }
+ const period=periods[low-1];
+ return period&&date<period.until?period:undefined;
+}
+
+export function parseHistoricalProject(value:unknown):VideoProject&{payload:HistoricalTimeline}{
+ const project=value as Partial<VideoProject>|null;
+ if(project?.modeId!==historicalModeId||project.schemaVersion!==1)throw Error('无效的历史地图项目');
+ return {modeId:historicalModeId,schemaVersion:1,payload:parseHistoricalTimeline(project.payload)};
+}
+
+/** Hold the final day so it appears in the last encoded frames. */
+export function historicalDateAt(timeline:HistoricalTimeline,time:number){
+ if(!Number.isFinite(time))throw Error('无效的时间轴位置');
+ const start=dateValue(timeline.startDate),end=dateValue(timeline.endDate);
+ const progress=Math.min(1,Math.max(0,time/(timeline.duration-1)));
+ const dayOffset=Math.floor((end-start)/calendarDayMs*progress);
+ return new Date(start+dayOffset*calendarDayMs).toISOString().slice(0,10);
+}

@@ -1,0 +1,15 @@
+{
+  "modeId": "historical-map",
+  "schemaVersion": 1,
+  "payload": {
+    "title": "美国西进",
+    "startDate": "1776-01-01",
+    "endDate": "1912-12-31",
+    "duration": 120,
+    "fps": 30,
+    "resolution": [1920, 1080],
+    "viewBounds": [-132, 22, -62, 55],
+    "regionCountry": "United States of America",
+    "terrainPrediction": "westward-120m"
+  }
+}

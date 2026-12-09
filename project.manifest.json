@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "template": {
+    "isTemplate": false,
+    "source": "0000-001-AIReady",
+    "strictValidationArgument": "-Instantiation"
+  },
+  "project": {
+    "id": "2026-051",
+    "name": "NomosStudio",
+    "title": "Nomos 历史视频与制图工具集",
+    "kind": [
+      "studio",
+      "video",
+      "tools"
+    ],
+    "status": "active"
+  },
+  "paths": {
+    "activeRoots": [
+      "b-Office",
+      "b-Code",
+      "z-正片"
+    ],
+    "sourceRoots": [
+      "b-Code"
+    ],
+    "generatedRoots": [
+      "b-Code/dist",
+      "b-Code/exports",
+      "b-Code/node_modules",
+      "b-Code/__pycache__"
+    ],
+    "archiveRoots": [],
+    "allowedRootDirectoryPrefixes": [
+      "a-",
+      "b-",
+      "z-"
+    ]
+  },
+  "documents": {
+    "conventions": "b-Office/现行约定.md"
+  },
+  "commands": {
+    "setup": "npm --prefix b-Code install",
+    "build": "npm --prefix b-Code run build",
+    "check": "npm --prefix b-Code run check",
+    "test": "npm --prefix b-Code test",
+    "verify": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\b-Code\\Test-ProjectContract.ps1 -Instantiation",
+    "run": null,
+    "package": null,
+    "renderCountryMap": "npm --prefix b-Code run render:map -- --country ITA --dusk --sunset-at 1.15 --title-at 0.06,0.53 --width 7372 --height 8192 --elevation <path-to-ITA-z9.json>",
+    "previewTerrainPrediction": "python b-Code/host/Terrain-Prediction.py preview",
+    "installTerrainCuda": "python b-Code/host/Terrain-Prediction.py install-cuda",
+    "trainTerrainSR": "python b-Code/host/Train-TerrainSR.py"
+  },
+  "externalDependencies": [
+    {
+      "name": "Nomos 地图引擎服务 (2026-047-Nomos HTTP/WebGL 运行时)",
+      "purpose": "通过 http://127.0.0.1:8047 提供只读地图、行政外缘与单帧渲染页，不直接引入源码"
+    },
+    {
+      "name": "NomosData 本地数据包 (2026-050-NomosData b-Data/)",
+      "purpose": "通过 NOMOS_DATA_DIR 或同级目录提供事件场、历史区域场、实测单帧高程与高程预测检查点"
+    },
+    {
+      "name": "Node.js 24 + TypeScript 5.9 + esbuild + Playwright",
+      "purpose": "历史项目校验、出图 CLI 与浏览器渲染调度"
+    },
+    {
+      "name": "Python 3 + PyTorch CUDA",
+      "purpose": "120 米前馈高程超分推理与模型训练"
+    }
+  ],
+  "contextExclusions": [
+    "b-Publish/**",
+    "**/bin/**",
+    "**/obj/**",
+    "**/node_modules/**",
+    "**/.vs/**",
+    "artifacts/**",
+    "b-Code/dist/**",
+    "b-Code/exports/**",
+    "b-Code/__pycache__/**"
+  ]
+}
