@@ -216,22 +216,30 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
     applyEdits([...edits,{level:0,source:sourceId,destination}],`已将 ${byId.get(sourceId)!.name} 并入 ${name}。`);
     return;
    }
-   const {signal}=areaRequest=new AbortController();
+   const controller=areaRequest=new AbortController();
+   const deadline=AbortSignal.timeout(8000);
+   const signal=AbortSignal.any([controller.signal,deadline]);
+   const timeoutMessage='选区识别超时，请重新点选。';
+   const onTimeout=()=>{if(areaRequest===controller)status.textContent=timeoutMessage;};
+   deadline.addEventListener('abort',onTimeout,{once:true,signal:controller.signal});
    status.textContent='正在识别闭合边线…';
    try{
     const displayed=await captureBorders(point,level);
     signal.throwIfAborted();
     const source=displayed?.source;
+    let checkedLand=false;
     const identify=async(linework:PhotoAreaSelection['linework'])=>{
-     if(level===1?!linework.province.length:!linework.county.length&&!linework.datedCounty?.length)return;
+     if(checkedLand&&(level===1?!linework.province.length:!linework.county.length&&!linework.datedCounty?.length))return;
      const response=await request(closedBoundaryEndpoint,{method:'POST',signal,
-      headers:{'Content-Type':'application/octet-stream'},body:encodeBoundarySelection({linework,point,level})});
+      headers:{'Content-Type':'application/octet-stream'},body:encodeBoundarySelection({linework,point,level,coast:true})});
      if(!response.ok){
       const payload=await response.json().catch(()=>undefined);
       throw Error(payload?.error??`闭合边线识别失败（HTTP ${response.status}）`);
      }
-     const {areas}:{areas:PhotoArea[]}=await response.json();
+     const {areas,water}:{areas:PhotoArea[];water?:boolean}=await response.json();
      signal.throwIfAborted();
+     if(water)throw Error('该点位于水面，请点击岸上的省县。');
+     checkedLand=true;
      const hit=areas.find(area=>area.level===level);
      return hit&&{...hit,lineSource:linework.source};
     };
@@ -243,7 +251,10 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
     if(!hit){status.textContent=`该${level===1?'省':'县'}在可用线图中没有闭合边界。`;return;}
     applyEdits([...edits,{...hit,level,destination}],`已将该${level===1?'省':'县'}并入 ${name}。`);
    }catch(error){
-    if(!signal.aborted)status.textContent=(error as Error).message;
+    if(!controller.signal.aborted)status.textContent=signal.aborted?timeoutMessage:(error as Error).message;
+   }finally{
+    deadline.removeEventListener('abort',onTimeout);
+    if(areaRequest===controller)areaRequest=undefined;
    }
   },
   updateSnapshot(snapshot:CountryPhotoSnapshot){
