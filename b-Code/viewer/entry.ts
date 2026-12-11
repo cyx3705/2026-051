@@ -1,5 +1,6 @@
 import type {FrameConfig,VideoRenderAPI,ViewSettings} from '../src/engine-types.js';
-import {DEG,GlobeCamera,lonLatToMercator} from '../src/globe-math.js';
+import {DEG,GlobeCamera,lonLatToMercator} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX, normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import {composeMapLayers,createSettledHud,drawTerrainRelief,ensureRenderSurface,hudGroundScale} from '../src/viewer-runtime.js';
 import {calendarDayMs,historicalDateAt,historicalEventsAt,parseHistoricalProject,westwardPolityId,westwardProjectEndpoint,type HistoricalTimeline} from '../contracts/project.js';
 import {createHistoricalEventLayer} from './events.js';
@@ -8,6 +9,7 @@ export {historicalBaseView,prepareHistoricalLayers} from './render-layers.js';
 export {createHistoricalEventLayer} from './events.js';
 export {createHistoricalBorderRenderer} from './borders.js';
 export {createHistoricalRegionLayer} from './region-layer.js';
+export {createMapHistoricalEvents} from './map-events.js';
 
 const draftLabel='历史疆界待接入';
 
@@ -53,7 +55,6 @@ export function createHistoricalRenderer(prepareLayers:(shot:HistoricalShot,conf
     relief(){if(layers.relief)drawTerrainRelief(ctx,layers.relief,width,height);},
     lines:()=>layers.drawLines(ctx,date),
     referenceBorders:()=>layers.drawReferenceBorders(ctx),
-    borders:()=>layers.drawBorders(ctx),
     cities:()=>layers.drawCities(ctx,date),
     events(){
      if(eventsVisible&&timeline.events?.length){
@@ -61,7 +62,7 @@ export function createHistoricalRenderer(prepareLayers:(shot:HistoricalShot,conf
      }
     },
    });
-   paintHud(width,height,shot.camera,0,hudGroundScale(shot.camera.scale,shot.globe.lat),date);
+   paintHud(width,shot.camera,0,hudGroundScale(shot.camera.scale,shot.globe.lat),date);
    ctx.drawImage(hud,0,0);
    const size=Math.max(10,Math.round(width/45)),pad=Math.max(6,Math.round(width/50));
    ctx.font=`${size}px Georgia, serif`;
@@ -166,7 +167,7 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
  currentDate():string;
  dateChanged(date:string,playback?:boolean):void;
  pauseMapTimeline():void;
- viewChanged(view:HistoricalViewControls):void;
+ viewChanged(view:Partial<HistoricalViewControls>):void;
  projectChanged?(project?:HistoricalTimeline):void;
  currentCamera?(resolution:[number,number]):ViewSettings['camera'];
  exportView():ViewSettings;
@@ -185,6 +186,8 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
  lighting.value=view.globeLighting;
  time.value=timeFromSunLongitude(view.sunLon);
  time.disabled=view.globeLighting!=='solar';
+ quality.min=String(DISPLAY_QUALITY_MIN);
+ quality.max=String(DISPLAY_QUALITY_MAX);
  quality.value=String(view.displayQuality);
  countries.replaceChildren(new Option('选择项目国家',''));
  countries.disabled=true;
@@ -192,7 +195,7 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
  timeline.hidden=true;
  function publishView(){
   time.disabled=view.globeLighting!=='solar';
-  options.viewChanged({...view});
+  options.viewChanged({globeLighting:view.globeLighting,sunLon:view.sunLon});
  }
  lighting.onchange=()=>{view.globeLighting=lighting.value==='solar'?'solar':'studio';publishView();};
  time.oninput=()=>{
@@ -201,14 +204,15 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
   view.sunLon=180-(hour*60+minute)/4;
   publishView();
  };
- quality.oninput=()=>{view.displayQuality=Number(quality.value);publishView();};
+ quality.oninput=()=>options.viewChanged({displayQuality:normalizeDisplayQuality(Number(quality.value))});
  close.onclick=options.exit;
 
  async function selectCountry(id:string){
   if(id===(selected?.id??''))return;
   const choice=[...countries.options].find(option=>option.value===id);
-  if(!choice)return;
-  selected=id?{id,name:choice.text}:undefined;
+  if(!choice&&id!==westwardPolityId)return;
+  if(!choice)countries.add(new Option('美国',id));
+  selected=id?{id,name:choice?.text??'美国'}:undefined;
   countries.value=id;
   options.pauseMapTimeline();
   request?.abort();controls?.dispose();controls=undefined;
@@ -244,6 +248,7 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
   },
   reportRegionError(error:Error){status.textContent=error.message;},
   syncDate(date:string){controls?.syncDate(date);},
+  syncDetailQuality(value:number){quality.value=String(normalizeDisplayQuality(value));},
   pauseTimeline(){controls?.pause();},
   dispose(){request?.abort();controls?.dispose();countries.onchange=null;lighting.onchange=null;time.oninput=null;quality.oninput=null;close.onclick=null;},
  };

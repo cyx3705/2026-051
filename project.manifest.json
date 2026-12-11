@@ -57,11 +57,11 @@
   "externalDependencies": [
     {
       "name": "2026-052-NomosCore",
-      "purpose": "默认通过 8047 端口提供历史疆界 HTTP 接口与共享二进制契约"
+      "purpose": "提供历史疆界 HTTP 接口、WebGL2 地图引擎与共享二进制契约，由宿主同源提供"
     },
     {
       "name": "2026-053-NomosBattle",
-      "purpose": "默认通过 8053 端口提供行政外缘、国家代码及全境单帧渲染页"
+      "purpose": "注册历史地图视频模式及工具，并默认通过 8053 端口提供历史地图编辑、视频导出、拍照模式和全境单帧渲染"
     },
     {
       "name": "NomosData 本地数据包 (2026-050-NomosData b-Data/)",

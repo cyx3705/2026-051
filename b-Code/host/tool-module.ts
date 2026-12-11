@@ -1,4 +1,6 @@
-import {defineToolModule} from '../src/engine-types.js';
+import {join} from 'node:path';
+import {defineToolModule} from '../../../2026-053-NomosBattle/b-code-对战宿主/contracts/tool-sdk.js';
+import {ROOT} from '../src/paths.js';
 import {historicalDateAt,historicalModeId,parseHistoricalProject,westwardProjectPath} from '../contracts/project.js';
 import {readWestwardProject} from './video-mode.js';
 
@@ -14,7 +16,7 @@ export default defineToolModule({
   version:'1.0.0',map:'历史地图视频',mcp:'nomos_get_westward_project',inputSchema:{type:'object',properties:{},additionalProperties:false},
   outputSchema:{type:'object',properties:{project:{type:'object'},projectPath:{type:'string'},previewUrl:{type:'string'}}},
   notes:['用 nomos_compile_video 的 project 参数导出。事件场从 b-Data/事件场/historical-events.json 读取。'],
-  async run(){return {project:await readWestwardProject(),projectPath:westwardProjectPath,previewUrl:'/?history=westward-expansion'};},
+  async run(){return {project:await readWestwardProject(),projectPath:join(ROOT,westwardProjectPath),previewUrl:'/?history=westward-expansion'};},
  },{
   id:'validateProject',group:'project',label:'校验历史地图项目',description:'核对日期、镜头范围与导出参数，可查询指定视频秒数的公历日期。',
   version:'1.0.0',mcp:'nomos_validate_historical_project',

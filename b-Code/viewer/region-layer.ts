@@ -3,8 +3,11 @@ import {EARTH_R,wrapLon} from '../src/globe-math.js';
 import {CountryFillGPU,deferBackgroundUploads,fetchHistoricalPreview,fetchPackedHistoricalCountries,
  HistoricalViewportDetail,regionReference,type apiFetch,type HistoricalPreviewSnapshot,type PackedCountries} from '../src/viewer-runtime.js';
 import {historicalSnapshotDate} from '../contracts/project.js';
+import {sharedAdministrativeEdges} from '../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.js';
+import type {Point} from '../src/engine-types.js';
 
 type CountryShape=CountryDirectoryEntry&{
+ rings:Point[][];
  components:{bounds:Bounds;first:number;count:number}[];
  _binPts:Float32Array;
  _binRingCounts:Uint32Array;
@@ -48,6 +51,9 @@ export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads
  return {
   get displayedSnapshot(){return loaded?.date;},
   hasCountries(date:string){return loaded?.date===snapshotDate(date)&&loaded.countries.length>0;},
+  countyEdges(date:string){
+   if(loaded?.date===snapshotDate(date)&&Number(loaded.date.slice(0,4))<2000)return sharedAdministrativeEdges(loaded.countries);
+  },
   async load(calendarDate:string,beforePublish?:(signal:AbortSignal)=>Promise<void>){
    catalog??=fetcher('/_engine/regions/catalog',{signal:lifetime.signal}).then(async response=>{
     if(!response.ok)throw Error('历史区域场目录载入失败');
@@ -130,8 +136,6 @@ export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads
    if(state.liveComposite){
     gpu.canvas.id='historicalRegionsMap';
     gpu.canvas.setAttribute('aria-hidden','true');
-    const overlay=gpu.borderOverlay;
-    if(overlay)overlay.id='historicalRegionBorders';
     const reference=gpu.referenceOverlay;
     if(reference)reference.id='historicalRegionReference';
     gpu.present();

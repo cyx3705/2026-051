@@ -1,9 +1,11 @@
 import {DEFAULT_TERRAIN_LAYERS,MAP_OVERLAY_KEYS,type Camera,type FrameConfig,type MapState} from '../src/engine-types.js';
-import {type GlobeCamera,type GlobeFrame} from '../src/globe-math.js';
+import {type GlobeCamera,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {apiFetch,NomosCities,regionReference,regionTime,SolarGaze,type CountryFillGPU,type NomosGPU,type NomosLineFields,type RegionReferenceFrame} from '../src/viewer-runtime.js';
 import {calendarYear,historicalBoundaryAt,type HistoricalTimeline} from '../contracts/project.js';
-import {createHistoricalBorderRenderer} from './borders.js';
+import {createHistoricalBorderRenderer,territoryBounds} from './borders.js';
 import {createHistoricalRegionLayer} from './region-layer.js';
+import {sharedAdministrativeEdges} from '../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.js';
+import {normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 
 export interface HistoricalShot {
  camera:Camera;
@@ -17,16 +19,15 @@ export interface HistoricalLayers{
  drawTerritories(ctx:CanvasRenderingContext2D,timeline:HistoricalTimeline,date:string):Promise<void>;
  drawLines(ctx:CanvasRenderingContext2D,date:string):Promise<void>;
  drawReferenceBorders(ctx:CanvasRenderingContext2D):void;
- drawBorders(ctx:CanvasRenderingContext2D):void;
  drawCities(ctx:CanvasRenderingContext2D,date:string):Promise<void>;
  dispose?():void;
 }
 
 interface HistoricalLayerInputs {
  state:MapState;
- gpu:NomosGPU;
+ gpu:InstanceType<typeof NomosGPU>;
  renderbufferLimit:number;
- getLines():Pick<NomosLineFields,'canvas'|'referenceFrame'|'prepareLineTiles'|'prepareBorderFrame'|'draw'>;
+ getLines():Pick<InstanceType<typeof NomosLineFields>,'canvas'|'referenceFrame'|'prepareLineTiles'|'prepareBorderFrame'|'draw'>;
 }
 
 export const historicalBaseView={layer:'background',projection:'globe',historicalVideoActive:true,borders:true,
@@ -43,7 +44,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
  timeline:HistoricalTimeline,{state,gpu,renderbufferLimit,getLines}:HistoricalLayerInputs):Promise<HistoricalLayers>{
  const {width,height}=config;
  const layers=Object.fromEntries(MAP_OVERLAY_KEYS.flatMap(key=>typeof config.layers?.[key]==='boolean'?[[key,config.layers[key]]]:[]));
- const frame:MapState={...state,...historicalBaseView,...layers,width,height,displayQuality:config.displayQuality??state.displayQuality,
+ const frame:MapState={...state,...historicalBaseView,...layers,width,height,displayQuality:normalizeDisplayQuality(config.displayQuality??state.displayQuality),
   globe:shotGlobe,globeLighting:config.globeLighting??state.globeLighting,globeAtmosphere:config.globeAtmosphere??state.globeAtmosphere,
   sunLon:config.sunLon??state.sunLon,contourDetail:config.contourDetail??state.contourDetail,phaseShift:config.phaseShift??state.phaseShift,
   terrainFractal:config.terrainFractal??state.terrainFractal,terrainSuperResolution:config.terrainSuperResolution??state.terrainSuperResolution,
@@ -51,19 +52,19 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
   sourceStrength:config.sourceStrength??state.sourceStrength,crossSamples:config.crossSamples??state.crossSamples,
   boundaryYear:config.boundaryYear??state.boundaryYear,boundaryScale:config.boundaryScale??state.boundaryScale,
   combatVisible:false,exportMode:true,deterministicFields:true};
- const scale=Math.min(1,frame.displayQuality,renderbufferLimit/width,renderbufferLimit/height);
+ const scale=Math.min(1,renderbufferLimit/width,renderbufferLimit/height);
  const renderWidth=Math.max(1,Math.round(width*scale)),renderHeight=Math.max(1,Math.round(height*scale));
  if(gpu.canvas.width!==renderWidth)gpu.canvas.width=renderWidth;
  if(gpu.canvas.height!==renderHeight)gpu.canvas.height=renderHeight;
  await gpu.refresh(shot,frame);
- await gpu.prepareFieldFrame(shot,frame,gpu.canvas.width);
+ await gpu.prepareFieldFrame(shot,frame);
  if(!gpu.globalReady||gpu.error||gpu.gl.isContextLost())throw Error(gpu.error||'全球地形数据尚未就绪');
  const globeFrame=shotGlobe.frame(width,height,frame.globeLighting,frame.sunLon);
  new SolarGaze().update(globeFrame,0);
  frame.globeFrame=globeFrame;
  gpu.draw(shot,frame);
  const terrain=snapshotLayer(gpu.canvas);
- const relief=gpu.hasReliefOverlay?snapshotLayer(gpu.reliefCanvas):undefined;
+ const relief=gpu.hasReliefOverlay&&gpu.reliefCanvas?snapshotLayer(gpu.reliefCanvas):undefined;
  let linework:OffscreenCanvas|undefined;
  let referenceFrame:RegionReferenceFrame|undefined;
  const lines=frame.borders||frame.waterOverlay||frame.trafficOverlay||frame.frontfieldOverlay?getLines():undefined;
@@ -80,17 +81,23 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
  const cityFrame={...frame,globeFrame,liveComposite:false};
  let renderedYear:number|undefined;
  let renderedLineKey:string|undefined;
+ let countyEdges:ReturnType<typeof sharedAdministrativeEdges>|undefined;
+ let renderedCountyEdges:typeof countyEdges;
+ let customEdges:typeof countyEdges;
+ let previousPeriod:false|ReturnType<typeof historicalBoundaryAt>;
  let countries:CountryFillGPU|undefined;
  async function prepareLines(date:string,paintReference:boolean){
   if(!lines)return;
-  const lineFrame={...frame,regionYear:calendarYear(date),regionBorderOverlay:paintReference};
+  const lineFrame:MapState={...frame,regionYear:calendarYear(date),regionBorderOverlay:paintReference};
+  if(countyEdges)lineFrame.regionPalette={...frame.regionPalette,countyEdges};
   const lineKey=frame.borders?`${regionTime(lineFrame).year}:${regionReference(lineFrame)}:${paintReference}`:'';
-  if(linework&&renderedLineKey===lineKey)return;
+  if(linework&&renderedLineKey===lineKey&&renderedCountyEdges===countyEdges)return;
   await lines.prepareBorderFrame(shot,lineFrame,globeFrame);
   lines.draw(shot,lineFrame);
   linework=snapshotLayer(lines.canvas);
   referenceFrame=paintReference&&lines.referenceFrame?{...lines.referenceFrame,canvas:snapshotLayer(lines.referenceFrame.canvas)}:undefined;
   renderedLineKey=lineKey;
+  renderedCountyEdges=countyEdges;
  }
  return {
   terrain,relief,globeFrame,
@@ -100,6 +107,12 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
    if(!frame.borders)return;
    await regions?.load(date);
    const view={...frame,regionYear:calendarYear(date)};
+   const period=!regions&&historicalBoundaryAt(project,date);
+   if(period!==previousPeriod){
+    previousPeriod=period;
+    customEdges=period?sharedAdministrativeEdges(period.territories.map(t=>({...t,bounds:territoryBounds(t)}))):undefined;
+   }
+   countyEdges=regions?.countyEdges(date)??customEdges;
    const hasCountries=regions?regions.hasCountries(date):!!historicalBoundaryAt(project,date)?.territories.length;
    const paintReference=hasCountries&&regionReference(view);
    await prepareLines(date,paintReference);
@@ -117,10 +130,6 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
   drawReferenceBorders(ctx){
    const reference=countries?.referenceOverlay;
    if(reference)ctx.drawImage(reference,0,0,width,height);
-  },
-  drawBorders(ctx){
-   const border=countries?.borderOverlay;
-   if(border)ctx.drawImage(border,0,0,width,height);
   },
   async drawCities(ctx,date){
    if(!frame.cities)return;

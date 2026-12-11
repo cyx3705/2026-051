@@ -1,4 +1,4 @@
-import {apiFetch} from '../src/engine-types.js';
+import {apiFetch} from '../src/viewer-runtime.js';
 import {mercatorToLonLat,type GlobeCamera,type GlobeFrame} from '../src/globe-math.js';
 import {nearestTerrainChart,projectTerrain,terrainNativeLatitude,westwardMaxPixelMetres,
  westwardMaxViewMetres,westwardTerrainEndpoint,westwardTileAvailable,westwardTileBatchSize,

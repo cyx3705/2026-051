@@ -1,5 +1,5 @@
 import type {Camera} from '../src/engine-types.js';
-import {DEG,lonLatToMercator,type GlobeCamera,type GlobeFrame} from '../src/globe-math.js';
+import {DEG,lonLatToMercator,type GlobeCamera,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {MapEventBoxLayer,normalizeEventBoxStyle,type ProjectedEventBox} from '../src/viewer-runtime.js';
 import type {HistoricalEvent} from '../contracts/project.js';
 

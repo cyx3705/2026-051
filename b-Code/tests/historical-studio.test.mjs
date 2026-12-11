@@ -14,6 +14,44 @@ async function loadTs(relativePath){
 
 const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsAt,historicalTimelineEvents,parseHistoricalEventField,parseHistoricalProject,parseHistoricalTimeline}=await loadTs('../contracts/project.ts');
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
+const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
+
+test('NOMOS-STUDIO-PHOTO-001 accepts a baseline country code and a supported photo size',()=>{
+ assert.deepEqual(parseCountryPhotoRequest({country:'ITA',size:'large'}),{country:'ITA',width:3686,height:4096,edits:[],date:undefined});
+ const outline=[[[[0,0],[10,0],[10,10],[0,10],[0,0]]]];
+ const edits=[{destination:'ITA',level:2,geometry:outline}];
+ assert.deepEqual(parseCountryPhotoRequest({country:'ITA',size:'maximum',edits}),{country:'ITA',width:7372,height:8192,edits,date:undefined});
+ assert.throws(()=>parseCountryPhotoRequest({country:'../ITA',size:'large'}),/国家代码/);
+ assert.throws(()=>parseCountryPhotoRequest({country:'ITA',size:'constructor'}),/图片尺寸/);
+ assert.throws(()=>parseCountryPhotoRequest({country:'ITA',size:'large',edits:[{...edits[0],level:3}]}),/层级/);
+ const linework={coverage:{lat:0,lon:0,radius:.1},reference:[],province:[5,0,5,10],county:[]};
+ assert.deepEqual(parsePhotoArea({point:[2,2],linework}),{point:[2,2],linework});
+ assert.throws(()=>parsePhotoArea({source:'FRA',point:[2,2]}),/线图/);
+});
+
+test('NOMOS-STUDIO-PHOTO-002 accepts dated polities and their boundary edits',()=>{
+ const date='1912-10-09',country='Kingdom of Italy';
+ const edits=[{destination:country,level:1,geometry:[[[[0,0],[10,0],[10,10],[0,0]]]],lineSource:{scale:150,detail:400,quality:1}}];
+ assert.deepEqual(parseCountryPhotoRequest({country,date,size:'standard',edits}),{country,date,width:2160,height:2400,edits});
+ assert.throws(()=>parseCountryPhotoRequest({country,date:'1900-02-29',size:'standard'}),/历史日期无效/);
+ assert.throws(()=>parseCountryPhotoRequest({country,date:'2000-01-01',size:'standard'}),/历史日期无效/);
+});
+
+test('NOMOS-STUDIO-PHOTO-006 merges whole countries and their existing regions into a draft',()=>{
+ const draft='photo-'+'a'.repeat(32);
+ const geometry=[[[[0,0],[10,0],[10,10],[0,0]]]];
+ const edits=[
+  {destination:'ITA',level:1,geometry},
+  {source:'ITA',destination:draft,level:0},
+  {destination:'ITA',level:2,geometry},
+ ];
+ const parsed=parseCountryPhotoRequest({country:draft,size:'standard',edits,customCountries:[{id:draft,name:' 新国家 '}]});
+ assert.deepEqual(parsed.customCountries,[{id:draft,name:'新国家'}]);
+ const owners=photoOwnership(parsed.edits);
+ assert.equal(owners.countries.get('ITA'),draft);
+ assert.deepEqual(owners.regions.map(edit=>edit.destination),[draft,'ITA']);
+ assert.throws(()=>parseCountryPhotoRequest({country:'FRA',size:'standard',edits}),/无效/);
+});
 
 test('MODE-HISTORY-001 stages the westward production timeline and rejects invalid calendar dates',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'nomos-historical-video-'));

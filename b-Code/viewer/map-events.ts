@@ -1,5 +1,5 @@
 import type {Camera} from '../src/engine-types.js';
-import type {GlobeCamera,GlobeFrame} from '../src/globe-math.js';
+import type {GlobeCamera,GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {apiFetch} from '../src/viewer-runtime.js';
 import {calendarMonth,calendarYearStart,historicalEventsAt,historicalEventsEndpoint,historicalTimelineEvents,
  parseHistoricalEventField,type HistoricalEvent,type HistoricalTimeline} from '../contracts/project.js';

@@ -1,0 +1,279 @@
+import {countryPhotoEndpoint,countryPhotoFilename,countryPhotoSizes,defaultCountryPhotoSize,isCustomPhotoCountry,photoCountryName,photoOwnership,
+ type CountryPhotoCountry,type CountryPhotoSnapshot,type PhotoArea,type PhotoAreaSelection,type PhotoCustomCountry,type PhotoEdit,type PhotoLevel,type PhotoPoint} from '../contracts/country-photo.js';
+import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
+
+export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,request:typeof fetch,
+ prepareMap:(signal:AbortSignal,preferredDate?:string)=>Promise<CountryPhotoSnapshot>,redraw:()=>void,
+ captureBorders:(point:PhotoPoint,level:PhotoLevel)=>Promise<PhotoAreaSelection['linework']|undefined>,
+ searchBorders:(point:PhotoPoint,level:PhotoLevel,radius:number,source:PhotoAreaSelection['linework']['source'],signal:AbortSignal)=>Promise<PhotoAreaSelection['linework']>,
+ getDisplayQuality:()=>number){
+ const form=panel.querySelector('form')!;
+ const country=panel.querySelector<HTMLOutputElement>('[data-photo-country]')!;
+ const mapDate=panel.querySelector<HTMLOutputElement>('[data-photo-date]')!;
+ const size=panel.querySelector<HTMLSelectElement>('[data-photo-size]')!;
+ const submit=panel.querySelector<HTMLButtonElement>('[type=submit]')!;
+ const undo=panel.querySelector<HTMLButtonElement>('[data-photo-undo]')!;
+ const status=panel.querySelector<HTMLElement>('[data-photo-status]')!;
+ const actions=[...panel.querySelectorAll<HTMLButtonElement>('[data-photo-merge]')];
+ const newButton=panel.querySelector<HTMLButtonElement>('[data-photo-new]')!;
+ const newCountry=panel.querySelector<HTMLElement>('[data-photo-new-country]')!;
+ const nameInput=panel.querySelector<HTMLInputElement>('[data-photo-name]')!;
+ const create=panel.querySelector<HTMLButtonElement>('[data-photo-create]')!;
+ const draftList=panel.querySelector<HTMLElement>('[data-photo-draft-list]')!;
+ const drafts=panel.querySelector<HTMLSelectElement>('[data-photo-drafts]')!;
+ let action:0|PhotoLevel|undefined;
+ let lifetime:AbortController|undefined,areaRequest:AbortController|undefined;
+ let date:string|undefined,modernCountries:CountryPhotoCountry[]|undefined;
+ let byId=new Map<string,CountryPhotoCountry>();
+ let selected:CountryPhotoCountry|undefined;
+ let edits:PhotoEdit[]=[];
+ let customCountries:PhotoCustomCountry[]=[];
+ let ready=false,busy=false;
+
+ for(const [id,[width,height]] of Object.entries(countryPhotoSizes)){
+  size.add(new Option(`${width} × ${height}`,id));
+ }
+ size.value=defaultCountryPhotoSize;
+ const keyFor=(country:CountryPhotoCountry)=>date||isCustomPhotoCountry(country.id)?country.id:country.iso!;
+ const hasLand=(id:string)=>{
+  const current=photoOwnership(edits);
+  return [...byId.keys()].some(key=>!isCustomPhotoCountry(key)&&(current.countries.get(key)??key)===id)||
+   current.regions.some(region=>region.destination===id);
+ };
+ function update(){
+  country.textContent=selected?.name??'请左键点击地图';
+  mapDate.textContent=date??'2000 年基准';
+  submit.disabled=!ready||!selected||busy||!hasLand(selected.id);
+  size.disabled=busy;
+  undo.disabled=!edits.length||busy;
+  newButton.disabled=!ready||busy;
+  draftList.hidden=!customCountries.length;
+  drafts.disabled=busy;
+  drafts.value=selected&&isCustomPhotoCountry(selected.id)?selected.id:'';
+  for(const button of actions){
+   button.disabled=!ready||busy;
+   button.setAttribute('aria-pressed',String(action===Number(button.dataset.photoMerge)));
+  }
+ }
+ function cancelArea(){
+  areaRequest?.abort();
+  areaRequest=undefined;
+ }
+ function resetDrafts(){
+  customCountries=[];
+  drafts.length=1;
+  newCountry.hidden=true;
+  newButton.setAttribute('aria-expanded','false');
+  nameInput.value='';
+ }
+ function close(){
+  if(!lifetime)return;
+  lifetime.abort();
+  lifetime=undefined;
+  cancelArea();
+  panel.hidden=true;
+  button.setAttribute('aria-pressed','false');
+  ready=busy=false;
+  date=undefined;
+  selected=undefined;
+  edits=[];
+  resetDrafts();
+  action=undefined;
+  redraw();
+ }
+ panel.querySelector<HTMLButtonElement>('[data-photo-close]')!.onclick=()=>{close();button.focus();};
+ for(const merge of actions)merge.onclick=()=>{
+  cancelArea();
+  const next=Number(merge.dataset.photoMerge) as 0|PhotoLevel;
+  action=action===next?undefined:next;
+  status.textContent='';
+  update();
+  redraw();
+ };
+ newButton.onclick=()=>{
+  cancelArea();
+  newCountry.hidden=!newCountry.hidden;
+  newButton.setAttribute('aria-expanded',String(!newCountry.hidden));
+  if(!newCountry.hidden)nameInput.focus();
+ };
+ create.onclick=()=>{
+  if(!ready||busy)return;
+  try{
+   const name=photoCountryName(nameInput.value),id='photo-'+crypto.randomUUID().replaceAll('-','');
+   selected={id,name};
+   byId.set(id,selected);
+   customCountries.push({id,name});
+   drafts.add(new Option(name,id));
+   newCountry.hidden=true;
+   newButton.setAttribute('aria-expanded','false');
+   nameInput.value='';
+   status.textContent=`已选中 ${name}。选择并入方式后，右键地图添加领土。`;
+   update();redraw();
+  }catch(error){status.textContent=(error as Error).message;}
+ };
+ nameInput.onkeydown=event=>{
+  if(event.key==='Enter'){event.preventDefault();create.click();}
+ };
+ function selectCountry(id:string|undefined){
+  if(!ready||busy||!id)return;
+  const choice=byId.get(id);
+  if(!choice)return;
+  selected=choice;
+  cancelArea();
+  update();
+  status.textContent='';
+  redraw();
+ }
+ drafts.onchange=()=>selectCountry(drafts.value);
+
+ async function post(path:string,data:unknown,signal:AbortSignal){
+  const response=await request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
+  if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||'拍照操作失败');
+  return response;
+ }
+
+ async function loadSnapshot(snapshot:CountryPhotoSnapshot,signal:AbortSignal){
+  try{
+   date=snapshot.date;
+   update();
+   let countries=snapshot.countries;
+   if(!countries){
+    if(!modernCountries){
+     const response=await request(countryPhotoEndpoint,{signal});
+     if(!response.ok)throw Error('无法读取国家列表，请关闭面板后重试。');
+     modernCountries=await response.json() as CountryPhotoCountry[];
+    }
+    countries=modernCountries;
+   }
+   signal.throwIfAborted();
+   byId=new Map(countries.map(item=>[item.id,item]));
+   status.textContent='';
+   ready=true;update();
+  }catch(error){
+   if(!signal.aborted)status.textContent=(error as Error).message;
+  }
+ }
+
+ function applyEdits(next:PhotoEdit[],message:string){
+  if(!lifetime||busy)return;
+  cancelArea();
+  edits=next;
+  status.textContent=message;
+  update();
+  redraw();
+ }
+ undo.onclick=()=>applyEdits(edits.slice(0,-1),'已撤销上一次归属调整。');
+
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const signal=lifetime?.signal;
+  if(!signal||!selected||submit.disabled)return;
+  cancelArea();
+  const key=keyFor(selected);
+  const exportDate=date;
+  const [width,height]=countryPhotoSizes[size.value as keyof typeof countryPhotoSizes];
+  busy=true;update();
+  status.textContent=`正在渲染 ${width} × ${height}，请稍候…`;
+  try{
+   const exportEdits=edits.map(edit=>({...edit,destination:keyFor(byId.get(edit.destination)!),
+    ...(edit.level===0?{source:keyFor(byId.get(edit.source)!)}:{})}));
+   const response=await post(countryPhotoEndpoint,{country:key,size:size.value,edits:exportEdits,date:exportDate,customCountries,
+    displayQuality:getDisplayQuality()},signal);
+   const png=await response.blob();
+   signal.throwIfAborted();
+   if(png.type!=='image/png')throw Error('宿主返回的图片格式无效。');
+   const url=URL.createObjectURL(png);
+   const link=document.createElement('a');
+   link.href=url;
+   link.download=countryPhotoFilename(key,width,height,exportDate);
+   link.click();
+   setTimeout(()=>URL.revokeObjectURL(url),30_000);
+   status.textContent='PNG 已生成，下载已开始。';
+  }catch(error){
+   if(!signal.aborted)status.textContent=(error as Error).message;
+  }finally{
+   if(!signal.aborted){busy=false;update();}
+  }
+ };
+
+ return {
+  get active(){return lifetime!==undefined;},
+  get date(){return date;},
+  get selected(){return selected?.id;},
+  get mergeLevel(){return action;},
+  get edits(){return edits;},
+  selectCountry,
+  async pickArea(point:PhotoPoint,sourceId?:string){
+   if(!ready||busy)return;
+   cancelArea();
+   const level=action;
+   if(level===undefined){status.textContent='请先选择并入方式。';return;}
+   if(!selected){status.textContent='请先左键选定出图国家。';return;}
+   const {id:destination,name}=selected;
+   if(level===0){
+    if(!sourceId||!byId.has(sourceId)){status.textContent='请右键点击要并入的国家。';return;}
+    if(sourceId===destination){status.textContent='已是当前出图国家。';return;}
+    applyEdits([...edits,{level:0,source:sourceId,destination}],`已将 ${byId.get(sourceId)!.name} 并入 ${name}。`);
+    return;
+   }
+   const {signal}=areaRequest=new AbortController();
+   status.textContent='正在识别闭合边线…';
+   try{
+    const displayed=await captureBorders(point,level);
+    signal.throwIfAborted();
+    const source=displayed?.source;
+    const identify=async(linework:PhotoAreaSelection['linework'])=>{
+     if(level===1?!linework.province.length:!linework.county.length&&!linework.datedCounty?.length)return;
+     const response=await request(closedBoundaryEndpoint,{method:'POST',signal,
+      headers:{'Content-Type':'application/octet-stream'},body:encodeBoundarySelection({linework,point,level})});
+     if(!response.ok){
+      const payload=await response.json().catch(()=>undefined);
+      throw Error(payload?.error??`闭合边线识别失败（HTTP ${response.status}）`);
+     }
+     const {areas}:{areas:PhotoArea[]}=await response.json();
+     signal.throwIfAborted();
+     const hit=areas.find(area=>area.level===level);
+     return hit&&{...hit,lineSource:linework.source};
+    };
+    let hit=displayed&&(!displayed.source||displayed.source.scale<600)?await identify(displayed):undefined;
+    for(const radius of level===1?[260_000,720_000]:[85_000,250_000]){
+     if(hit)break;
+     hit=await identify(await searchBorders(point,level,radius,source,signal));
+    }
+    if(!hit){status.textContent=`该${level===1?'省':'县'}在可用线图中没有闭合边界。`;return;}
+    applyEdits([...edits,{...hit,level,destination}],`已将该${level===1?'省':'县'}并入 ${name}。`);
+   }catch(error){
+    if(!signal.aborted)status.textContent=(error as Error).message;
+   }
+  },
+  updateSnapshot(snapshot:CountryPhotoSnapshot){
+   if(!lifetime||snapshot.date===date)return;
+   lifetime.abort();
+   const {signal}=lifetime=new AbortController();
+   cancelArea();
+   ready=busy=false;
+   selected=undefined;
+   edits=[];
+   resetDrafts();
+   status.textContent='正在载入国家边界…';
+   void loadSnapshot(snapshot,signal);
+  },
+  async open(preferredDate?:string){
+   if(lifetime)return;
+   const {signal}=lifetime=new AbortController();
+   panel.hidden=false;
+   button.setAttribute('aria-pressed','true');
+   update();
+   status.textContent='正在载入国家边界…';
+   try{
+    const snapshot=await prepareMap(signal,preferredDate);
+    signal.throwIfAborted();
+    await loadSnapshot(snapshot,signal);
+    if(!signal.aborted)redraw();
+   }catch(error){
+    if(!signal.aborted)status.textContent=(error as Error).message;
+   }
+  },
+  close,
+ };
+}

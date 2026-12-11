@@ -2,7 +2,7 @@ import type {Bounds,Camera,MapState} from '../src/engine-types.js';
 import {CountryFillGPU} from '../src/viewer-runtime.js';
 import {historicalBoundaryAt,type HistoricalBoundaryPeriod,type HistoricalTimeline,type HistoricalTerritory} from '../contracts/project.js';
 
-function territoryBounds({rings}:HistoricalTerritory):Bounds{
+export function territoryBounds({rings}:HistoricalTerritory):Bounds{
  const bounds:Bounds=[Infinity,Infinity,-Infinity,-Infinity];
  for(const ring of rings)for(const [x,y] of ring){
   bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.min(bounds[1],y);
