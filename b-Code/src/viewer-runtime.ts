@@ -1,3 +1,4 @@
+import {decodeCombatCountriesBinary} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/country-directory.js';
 import {apiFetch,type Bounds,type Camera,type CountryDirectoryEntry,type MapState} from './engine-types.js';
 import type {GlobeCamera,GlobeFrame} from './globe-math.js';
 
@@ -83,10 +84,12 @@ export async function fetchHistoricalPreview(_year:number,_fetcher:typeof apiFet
 }
 
 export async function fetchPackedHistoricalCountries(year:number,fetcher:typeof apiFetch,signal:AbortSignal,date:string){
- const res=await fetcher(`/historical-countries?year=${year}&date=${encodeURIComponent(date)}`,{signal});
+ const res=await fetcher(`/_engine/regions/snapshot?${new URLSearchParams({year:String(year),date,format:"bin"})}`,{signal});
  if(!res.ok)throw Error(`历史国家数据加载失败 (${res.status})`);
- const data=await res.json() as PackedCountries;
- return {data,key:`${date}:${data.countries.length}`,packed:data};
+ const buffer=await res.arrayBuffer();
+ signal.throwIfAborted();
+ const data:PackedCountries=decodeCombatCountriesBinary(buffer);
+ return {data,key:res.headers.get('X-Nomos-History-Key')??date,packed:data};
 }
 
 export function deferBackgroundUploads(){return ()=>{};}

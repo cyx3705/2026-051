@@ -8,14 +8,15 @@
 1. **历史地图视频**：历史项目校验、时间轴/月度事件回放、`120m` 地形超分推理与训练，以及正片项目（如 `z-正片/1-美国西进/`）。
 2. **制图小工具**：全境单帧海报渲染（`Render-Map.ts`）。
 
-渲染与地图底座完全通过 HTTP / 浏览器服务调用运行中的 `2026-047-Nomos`（默认 `http://127.0.0.1:8047`，可通过 `NOMOS_URL` 覆盖）；数据通过 `NOMOS_DATA_DIR`（默认同级 `../2026-050-NomosData/b-Data`）只读访问。
+历史疆界读取 `2026-052-NomosCore`（默认 `http://127.0.0.1:8047`，由 `NOMOS_URL` 覆盖）。全境单帧出图使用 `2026-053-NomosBattle`（默认 `http://127.0.0.1:8053`，由 `NOMOS_RENDER_URL` 或命令行 `--port` 覆盖）。数据通过 `NOMOS_DATA_DIR`（默认同级 `../2026-050-NomosData/b-Data`）只读访问。
 
 ## 快速命令
 
 ```powershell
 npm --prefix b-Code run check
 npm --prefix b-Code test
-# 需先在 2026-047-Nomos 启动 Web 服务 (http://127.0.0.1:8047)
+# 全境出图前启动 2026-053-NomosBattle（默认 8053）
+npm --prefix b-Code run build
 npm --prefix b-Code run render:map -- --country ITA --dusk
 ```
 

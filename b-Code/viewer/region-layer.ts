@@ -49,7 +49,7 @@ export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads
   get displayedSnapshot(){return loaded?.date;},
   hasCountries(date:string){return loaded?.date===snapshotDate(date)&&loaded.countries.length>0;},
   async load(calendarDate:string,beforePublish?:(signal:AbortSignal)=>Promise<void>){
-   catalog??=fetcher('/historical-regions/catalog',{signal:lifetime.signal}).then(async response=>{
+   catalog??=fetcher('/_engine/regions/catalog',{signal:lifetime.signal}).then(async response=>{
     if(!response.ok)throw Error('历史区域场目录载入失败');
     changeDates=(await response.json()).changeDates??[];
    }).catch(error=>{catalog=undefined;throw error;});

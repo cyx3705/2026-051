@@ -6,15 +6,16 @@ import {chromium} from 'playwright';
 import {countryZhName} from '../src/country-meta.js';
 import type {Bounds, FrameConfig, Point, StillElevation, VideoProject, VideoRenderAPI} from '../src/engine-types.js';
 import {fitDeclarationOutlines, sunsetLongitudeForView} from '../src/globe-math.js';
-import {DATA, EXPORTS, NOMOS_URL} from '../src/paths.js';
+import {DATA, EXPORTS, NOMOS_RENDER_URL} from '../src/paths.js';
 
 const MAX_STILL_RENDER_DIMENSION = 8192;
 const nomosFont = (size: number, weight: string | number = 400) =>
  `${weight} ${size}px Georgia, "Noto Serif SC", "Source Han Serif SC", "SimSun", serif`;
 const createEmptyShowcaseScript = (title: string, resolution: [number, number], highlightCountry: string) => ({
+ version: 1,
  meta: {title, duration: 1, fps: 30, resolution, includeIntro: false, scenario: 'showcase', view: {highlightCountry}},
- factions: {red: [], blue: []},
- orders: [], situations: [], transitions: [], music: [],
+ initialDynamics: {fieldStrength: 1, temperature: 1},
+ orders: [], dynamicsChanges: [], situations: [], cameras: [], transitions: [], music: [],
 });
 
 type RenderWindow = Window & {
@@ -56,19 +57,18 @@ async function readElevation(descriptorPath: string, requested: boolean) {
 async function main() {
  const {values} = parseArgs({options: {
   country: {type: 'string'}, width: {type: 'string', default: '2160'},
-  height: {type: 'string', default: '2400'}, port: {type: 'string', default: '8047'},
+  height: {type: 'string', default: '2400'}, port: {type: 'string'},
   dusk: {type: 'boolean'}, 'sunset-at': {type: 'string'}, title: {type: 'string'}, 'title-at': {type: 'string', default: '0.06,0.07'},
   elevation: {type: 'string'}, output: {type: 'string'}, help: {type: 'boolean', short: 'h'},
  }});
  if (values.help) {
-  console.log('用法：npm run render:map -- --country <ISO3> [--dusk [--sunset-at 0.82]] [--elevation <实测高程清单.json>] [--title <标题>] [--title-at <x,y>] [--width 2160] [--height 2400] [--port 8047] [--output <文件.png>]');
+  console.log('用法：npm run render:map -- --country <ISO3> [--dusk [--sunset-at 0.82]] [--elevation <实测高程清单.json>] [--title <标题>] [--title-at <x,y>] [--width 2160] [--height 2400] [--port 8053] [--output <文件.png>]');
   return;
  }
  const iso = values.country?.toUpperCase();
  if (!iso || !/^[A-Z]{3}$/.test(iso)) throw Error('--country 必须是三字母 ISO3 国家代码');
  const width = readInteger(values.width, '--width', 16, MAX_STILL_RENDER_DIMENSION);
  const height = readInteger(values.height, '--height', 16, MAX_STILL_RENDER_DIMENSION);
- const port = readInteger(values.port, '--port', 1, 65535);
  const sunsetAt = Number(values['sunset-at'] ?? .82);
  if (values['sunset-at'] !== undefined && !values.dusk) throw Error('--sunset-at 需与 --dusk 一起使用');
  if (!Number.isFinite(sunsetAt) || sunsetAt < 0 || sunsetAt > 1.5 || values['sunset-at']?.trim() === '') {
@@ -85,10 +85,11 @@ async function main() {
   : resolve(process.env.INIT_CWD || process.cwd(), values.output);
  if (extname(output).toLowerCase() !== '.png') throw Error('--output 必须是 .png 文件路径');
 
- const origin = values.port ? `http://127.0.0.1:${port}` : NOMOS_URL;
+ const origin = values.port === undefined ? NOMOS_RENDER_URL
+  : `http://127.0.0.1:${readInteger(values.port, '--port', 1, 65535)}`;
  const [footprint, catalog] = await Promise.all([
-  fetch(`${origin}/administrative-footprint/${iso}`, {signal: AbortSignal.timeout(90_000)}),
-  fetch(`${origin}/combat-country-codes`, {signal: AbortSignal.timeout(90_000)}),
+  fetch(`${origin}/_engine/regions/footprint/${iso}`, {signal: AbortSignal.timeout(90_000)}),
+  fetch(`${origin}/_engine/regions/codes`, {signal: AbortSignal.timeout(90_000)}),
  ]).catch(error => { throw Error(`无法连接 Nomos 宿主 ${origin}（${error.message}）`); });
  if (!catalog.ok) throw Error(`国家目录读取失败（HTTP ${catalog.status}）`);
  if (!footprint.ok) throw Error(`${iso} 行政外缘读取失败（HTTP ${footprint.status}）`);
@@ -118,9 +119,9 @@ async function main() {
   contourDetail: true,
   ...(values.dusk ? {globeLighting: 'solar', sunLon: sunsetLongitudeForView(camera, width, height, sunsetAt * 2 - 1)} : {}),
   layers: {heightOverlay: true, landscapeOverlay: true, waterOverlay: true, borders: true, cities: true},
-  regionTimeline: false, regionFill: true, cityTimeline: false,
+  regionTimeline: false, regionFill: true,
   highlightCountry: countryCodes[iso], highlightColor: [171, 146, 91],
-  hideCornerHud: true, hideSituationHud: true, hideEventBar: true, showArrows: false,
+  hideCornerHud: true, hideSituationHud: true, hideEventBar: true,
  };
  const title = values.title ?? countryZhName(iso, countryCodes[iso]);
  const titleSize = Math.min(width, height) * .054;
