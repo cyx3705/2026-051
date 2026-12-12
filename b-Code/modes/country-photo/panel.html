@@ -8,6 +8,7 @@
     <button type="button" data-photo-merge="1" aria-pressed="false">省并入</button>
     <button type="button" data-photo-merge="2" aria-pressed="false">县并入</button>
     <button type="button" data-photo-merge="0" aria-pressed="false">全国并入</button>
+    <button type="button" data-photo-merge="islands" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="13" height="13" rx="1" stroke-dasharray="3 2"/><path d="M4 10 6 6l2 1 1 3Zm6-5 2 2-1 1Z" fill="currentColor" stroke="none"/></svg>框选岛屿</button>
     <button type="button" data-photo-new aria-expanded="false" aria-controls="photoNewCountry">新建国家</button>
    </div>
    <div id="photoNewCountry" data-photo-new-country hidden>
@@ -15,7 +16,7 @@
     <button type="button" data-photo-create>创建并选中</button>
    </div>
    <label data-photo-draft-list hidden>新建国家<select data-photo-drafts><option value="">选择新建国家</option></select></label>
-   <p>左键选接收国家，右键按所选方式并入。</p>
+   <p data-photo-help>左键选接收国家，右键按所选方式并入。</p>
    <button type="submit" disabled>渲染并下载 PNG</button>
    <button type="button" data-photo-undo disabled>撤销调整</button>
    <p role="status" data-photo-status></p>

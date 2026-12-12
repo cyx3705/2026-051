@@ -17,7 +17,8 @@ await build({
 
 const modeBuild=await build({
  metafile:true,
- entryPoints:Object.fromEntries(['historical-map','country-photo'].map(id=>[id,resolve(codeDir,'viewer',id+'-mode.ts')])),
+ entryPoints:{...Object.fromEntries(['historical-map','country-photo'].map(id=>[id,resolve(codeDir,'viewer',id+'-mode.ts')])),
+  'photo-island-worker':resolve(codeDir,'viewer/photo-island-worker.ts')},
  outdir:resolve(codeDir,'dist/mode'),entryNames:'[name]',bundle:true,format:'esm',splitting:true,target:'es2022',
  loader:{'.html':'text','.css':'text'},minify:true,
 });

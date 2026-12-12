@@ -1,5 +1,5 @@
 import {countryPhotoEndpoint,countryPhotoFilename,countryPhotoSizes,defaultCountryPhotoSize,isCustomPhotoCountry,photoCountryName,photoOwnership,
- type CountryPhotoCountry,type CountryPhotoSnapshot,type PhotoArea,type PhotoAreaSelection,type PhotoCustomCountry,type PhotoEdit,type PhotoLevel,type PhotoPoint} from '../contracts/country-photo.js';
+ type CountryPhotoCountry,type CountryPhotoSnapshot,type PhotoArea,type PhotoAreaSelection,type PhotoCustomCountry,type PhotoEdit,type PhotoLevel,type PhotoPoint,type PhotoPolygons} from '../contracts/country-photo.js';
 import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
 
 export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,request:typeof fetch,
@@ -21,7 +21,10 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
  const create=panel.querySelector<HTMLButtonElement>('[data-photo-create]')!;
  const draftList=panel.querySelector<HTMLElement>('[data-photo-draft-list]')!;
  const drafts=panel.querySelector<HTMLSelectElement>('[data-photo-drafts]')!;
- let action:0|PhotoLevel|undefined;
+ const help=panel.querySelector<HTMLElement>('[data-photo-help]')!;
+ const normalHelp=help.textContent;
+ const actionFor=(button:HTMLButtonElement)=>button.dataset.photoMerge==='islands'?'islands':Number(button.dataset.photoMerge) as 0|PhotoLevel;
+ let action:0|PhotoLevel|'islands'|undefined;
  let lifetime:AbortController|undefined,areaRequest:AbortController|undefined;
  let date:string|undefined,modernCountries:CountryPhotoCountry[]|undefined;
  let byId=new Map<string,CountryPhotoCountry>();
@@ -50,9 +53,10 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   draftList.hidden=!customCountries.length;
   drafts.disabled=busy;
   drafts.value=selected&&isCustomPhotoCountry(selected.id)?selected.id:'';
+  help.textContent=action==='islands'?'左键选接收国家，按住右键拖框。松开并入完整框住的岛屿，Esc 取消。':normalHelp;
   for(const button of actions){
    button.disabled=!ready||busy;
-   button.setAttribute('aria-pressed',String(action===Number(button.dataset.photoMerge)));
+   button.setAttribute('aria-pressed',String(action===actionFor(button)));
   }
  }
  function cancelArea(){
@@ -84,7 +88,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
  panel.querySelector<HTMLButtonElement>('[data-photo-close]')!.onclick=()=>{close();button.focus();};
  for(const merge of actions)merge.onclick=()=>{
   cancelArea();
-  const next=Number(merge.dataset.photoMerge) as 0|PhotoLevel;
+  const next=actionFor(merge);
   action=action===next?undefined:next;
   status.textContent='';
   update();
@@ -203,10 +207,35 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   get mergeLevel(){return action;},
   get edits(){return edits;},
   selectCountry,
+  async pickIslands(select:(signal:AbortSignal)=>Promise<PhotoPolygons>){
+   if(!ready||busy||action!=='islands')return;
+   cancelArea();
+   if(!selected){status.textContent='请先左键选定出图国家。';return;}
+   const {id:destination,name}=selected;
+   const controller=areaRequest=new AbortController();
+   status.textContent='正在识别框内岛屿…';
+   try{
+    const geometry=await select(controller.signal);
+    controller.signal.throwIfAborted();
+    if(!geometry.length){status.textContent='未框住完整岛屿，请扩大选框。';return;}
+    // A multipolygon is a single existing region edit, including for undo and PNG export.
+    applyEdits([...edits,{level:2,geometry,destination}],`已将 ${geometry.length} 座岛屿并入 ${name}。`);
+   }catch(error){
+    if(!controller.signal.aborted)status.textContent=(error as Error).message;
+   }finally{
+    if(areaRequest===controller)areaRequest=undefined;
+   }
+  },
+  cancelIslands(){
+   if(action!=='islands')return;
+   cancelArea();
+   status.textContent='已取消框选。';
+  },
   async pickArea(point:PhotoPoint,sourceId?:string){
    if(!ready||busy)return;
    cancelArea();
    const level=action;
+   if(level==='islands')return;
    if(level===undefined){status.textContent='请先选择并入方式。';return;}
    if(!selected){status.textContent='请先左键选定出图国家。';return;}
    const {id:destination,name}=selected;
@@ -264,6 +293,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
    selected=undefined;
    edits=[];
    resetDrafts();
+   redraw();
    status.textContent='正在载入国家边界…';
    void loadSnapshot(snapshot,signal);
   },

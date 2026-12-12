@@ -1,6 +1,7 @@
 import {mountPanel,type NomosModeContext} from './mode.js';
 import html from '../modes/country-photo/panel.html';
 import {mountCountryPhoto} from './country-photo.js';
+import {islandTool} from './photo-island-tool.js';
 import {photoMap} from './photo-map.js';
 import type {PhotoEdit} from '../contracts/country-photo.js';
 import type {FrameConfig,Bounds,Camera,MapState} from '../src/engine-types.js';
@@ -30,7 +31,9 @@ export async function mount(ctx:NomosModeContext){
   const {countries,aliases}=await map.renderer.countries();
   return state.historyDate?{date:state.historyDate,countries:countries.map(({id,name})=>({id,name:aliases?.[id]||name||id}))}:{};
  }
+ let updateIslands:(()=>void)|undefined;
  function draw(){
+  updateIslands?.();
   map.setView({highlightCountry:photoMode?.selected??null,highlightColor:[171,146,91]});
   map.setCountryPaintMap(photoMap(photoMode?.edits));
  }
@@ -112,6 +115,7 @@ export async function mount(ctx:NomosModeContext){
    dated,window.coverage.modernEdges);
  },()=>normalizeDisplayQuality(state.displayQuality));
 
+ updateIslands=islandTool(ctx,photoMode);
  panel.querySelector<HTMLButtonElement>('[data-photo-close]')!.onclick=()=>hostControls.close();
  const click=map.on('click',async({x,y})=>{
   x=wrapLon(x/EARTH_R)*EARTH_R;
