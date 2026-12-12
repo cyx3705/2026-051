@@ -17,6 +17,7 @@
 #photoPanel .photo-actions [aria-pressed="true"]{background:var(--active-bg);color:var(--active-fg)}
 #photoPanel [data-photo-new-country]{margin-top:7px}
 #photoPanel [data-photo-draft-list][hidden]{display:none}
+#photoPanel [data-film-selection]{width:100%;box-sizing:border-box;font:12px monospace}
 #photoPanel .photo-film{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 #photoPanel .photo-film progress{width:100%;accent-color:#866330}
 #photoPanel .photo-film button:disabled{opacity:.55;cursor:default}

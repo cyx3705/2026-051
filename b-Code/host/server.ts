@@ -1,3 +1,4 @@
+import {filmBusy,filmRpc,saveFilmSelection} from './film-author.js';
 import {exportHistory} from './export-history.js';
 import {exportPhotoVideo} from './export-photo-video.js';
 import {parsePhotoVideo,videoPath} from '../contracts/photo-video.js';
@@ -34,9 +35,16 @@ createServer(async(req,res)=>{
  try{
     const path=new URL(req.url||'/',url).pathname;
     if(req.headers.origin&&req.headers.origin!=='http://127.0.0.1:'+port){json(res,403,{error:'Origin mismatch'});return;}
+    if(req.method==='POST'&&(path==='/mcp'||path===videoPath+'/selection')){
+      if(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host){json(res,403,{error:'Origin mismatch'});return;}
+      const input=await body(req,64*1024*1024);
+      const result=path==='/mcp'?await filmRpc(input,exporting||!!activePhoto):await saveFilmSelection(input);
+      if(result===null){res.writeHead(202);res.end();}else json(res,200,result);
+      return;
+    }
     if(req.method==='GET'&&path.startsWith(videoPath+'/')){
       const filename=path.slice(videoPath.length+1);
-      if(!/^country-DEU-[a-f0-9-]{36}\.mp4$/.test(filename)){json(res,404,{error:'视频不存在'});return;}
+      if(!/^country-[A-Z]{3}-[a-f0-9-]{36}\.mp4$/.test(filename)){json(res,404,{error:'视频不存在'});return;}
       const file=join(EXPORTS,filename);
       const info=await stat(file).catch(()=>undefined);
       if(!info?.isFile()){json(res,404,{error:'视频不存在'});return;}
@@ -49,7 +57,7 @@ createServer(async(req,res)=>{
       const input=await body(req,16*1024*1024);
       if(res.destroyed)return;
       const film=path===videoPath?parsePhotoVideo(input):undefined;
-      if(exporting||activePhoto){json(res,409,{error:'已有视频或图片正在导出'});return;}
+      if(exporting||activePhoto||filmBusy()){json(res,409,{error:'已有视频或图片正在导出'});return;}
       exporting=true;
       const controller=new AbortController();
       res.once('close',()=>controller.abort());
@@ -97,7 +105,7 @@ createServer(async(req,res)=>{
         return;
       }
       const {country,width,height,edits,date,customCountries,displayQuality}=parseCountryPhotoRequest(input);
-      if (activePhoto||exporting) {
+      if (activePhoto||exporting||filmBusy()) {
         json(res, 409, { error: '已有视频或图片正在导出，请稍后重试。' });
         return;
       }

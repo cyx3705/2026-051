@@ -2,6 +2,8 @@ import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/no
 import {DEG,GlobeEyeAdaptation,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
+import {photoMap} from './photo-map.js';
+import {photoOwnership} from '../contracts/country-photo.js';
 import {photoFilm,stages,filmLayers,layerNames,filmCamera,filmFrame,filmShot,filmSunLongitude,type PhotoFilmScene,type CountryProfile,type Stage} from '../contracts/photo-video.js';
 
 const {width:w,height:h}=photoFilm;
@@ -32,7 +34,7 @@ function panel(ctx:CanvasRenderingContext2D,width:number,height:number){
 }
 
 // Fade each panel as a single image, keeping the flag, paper and text together.
-function noteRenderer(p:CountryProfile){
+function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
  const width=708,pad=44,lineHeight=55;
  const chapterHeight=(lines:string[])=>lines.length*lineHeight+68;
  const paper=document.createElement('canvas');
@@ -51,11 +53,18 @@ function noteRenderer(p:CountryProfile){
  }
  function country(){
   panel(ctx,width,278);
-  const stripe=96/p.stripes.length;
-  p.stripes.forEach((ink,i)=>{ctx.fillStyle=ink;ctx.fillRect(40,32+i*stripe,160,stripe);});
-  ctx.strokeStyle='#48372655';ctx.strokeRect(40,32,160,96);
-  ctx.fillStyle='#222a25';ctx.font=nomosFont(50,600);ctx.fillText(p.name,232,57);
-  ctx.fillStyle='#765934';ctx.font=nomosFont(31);ctx.fillText(p.nativeName,234,111);
+  if(flag)ctx.drawImage(flag,56,32,128,96);
+  else{
+   const stripe=(p.vertical?160:96)/p.stripes.length;
+   p.stripes.forEach((ink,i)=>{
+    ctx.fillStyle=ink;
+    if(p.vertical)ctx.fillRect(40+i*stripe,32,stripe,96);
+    else ctx.fillRect(40,32+i*stripe,160,stripe);
+   });
+  }
+  ctx.strokeStyle='#48372655';ctx.strokeRect(flag?56:40,32,flag?128:160,96);
+  ctx.fillStyle='#222a25';ctx.font=nomosFont(50,600);ctx.fillText(p.name,232,57,436);
+  ctx.fillStyle='#765934';ctx.font=nomosFont(31);ctx.fillText(p.nativeName,234,111,436);
   ctx.fillStyle='#b49762';ctx.fillRect(40,151,width-80,1);
   ctx.fillStyle='#32372e';ctx.font=nomosFont(34);
   p.introduction.forEach((line,i)=>ctx.fillText(line,40,189+i*46,width-80));
@@ -137,9 +146,12 @@ function sweep(ctx:CanvasRenderingContext2D,outline:Path2D,from:number,to:number
 async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  const {rings,displayQuality,profile}=scene;
  const {gpu,cities,state,globe}=map.renderer;
+ state.countryPaintMap=photoMap(scene.photoEdits);
  if(!gpu)throw Error('视频需要 WebGL2 地图渲染');
  const logo=new Image();logo.src='/logo.svg';
- await Promise.all([logo.decode(),document.fonts.ready]);
+ const flag=profile?.flagImage?new Image():undefined;
+ if(flag)flag.src=profile!.flagImage!;
+ await Promise.all([logo.decode(),document.fonts.ready,flag?.decode()]);
  const camera=filmCamera(rings);
  const view={width:w,height:h,projection:'globe' as const,displayQuality,
   globeLighting:'solar' as const,sunLon:filmSunLongitude(camera),
@@ -164,17 +176,43 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  const complete=surface();complete.drawImage(output,0,0);
  const pose=globe.frame(w,h,view.globeLighting,view.sunLon);
  meterShot(pose);
- const outline=new Path2D();
+ let outline=new Path2D();
  let from=Infinity,to=-Infinity;
- for(const ring of rings){
+ function project(ring:PhotoFilmScene['rings'][number],path:Path2D,required:boolean){
   ring.forEach(([x,y],i)=>{
    const p=globe.projectMercator(x,y,pose);
-   if(!p.visible)throw Error('国土超出球面镜头');
+   if(!p.visible&&required)throw Error('国土超出球面镜头');
    const offset=p.x+p.y*sweepSlope;
-   from=Math.min(from,offset);to=Math.max(to,offset);
-   if(i)outline.lineTo(p.x,p.y);else outline.moveTo(p.x,p.y);
+   if(required){from=Math.min(from,offset);to=Math.max(to,offset);}
+   if(i)path.lineTo(p.x,p.y);else path.moveTo(p.x,p.y);
   });
-  outline.closePath();
+  path.closePath();
+ }
+ for(const ring of rings.slice(0,scene.baseRings??rings.length))project(ring,outline,true);
+ // Resolve overlapping edits in order, including regions given away by the subject.
+ const regions=photoOwnership(scene.photoEdits??[]).regions;
+ if(regions.length){
+  const mask=surface();mask.fill(outline,'evenodd');
+  for(const edit of regions){
+   const include=edit.destination===scene.subjectId;
+   mask.globalCompositeOperation=include?'source-over':'destination-out';
+   for(const polygon of edit.geometry){
+    const path=new Path2D();
+    for(const ring of polygon)project(ring,path,include);
+    mask.fill(path,'evenodd');
+   }
+  }
+  const pixels=mask.getImageData(0,0,w,h).data;
+  outline=new Path2D();
+  let area=0;
+  for(let y=0;y<h;y++){
+   let start=-1;
+   for(let x=0;x<=w;x++){
+    if(x<w&&pixels[4*(y*w+x)+3]>=128){if(start<0)start=x;}
+    else if(start>=0){outline.rect(start,y,x-start,1);area+=x-start;start=-1;}
+   }
+  }
+  if(!area)throw Error('当前国家没有可见领土');
  }
 
  // Draw labels last so text crossing the mask edge stays intact. Both sets share one globe pose.
@@ -206,8 +244,9 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  }
  const plain=snapshot(await render({...standard,regionFill:false,cities:false}),true);
  const ctx=output.getContext('2d')!;
- const drawNotes=noteRenderer(profile);
- return async(time:number)=>{
+ const drawNotes=profile?noteRenderer(profile,flag):undefined;
+ async function renderAt(time:number){
+  if(!drawNotes||!profile)throw Error('缺少视频介绍');
   const frame=filmFrame(time);
   const shot=filmShot(camera,time);
   if(shot.camera!==camera){
@@ -227,7 +266,11 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   const {x,y,scale}=shot.camera;
   const ground=hudGroundScale(scale,mercatorToLonLat(x,y).lat);
   drawMapHud(ctx,shot.camera,w,frame.hudTime,0,ground,profile.name,logo);
- };
+ }
+ return {renderAt,reference(stage:Stage){
+  if(!stages.includes(stage)||stage==='blank')throw Error('无效的参考图层');
+  return layers[stage].toDataURL('image/jpeg',.95).split(',')[1];
+ }};
 }
 
 export function photoFilmRenderer(map:NomosMap,signal:AbortSignal){
@@ -236,7 +279,11 @@ export function photoFilmRenderer(map:NomosMap,signal:AbortSignal){
   async load(scene:PhotoFilmScene){draw=await prepare(map,scene,signal);},
   renderAt(time:number){
    if(!draw)throw Error('请先加载国家视频');
-   return draw(time);
+   return draw.renderAt(time);
+  },
+  reference(stage:Stage){
+   if(!draw)throw Error('请先加载国家地图');
+   return draw.reference(stage);
   },
  };
 }

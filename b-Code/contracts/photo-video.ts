@@ -1,4 +1,5 @@
 import type {Camera,Point} from '../src/engine-types.js';
+import type {PhotoEdit} from './country-photo.js';
 import {fitDeclarationOutlines} from '../src/globe-math.js';
 import {GlobeCamera,sunsetLongitudeForView} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {DISPLAY_QUALITY_MIN,DISPLAY_QUALITY_MAX} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
@@ -27,11 +28,16 @@ export interface CountryProfile {
  name:string;
  nativeName:string;
  stripes:string[];
+ flagImage?:string;
+ vertical?:boolean;
  introduction:string[];
  chapters:Record<Chapter,string[]>;
 }
 export interface PhotoFilmScene {
- profile:CountryProfile;
+ profile?:CountryProfile;
+ photoEdits?:PhotoEdit[];
+ subjectId?:string;
+ baseRings?:number;
  rings:Point[][];
  displayQuality:number;
 }

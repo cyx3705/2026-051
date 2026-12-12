@@ -16,6 +16,38 @@ const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsA
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
 const {photoFilm,filmCamera,filmShot,filmFrame,filmLayers,filmHold,germany,filmSunLongitude,parsePhotoVideo}=await loadTs('../contracts/photo-video.ts');
+const {rounds,nextRound,fillRound,makeProfile}=await loadTs('../contracts/film-script.ts');
+
+test('NOMOS-STUDIO-PHOTO-021 requests the full map first and one matching layer for each remaining answer',()=>{
+ assert.deepEqual(rounds,['complete','terrain','water','landscape','economy','cities','divisions']);
+ let draft={lines:{}};
+ assert.throws(()=>fillRound(draft,{stage:'cities',lines:['跳过']}),/先填写/);
+ for(const stage of rounds){
+  assert.equal(nextRound(draft),stage);
+  assert.throws(()=>makeProfile('示例国',draft),/还需填写/);
+  draft=fillRound(draft,{stage,lines:[stage],nativeName:'Demo',flag:{stripes:['#884422','#ffffff'],vertical:true}});
+ }
+ assert.equal(nextRound(draft),undefined);
+ const updated=fillRound(draft,{stage:'water',lines:['沿岸水网密布。']});
+ const profile=makeProfile('示例国',updated);
+ assert.deepEqual(profile.introduction,['complete']);
+ assert.equal(profile.vertical,true);
+ assert.deepEqual(profile.chapters.water,['沿岸水网密布。']);
+ assert.deepEqual(profile.chapters.cities,['cities']);
+ assert.deepEqual(draft.lines.water,['water']);
+});
+
+test('NOMOS-STUDIO-PHOTO-021 rejects missing flags, unsafe codes and captions that do not fit',()=>{
+ const data={stage:'complete',lines:['首段'],flag:'DE',nativeName:'Deutschland'};
+ for(const bad of [{lines:[]},{lines:['一','二','三']},{lines:['词'.repeat(18)]},{lines:['文\n字']},
+  {nativeName:''},{flag:'../'},{flag:{stripes:[]}},{flag:{stripes:['red']}}]){
+  assert.throws(()=>fillRound({lines:{}},{...data,...bad}));
+ }
+ const first=fillRound({lines:{}},data);
+ assert.equal(first.flag,'de');
+ assert.equal(nextRound(first),'terrain');
+ assert.throws(()=>fillRound(first,{stage:'__proto__',lines:['无效']}));
+});
 
 test('NOMOS-STUDIO-PHOTO-017 accepts only an unedited modern Germany film and valid display quality',()=>{
  assert.deepEqual(parsePhotoVideo({country:'DEU'}),{country:'DEU',displayQuality:1});

@@ -127,7 +127,7 @@ export async function resolvePhotoSubject({origin,country,historical,edits=[],cu
  if(!bounds.every(Number.isFinite)){
   throw Error(`${name} 尚无可拍照的领土`);
  }
- return {bounds,rings,id,name,photoEdits};
+ return {bounds,rings,id,name,photoEdits,baseRings:rings.length-addedRings.length};
 }
 
 export async function renderCountryPhoto({

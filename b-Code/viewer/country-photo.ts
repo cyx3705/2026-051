@@ -14,6 +14,8 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
  const size=panel.querySelector<HTMLSelectElement>('[data-photo-size]')!;
  const submit=panel.querySelector<HTMLButtonElement>('[type=submit]')!;
  const film=panel.querySelector<HTMLButtonElement>('[data-film-export]')!;
+ const share=panel.querySelector<HTMLButtonElement>('[data-film-share]')!;
+ const selection=panel.querySelector<HTMLInputElement>('[data-film-selection]')!;
  const cancelFilm=panel.querySelector<HTMLButtonElement>('[data-film-cancel]')!;
  const progress=panel.querySelector<HTMLProgressElement>('[data-film-progress]')!;
  const download=panel.querySelector<HTMLAnchorElement>('[data-film-download]')!;
@@ -57,7 +59,9 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   submit.disabled=!ready||!selected||busy||!hasLand(selected.id);
   const eligible=!date&&selected?.iso==='DEU'&&!edits.length;
   film.disabled=!eligible||!ready||busy;
-  hint.textContent=eligible?format:'视频样片仅支持未改界的 2000 年基准德国，请左键选中德国。';
+  share.disabled=submit.disabled||!!date;
+  hint.textContent=eligible?format:date?'AI 视频请切回 2000 年基准地图。':'选好国家后交给 AI 编写并配乐。德国原版可直接导出。';
+  if(!selected||selection.dataset.country!==selected.id||selection.dataset.count!==String(edits.length)||date)selection.hidden=true;
   cancelFilm.hidden=progress.hidden=!filmRequest;
   if(!eligible)download.hidden=true;
   size.disabled=busy;
@@ -183,6 +187,25 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
  }
  undo.onclick=()=>applyEdits(edits.slice(0,-1),'已撤销上一次归属调整。');
 
+ const exportEdits=()=>edits.map(edit=>({...edit,destination:keyFor(byId.get(edit.destination)!),
+  ...(edit.level===0?{source:keyFor(byId.get(edit.source)!)}:{})}));
+ selection.onclick=()=>selection.select();
+ share.onclick=async()=>{
+  if(!selected||!lifetime||share.disabled)return;
+  const signal=lifetime.signal;
+  cancelArea();busy=true;update();
+  try{
+   const response=await post(videoPath+'/selection',{country:keyFor(selected),size:size.value,
+    edits:exportEdits(),customCountries,displayQuality:getDisplayQuality()},signal);
+   const data=await response.json();
+   signal.throwIfAborted();
+   selection.dataset.country=selected.id;selection.dataset.count=String(edits.length);
+   selection.value=data.selection;selection.hidden=false;selection.select();
+   status.textContent='已保存选区快照。复制编号给 AI，用 nomos_country_video 开始。';
+  }catch(e){if(!signal.aborted)status.textContent=(e as Error).message;}
+  finally{if(!signal.aborted){busy=false;update();}}
+ };
+
  cancelFilm.onclick=()=>filmRequest?.abort();
  film.onclick=async()=>{
   if(film.disabled||!lifetime||!selected)return;
@@ -234,9 +257,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   busy=true;update();
   status.textContent=`正在渲染 ${width} × ${height}，请稍候…`;
   try{
-   const exportEdits=edits.map(edit=>({...edit,destination:keyFor(byId.get(edit.destination)!),
-    ...(edit.level===0?{source:keyFor(byId.get(edit.source)!)}:{})}));
-   const response=await post(countryPhotoEndpoint,{country:key,size:size.value,edits:exportEdits,date:exportDate,customCountries,
+   const response=await post(countryPhotoEndpoint,{country:key,size:size.value,edits:exportEdits(),date:exportDate,customCountries,
     displayQuality:getDisplayQuality()},signal);
    const png=await response.blob();
    signal.throwIfAborted();

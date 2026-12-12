@@ -56,6 +56,10 @@
   },
   "externalDependencies": [
     {
+      "name": "flag-icons",
+      "purpose": "为 AI 视频的两字母国旗代码提供本地 SVG 图案"
+    },
+    {
       "name": "2026-052-NomosCore",
       "purpose": "提供历史疆界 HTTP 接口、WebGL2 地图引擎与共享二进制契约，由 8047 托管模式并向 8051 转发请求"
     },
