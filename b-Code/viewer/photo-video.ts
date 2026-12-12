@@ -1,5 +1,5 @@
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/nomos-map.js';
-import {DEG,GlobeEyeAdaptation,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {DEG,GlobeCamera,GlobeEyeAdaptation,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
 import {photoMap} from './photo-map.js';
@@ -153,34 +153,18 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  if(flag)flag.src=profile!.flagImage!;
  await Promise.all([logo.decode(),document.fonts.ready,flag?.decode()]);
  const camera=filmCamera(rings);
- const view={width:w,height:h,projection:'globe' as const,displayQuality,
-  globeLighting:'solar' as const,sunLon:filmSunLongitude(camera),
-  historyDate:null,contourDetail:true,highlightCountry:null,soloHighlight:false};
- const settled={camera,pitch:0,bearing:0};
- async function render(layers:ReturnType<typeof filmLayers>,shot=settled){
-  signal.throwIfAborted();
-  const removeMeter=map.prepareFrame(({globeFrame})=>{if(globeFrame)meterShot(globeFrame);});
-  // Bearing lives on the globe itself, outside renderFrame's view settings.
-  const previousBearing=globe.bearing;
-  try{
-   globe.bearing=shot.bearing*DEG;
-   const frame=await map.renderFrame({...view,camera:shot.camera,globePitch:shot.pitch,layers});
-   if(!gpu.globalReady||gpu.error||gpu.paletteError||gpu.gl.isContextLost())throw Error(gpu.error||gpu.paletteError||'地图渲染未就绪');
-   return frame;
-  }finally{globe.bearing=previousBearing;removeMeter();}
- }
-
- // Capture the standard political map, without a country highlight or custom ink.
- const standard=filmLayers('complete');
- const output=await render(standard);
- const complete=surface();complete.drawImage(output,0,0);
- const pose=globe.frame(w,h,view.globeLighting,view.sunLon);
- meterShot(pose);
+ // Build the settled outline before choosing sunlight. Projection does not
+ // depend on lighting, and the film camera stays north-up for these layers.
+ const projection=new GlobeCamera();
+ projection.pitch=0;
+ projection.syncFromMercator(camera);
+ const layout=projection.frame(w,h);
+ const editedBorder:PhotoFilmScene['rings'][number]=[];
  let outline=new Path2D();
  let from=Infinity,to=-Infinity;
  function project(ring:PhotoFilmScene['rings'][number],path:Path2D,required:boolean){
   ring.forEach(([x,y],i)=>{
-   const p=globe.projectMercator(x,y,pose);
+   const p=projection.projectMercator(x,y,layout);
    if(!p.visible&&required)throw Error('国土超出球面镜头');
    const offset=p.x+p.y*sweepSlope;
    if(required){from=Math.min(from,offset);to=Math.max(to,offset);}
@@ -209,12 +193,44 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
    let start=-1;
    for(let x=0;x<=w;x++){
     if(x<w&&pixels[4*(y*w+x)+3]>=128){if(start<0)start=x;}
-    else if(start>=0){outline.rect(start,y,x-start,1);area+=x-start;start=-1;}
+    else if(start>=0){
+     outline.rect(start,y,x-start,1);
+     // Use the final mask, so ceded territory cannot shift the light.
+     for(const edge of [start,x]){
+      const point=projection.unproject(edge,y+.5,layout);
+      if(point.hit)editedBorder.push([point.x,point.y]);
+     }
+     area+=x-start;
+     start=-1;
+    }
    }
   }
   if(!area)throw Error('当前国家没有可见领土');
  }
 
+ const view={width:w,height:h,projection:'globe' as const,displayQuality,
+  globeLighting:'solar' as const,sunLon:filmSunLongitude(regions.length?editedBorder:rings.flat()),
+  historyDate:null,contourDetail:true,highlightCountry:null,soloHighlight:false};
+ const settled={camera,pitch:0,bearing:0};
+ async function render(layers:ReturnType<typeof filmLayers>,shot=settled){
+  signal.throwIfAborted();
+  const removeMeter=map.prepareFrame(({globeFrame})=>{if(globeFrame)meterShot(globeFrame);});
+  // Bearing lives on the globe itself, outside renderFrame's view settings.
+  const previousBearing=globe.bearing;
+  try{
+   globe.bearing=shot.bearing*DEG;
+   const frame=await map.renderFrame({...view,camera:shot.camera,globePitch:shot.pitch,layers});
+   if(!gpu.globalReady||gpu.error||gpu.paletteError||gpu.gl.isContextLost())throw Error(gpu.error||gpu.paletteError||'地图渲染未就绪');
+   return frame;
+  }finally{globe.bearing=previousBearing;removeMeter();}
+ }
+
+ // Capture the standard political map, without a country highlight or custom ink.
+ const standard=filmLayers('complete');
+ const output=await render(standard);
+ const complete=surface();complete.drawImage(output,0,0);
+ const pose=projection.frame(w,h,view.globeLighting,view.sunLon);
+ meterShot(pose);
  // Draw labels last so text crossing the mask edge stays intact. Both sets share one globe pose.
  const allLabels=surface(),foreignLabels=surface();
  const cityState={...state,cities:true,globeFrame:pose};

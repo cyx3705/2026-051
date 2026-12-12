@@ -15,7 +15,7 @@ async function loadTs(relativePath){
 const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsAt,historicalTimelineEvents,parseHistoricalEventField,parseHistoricalProject,parseHistoricalTimeline}=await loadTs('../contracts/project.ts');
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
-const {photoFilm,filmCamera,filmShot,filmFrame,filmLayers,filmHold,germany,filmSunLongitude,parsePhotoVideo}=await loadTs('../contracts/photo-video.ts');
+const {photoFilm,filmCamera,filmShot,filmFrame,filmLayers,filmHold,germany,filmSunLongitude,filmMinSunElevationDeg,parsePhotoVideo}=await loadTs('../contracts/photo-video.ts');
 const {rounds,nextRound,fillRound,makeProfile,writingContext,writingHelp,authorNote}=await loadTs('../contracts/film-script.ts');
 const {gridRows,integrate}=await loadTs('../host/film-economy.ts');
 
@@ -117,15 +117,16 @@ test('NOMOS-STUDIO-PHOTO-017 fits the country on the shared globe throughout the
  assert.throws(()=>filmCamera([]),/球面镜头/);
 });
 
-test('NOMOS-STUDIO-PHOTO-017 keeps sunset east of the frame and clear of Germany',async()=>{
+test('NOMOS-STUDIO-PHOTO-017 keeps Germany in daylight for the entire orbit',async()=>{
  const {GlobeCamera,DEG,SOLAR_DECLINATION,mercatorToLonLat}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
  const {width,height}=photoFilm;
  const corners=[[653043,5986275],[1674432,5986275],[1674432,7373236],[653043,7373236]];
  const camera=filmCamera([corners]);
- const sun=filmSunLongitude(camera);
+ const sun=filmSunLongitude(corners);
  const daylight=({lon,lat})=>Math.sin(lat)*Math.sin(SOLAR_DECLINATION)
   +Math.cos(lat)*Math.cos(SOLAR_DECLINATION)*Math.cos(lon-sun*DEG);
- for(const [x,y] of corners)assert.ok(daylight(mercatorToLonLat(x,y))>Math.sin(8*DEG));
+ const elevations=corners.map(([x,y])=>Math.asin(daylight(mercatorToLonLat(x,y)))/DEG);
+ assert.ok(Math.abs(Math.min(...elevations)-filmMinSunElevationDeg)<1e-8);
  const globe=new GlobeCamera();
  for(const t of [0,.8,1.75,2.5,3.5,8,56.5,58,59.2,60]){
   const shot=filmShot(camera,t);
@@ -133,12 +134,38 @@ test('NOMOS-STUDIO-PHOTO-017 keeps sunset east of the frame and clear of Germany
   globe.pitch=shot.pitch*DEG;
   globe.bearing=shot.bearing*DEG;
   const frame=globe.frame(width,height,'solar',sun);
-  for(const y of [0,height/2,height])assert.ok(daylight(globe.unproject(width,y,frame))>Math.sin(5*DEG));
-  if(!shot.pitch){
-   assert.ok(daylight(globe.unproject(width*1.31,height/2,frame))>0);
-   assert.ok(daylight(globe.unproject(width*1.33,height/2,frame))<0);
+  // The minimum elevation applies at the border, not at the moving frame edge.
+  for(const y of [0,height/2,height])assert.ok(daylight(globe.unproject(width,y,frame))>0);
+  for(const [x,y] of corners){
+   const p=globe.projectMercator(x,y,frame);
+   assert.ok(p.visible);
+   const location=globe.unproject(p.x,p.y,frame);
+   assert.ok(location.hit&&daylight(location)>=Math.sin(filmMinSunElevationDeg*DEG)-1e-10);
   }
  }
+});
+
+test('NOMOS-STUDIO-PHOTO-023 places the terminator relative to the country, even across the date line',async()=>{
+ const {DEG,SOLAR_DECLINATION:d,EARTH_R:r,lonLatToMercator}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
+ function distance(border){
+  const sun=filmSunLongitude(border.map(([lon,lat])=>{
+   const {x,y}=lonLatToMercator(lon*DEG,lat*DEG);
+   return [x,y];
+  }));
+  assert.ok(sun>=-180&&sun<180);
+  return Math.min(...border.map(([lon,lat])=>r/1000*Math.asin(Math.sin(lat*DEG)*Math.sin(d)
+   +Math.cos(lat*DEG)*Math.cos(d)*Math.cos((lon-sun)*DEG))));
+ }
+ assert.equal(filmMinSunElevationDeg,9);
+ const targetKm=filmMinSunElevationDeg*DEG*r/1000;
+ for(const border of [[[14,50],[14.01,50.01]],[[6,47],[15,55],[15,47]],[[179,5],[-179,7]],
+     [[-75,-34],[-63,-33]],[[20,71],[25,70]]]){
+  assert.ok(Math.abs(distance(border)-targetKm)<1e-6);
+  assert.ok(Math.abs(distance(border.reverse())-targetKm)<1e-6);
+ }
+ // At 68 S the fixed solar declination only permits 5.5 degrees at noon.
+ assert.ok(Math.abs(distance([[20,-68]])-5.5*DEG*r/1000)<.01);
+ assert.throws(()=>filmSunLongitude([]),/国境/);
 });
 
 test('NOMOS-STUDIO-PHOTO-019 orbits on a curved path, settles before peeling and loops smoothly',()=>{
