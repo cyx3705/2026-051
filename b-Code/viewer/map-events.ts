@@ -11,6 +11,7 @@ export function createMapHistoricalEvents(view:{
  year():number|null;
  draw():void;
  loaded(count:number):void;
+ fetch?:typeof fetch;
 }){
  const monthly=new MonthlyEvents();
  let monthTimer:ReturnType<typeof setTimeout>|undefined;
@@ -50,7 +51,7 @@ export function createMapHistoricalEvents(view:{
   setProject(timeline:HistoricalTimeline|undefined){project=timeline;},
   load(){
    request??=(async()=>{
-    const [response,renderer]=await Promise.all([apiFetch(historicalEventsEndpoint),import('./events.js')]);
+    const [response,renderer]=await Promise.all([(view.fetch??apiFetch)(historicalEventsEndpoint),import('./events.js')]);
     if(!response.ok)throw Error('历史事件场读取失败');
     entries=parseHistoricalEventField(await response.json()).events;
     layer??=renderer.createHistoricalEventLayer();

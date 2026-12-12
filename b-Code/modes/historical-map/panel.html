@@ -1,0 +1,17 @@
+<section id="historicalVideoPanel" class="surface map-mode-panel" aria-labelledby="historicalVideoTitle" hidden>
+ <header><h2 id="historicalVideoTitle">历史地图</h2><button type="button" data-history-close>关闭</button></header>
+ <label>项目国家<select data-history-country></select></label>
+ <p data-history-country-status role="status"></p>
+ <div class="history-view-settings">
+  <label>光照<select data-history-lighting><option value="studio">制图光照</option><option value="solar">太阳光照</option></select></label>
+  <label>光照时间<input type="time" data-history-time></label>
+  <label>显示质量<input type="range" min="0.5" max="2.5" step="0.05" data-history-quality></label>
+ </div>
+ <div data-history-timeline hidden>
+  <strong data-history-title></strong>
+  <p data-history-range></p>
+  <input type="range" min="0" step="0.01" aria-label="历史项目时间轴" data-history-seek>
+  <div class="history-actions"><button type="button" data-history-play>播放</button><button type="button" data-history-export>导出视频</button></div>
+  <p data-history-task-status role="status"></p>
+ </div>
+ </section>

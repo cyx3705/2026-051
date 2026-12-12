@@ -21,7 +21,7 @@ async function main() {
   elevation: {type: 'string'}, output: {type: 'string'}, help: {type: 'boolean', short: 'h'},
  }});
  if (values.help) {
-  console.log('用法：npm run render:map -- --country <ISO3> [--dusk [--sunset-at 0.82]] [--elevation <实测高程清单.json>] [--title <标题>] [--title-at <x,y>] [--width 2160] [--height 2400] [--port 8053] [--output <文件.png>]');
+  console.log('用法：npm run render:map -- --country <ISO3> [--dusk [--sunset-at 0.82]] [--elevation <实测高程清单.json>] [--title <标题>] [--title-at <x,y>] [--width 2160] [--height 2400] [--port 8047] [--output <文件.png>]');
   return;
  }
  const iso = values.country?.toUpperCase();

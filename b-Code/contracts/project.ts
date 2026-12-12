@@ -3,8 +3,7 @@ import {westwardTerrainId} from './westward-terrain.js';
 
 export const historicalModeId='historical-map';
 export const westwardProjectPath='z-正片/1-美国西进/project.json';
-export const westwardProjectEndpoint='/historical-video/westward-expansion';
-export const historicalCountryEndpoint='/historical-video/timeline';
+export const westwardProjectEndpoint='/westward-project';
 export const historicalEventsEndpoint='/historical-events';
 export const historicalEventsPath='事件场/historical-events.json';
 export const westwardPolityId='United States of America';

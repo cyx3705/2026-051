@@ -67,7 +67,7 @@ test('MODE-HISTORY-001 stages the westward production timeline and rejects inval
  assert.equal(legacy.identity.terrainPrediction,'westward-120m');
  assert.ok(prepared.fingerprint.files.some(path=>path.endsWith('Terrain-Prediction.py')));
  assert.ok(prepared.fingerprint.files.some(path=>path.endsWith('history-regions.json')));
- assert.equal(prepared.fingerprint.viewerEntry,'historical-map-viewer.js');
+ assert.equal(prepared.fingerprint.viewerEntry,'historical-map.js');
  const file=await prepared.stage(dir);
  assert.deepEqual(JSON.parse(await readFile(join(dir,file),'utf8')),prepared.identity);
  await assert.rejects(historicalVideoMode.prepare({...payload,startDate:'1776-02-30'},null),/日期/);

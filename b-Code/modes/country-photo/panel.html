@@ -1,0 +1,23 @@
+<section id="photoPanel" class="surface map-mode-panel" aria-labelledby="photoTitle" hidden>
+  <header><h2 id="photoTitle">拍照模式</h2><button type="button" data-photo-close>关闭</button></header>
+  <form>
+   <label>出图国家<output data-photo-country>请左键点击地图</output></label>
+   <label>出图日期<output data-photo-date>2000 年基准</output></label>
+   <label>图片尺寸<select data-photo-size></select></label>
+   <div class="photo-actions" role="group" aria-label="并入方式">
+    <button type="button" data-photo-merge="1" aria-pressed="false">省并入</button>
+    <button type="button" data-photo-merge="2" aria-pressed="false">县并入</button>
+    <button type="button" data-photo-merge="0" aria-pressed="false">全国并入</button>
+    <button type="button" data-photo-new aria-expanded="false" aria-controls="photoNewCountry">新建国家</button>
+   </div>
+   <div id="photoNewCountry" data-photo-new-country hidden>
+    <label>国家名称<input data-photo-name type="text" maxlength="48" autocomplete="off"></label>
+    <button type="button" data-photo-create>创建并选中</button>
+   </div>
+   <label data-photo-draft-list hidden>新建国家<select data-photo-drafts><option value="">选择新建国家</option></select></label>
+   <p>左键选接收国家，右键按所选方式并入。</p>
+   <button type="submit" disabled>渲染并下载 PNG</button>
+   <button type="button" data-photo-undo disabled>撤销调整</button>
+   <p role="status" data-photo-status></p>
+  </form>
+ </section>

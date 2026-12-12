@@ -40,7 +40,7 @@ export const historicalVideoMode:VideoHostMode={
    fingerprint:{files:[
     ...(timeline.regionCountry?[join(regionDirectory(DATA,'fields'),'history-regions.json')]:[]),
     ...(timeline.terrainPrediction?westwardTerrainInputs:[]),
-   ],viewerEntry:'historical-map-viewer.js'},
+   ],viewerEntry:'historical-map.js'},
   };
  },
 };

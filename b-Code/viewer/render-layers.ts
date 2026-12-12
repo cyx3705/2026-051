@@ -30,9 +30,9 @@ interface HistoricalLayerInputs {
  getLines():Pick<InstanceType<typeof NomosLineFields>,'canvas'|'referenceFrame'|'prepareLineTiles'|'prepareBorderFrame'|'draw'>;
 }
 
-export const historicalBaseView={layer:'background',projection:'globe',historicalVideoActive:true,borders:true,
+export const historicalBaseView={layer:'background',projection:'globe',datedFrame:true,borders:true,
  cities:true,waterOverlay:false,regionTimeline:false,trafficOverlay:false,...DEFAULT_TERRAIN_LAYERS,
- economyOverlay:false,boundaryOverlay:false,frontfieldOverlay:false,experimentActive:false,grid:false,roi:false} as const;
+ economyOverlay:false,grid:false,roi:false} as const;
 
 function snapshotLayer(canvas:HTMLCanvasElement|OffscreenCanvas){
  const snapshot=new OffscreenCanvas(canvas.width,canvas.height);
@@ -51,7 +51,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
   bendStrength:config.range??state.bendStrength,bendScale:config.bendScale??state.bendScale,fractalIntensity:config.intensity??state.fractalIntensity,
   sourceStrength:config.sourceStrength??state.sourceStrength,crossSamples:config.crossSamples??state.crossSamples,
   boundaryYear:config.boundaryYear??state.boundaryYear,boundaryScale:config.boundaryScale??state.boundaryScale,
-  combatVisible:false,exportMode:true,deterministicFields:true};
+  exportMode:true,deterministicFields:true};
  const scale=Math.min(1,renderbufferLimit/width,renderbufferLimit/height);
  const renderWidth=Math.max(1,Math.round(width*scale)),renderHeight=Math.max(1,Math.round(height*scale));
  if(gpu.canvas.width!==renderWidth)gpu.canvas.width=renderWidth;
@@ -67,7 +67,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
  const relief=gpu.hasReliefOverlay&&gpu.reliefCanvas?snapshotLayer(gpu.reliefCanvas):undefined;
  let linework:OffscreenCanvas|undefined;
  let referenceFrame:RegionReferenceFrame|undefined;
- const lines=frame.borders||frame.waterOverlay||frame.trafficOverlay||frame.frontfieldOverlay?getLines():undefined;
+ const lines=frame.borders||frame.waterOverlay||frame.trafficOverlay?getLines():undefined;
  if(lines){
   if(lines.canvas.width!==renderWidth)lines.canvas.width=renderWidth;
   if(lines.canvas.height!==renderHeight)lines.canvas.height=renderHeight;

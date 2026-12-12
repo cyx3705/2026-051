@@ -5,25 +5,18 @@ import {MAX_STILL_RENDER_DIMENSION} from '../../../2026-052-NomosCore/b-code-图
 import {normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import {chromium} from 'playwright';
 import {countryZhName} from '../src/country-meta.js';
-import {decodeCombatCountriesBinary} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/country-directory.js';
-import type {Bounds, FrameConfig, Point, StillElevation, VideoProject, VideoRenderAPI} from '../src/engine-types.js';
+import {decodeCountriesBinary} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/country-directory.js';
+import type {Bounds, FrameConfig, Point, StillElevation, VideoRenderAPI} from '../src/engine-types.js';
 import {fitDeclarationOutlines, sunsetLongitudeForView} from '../src/globe-math.js';
 import {DATA} from '../src/paths.js';
 import {photoOwnership,type CountryPhotoCountry,type PhotoCustomCountry,type PhotoEdit,type PhotoPolygons} from '../contracts/country-photo.js';
 
 const nomosFont = (size: number, weight: string | number = 400) =>
  `${weight} ${size}px Georgia, "Noto Serif SC", "Source Han Serif SC", "SimSun", serif`;
-const createEmptyShowcaseScript = (title: string, resolution: [number, number], highlightCountry: string, historicalYear?:number) => ({
- version: 1,
- meta: {title, duration: 1, fps: 30, resolution, includeIntro: false, scenario: 'showcase', view: {highlightCountry},historicalYear},
- initialDynamics: {fieldStrength: 1, temperature: 1},
- orders: [], dynamicsChanges: [], situations: [], cameras: [], transitions: [], music: [],
-});
-
 type RenderWindow = Window & {
  nomosRender?: VideoRenderAPI;
- nomos?: {gpu?: {globalReady: boolean; gl: WebGL2RenderingContext; error?: string; paletteError?: string;
-   loadStillElevation(url: string, grid: StillElevation): Promise<void>}};
+ nomosMap?: {renderer:{gpu?: {globalReady: boolean; gl: WebGL2RenderingContext; error?: string; paletteError?: string;
+   loadStillElevation(url: string, grid: StillElevation): Promise<void>}}};
 };
 
 async function readElevation(descriptorPath: string, requested: boolean) {
@@ -67,7 +60,7 @@ export async function readHistoricalPhotoSnapshot(origin:string,date:string,sign
  const query=new URLSearchParams({date,year:String(year),format:'bin'});
  const response=await fetch(`${origin}/_engine/regions/snapshot?${query}`,{signal});
  if(!response.ok)throw Error(`历史疆界读取失败（${date}，HTTP ${response.status}）`);
- return {date,year,data:decodeCombatCountriesBinary(await response.arrayBuffer())};
+ return {date,year,data:decodeCountriesBinary(await response.arrayBuffer())};
 }
 
 export type HistoricalPhotoSnapshot=Awaited<ReturnType<typeof readHistoricalPhotoSnapshot>>;
@@ -163,10 +156,6 @@ export async function renderCountryPhoto({
  const title = customTitle ?? (historical?`${name} · ${historical.date}`:name);
  const titleSize = Math.min(width, height) * .054;
  const titleFont = nomosFont(titleSize, 600);
- const project: VideoProject = {
-  modeId: 'battle', schemaVersion: 1,
-  payload: createEmptyShowcaseScript(name, [width, height], bases[0]?.[1]??entries[0]?.[1]??id,historical?.year),
- };
  const photoDate=historical?.date;
  const args = ['--enable-webgl', '--ignore-gpu-blocklist'];
  if (process.platform === 'win32') args.push('--use-gl=angle', '--use-angle=vulkan');
@@ -200,25 +189,25 @@ export async function renderCountryPhoto({
    }
    await route.fulfill({status: 206, contentType: 'application/octet-stream', body: elevation.data.subarray(first, last + 1)});
   });
-  const response = await page.goto(`${origin}/?render=1&mode=battle&still=1`, {waitUntil: 'domcontentloaded'});
+  const response = await page.goto(`${origin}/?render=1&mode=country-photo&still=1`, {waitUntil: 'domcontentloaded'});
   if (!response?.ok()) throw Error(`Nomos 渲染页面未就绪（HTTP ${response?.status() ?? '无响应'}）`);
   await page.waitForFunction(() => !!(window as RenderWindow).nomosRender, undefined, {timeout: 60_000});
-  const png = await page.evaluate(async ({project, config, strips, title, titleFont, titleSize, titleX, titleY, photoEdits, photoDate, elevationURL, grid}) => {
-   const {nomosRender, nomos} = window as RenderWindow;
+  const png = await page.evaluate(async ({config, strips, title, titleFont, titleSize, titleX, titleY, photoEdits, photoDate, elevationURL, grid}) => {
+   const {nomosRender, nomosMap} = window as RenderWindow;
    if (!nomosRender) throw Error('Nomos 单帧渲染入口未就绪');
    if (grid) {
-    if (!nomos?.gpu) throw Error('WebGL 地形渲染未就绪');
-    await nomos.gpu.loadStillElevation(elevationURL, grid);
+    if (!nomosMap?.renderer.gpu) throw Error('WebGL 地形渲染未就绪');
+    await nomosMap.renderer.gpu.loadStillElevation(elevationURL, grid);
    }
    const canvas = document.createElement('canvas');
    canvas.width = config.width;
    canvas.height = config.height;
    const ctx = canvas.getContext('2d', {alpha: false, willReadFrequently: true});
    if (!ctx) throw Error('无法创建 PNG 合成画布');
-   await nomosRender.loadVideoProject(project, {...strips[0].frame,photoEdits,photoDate});
+
    for (const {frame, x0, x1, left} of strips) {
-    await nomosRender.renderAt(0, frame);
-    const gpu = nomos?.gpu;
+    await nomosRender.renderAt(0, {...frame,photoEdits,photoDate});
+    const gpu = nomosMap?.renderer.gpu;
     if (!gpu?.globalReady || gpu.gl.isContextLost() || gpu.error || gpu.paletteError) {
      throw Error(gpu?.error || gpu?.paletteError || 'WebGL 地形渲染未就绪');
     }
@@ -251,7 +240,7 @@ export async function renderCountryPhoto({
    const result = canvas.toDataURL('image/png');
    if (!result.startsWith(prefix)) throw Error('引擎输出画布无法编码为 PNG');
    return result.slice(prefix.length);
-  }, {project, config, strips, title, titleFont, titleSize, titleX, titleY, photoEdits, photoDate, elevationURL, grid: elevation?.grid});
+  }, {config, strips, title, titleFont, titleSize, titleX, titleY, photoEdits, photoDate, elevationURL, grid: elevation?.grid});
    return {png:Buffer.from(png,'base64'),elevationSpacing:elevation?.grid.spacing};
  }catch(error){
   signal?.throwIfAborted();

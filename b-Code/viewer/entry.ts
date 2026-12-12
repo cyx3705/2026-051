@@ -91,7 +91,7 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
  const status=panel.querySelector<HTMLElement>('[data-history-task-status]')!;
  const {duration,startDate,endDate}=options.project.payload;
  const controller=new AbortController();
- let taskId:string|undefined,time=0,started:number|undefined,frame=0,timer:ReturnType<typeof setTimeout>|undefined;
+ let time=0,started:number|undefined,frame=0;
  function seek(value:number,publish=true,playback=false){
   time=Math.min(duration,Math.max(0,value));
   range.value=String(time);
@@ -113,20 +113,6 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
   seek((now-started)/1000,true,true);
   if(time>=duration)pause();else frame=requestAnimationFrame(tick);
  }
- async function checkTask(){
-  try{
-   const response=await options.fetch(`/tasks/${encodeURIComponent(taskId!)}`,{signal:controller.signal});
-   if(!response.ok)throw Error('无法读取导出进度');
-   const task=await response.json();
-   if(task.state==='running'||task.state==='queued'){
-    status.textContent=`导出中 ${Math.round(task.progress*100)}%`;
-    timer=setTimeout(checkTask,1200);
-   }else{
-    status.textContent=task.state==='completed'?`视频已导出：${task.output}`:`导出${task.state==='cancelled'?'已取消':'失败'} · ${task.message}`;
-    taskId=undefined;exportButton.disabled=false;
-   }
-  }catch(error){if(!controller.signal.aborted){status.textContent=(error as Error).message;exportButton.disabled=false;}}
- }
  play.onclick=()=>{
   if(frame){pause();return;}
   options.pauseMapTimeline();
@@ -135,23 +121,33 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
  };
  range.oninput=()=>{options.pauseMapTimeline();pause();seek(Number(range.value));};
  exportButton.onclick=async()=>{
-  if(taskId){exportButton.disabled=true;await checkTask();return;}
+  pause();
   exportButton.disabled=true;status.textContent='正在提交导出…';
   try{
    const view=options.exportView();
    if(options.project.payload.terrainPrediction)view.camera=options.currentCamera?.(options.project.payload.resolution);
-   const response=await options.fetch('/tasks/export',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({project:options.project,view,generateCover:false}),signal:controller.signal});
-   const task=await response.json();
-   if(!response.ok)throw Error(task.error||'无法提交导出');
-   taskId=task.id;
-   await checkTask();
+   const response=await options.fetch(westwardProjectEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({project:options.project,view}),signal:controller.signal});
+   if(!response.ok)throw Error((await response.json()).error||'无法提交导出');
+   const reader=response.body!.pipeThrough(new TextDecoderStream()).getReader();
+   let pending='';
+   for(;;){
+    const {done,value}=await reader.read();
+    if(done)throw Error('导出连接中断');
+    const lines=(pending+value).split('\n');pending=lines.pop()!;
+    for(const line of lines){
+     const row=JSON.parse(line);
+     if(row.error)throw Error(row.error);
+     if(row.output){status.textContent='视频已导出至 '+row.output;exportButton.disabled=false;return;}
+     status.textContent='导出中 '+Math.round(row.progress*100)+'%';
+    }
+   }
   }catch(error){if(!controller.signal.aborted){status.textContent=(error as Error).message;exportButton.disabled=false;}}
  };
  title.textContent=options.project.payload.title;
  panel.querySelector<HTMLElement>('[data-history-range]')!.textContent=`${startDate} — ${endDate}`;
  status.textContent='';exportButton.disabled=false;range.max=String(duration);syncDate(options.currentDate());
- return {syncDate,pause,dispose(){pause();clearTimeout(timer);controller.abort();play.onclick=null;range.oninput=null;exportButton.onclick=null;}};
+ return {syncDate,pause,dispose(){pause();controller.abort();play.onclick=null;range.oninput=null;exportButton.onclick=null;}};
 }
 
 type HistoricalViewControls=Pick<Required<ViewSettings>,'globeLighting'|'sunLon'|'displayQuality'>;

@@ -7,4 +7,4 @@ export const CODE=resolve(here,typeof NOMOS_STUDIO_CODE_RELATIVE==='string'?NOMO
 export const ROOT=resolve(CODE,'..');
 export const DATA=resolve(process.env.NOMOS_DATA_DIR||resolve(ROOT,'..','2026-050-NomosData','b-Data'));
 export const EXPORTS=resolve(CODE,'exports');
-export const NOMOS_RENDER_URL=(process.env.NOMOS_RENDER_URL||'http://127.0.0.1:8053').replace(/\/+$/,'');
+export const NOMOS_RENDER_URL=(process.env.NOMOS_RENDER_URL||'http://127.0.0.1:8047').replace(/\/+$/,'');

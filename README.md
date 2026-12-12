@@ -8,9 +8,9 @@
 1. **历史地图视频**：历史项目校验、时间轴/月度事件回放、`120m` 地形超分推理与训练，以及正片项目（如 `z-正片/1-美国西进/`）。
 2. **制图小工具**：全境单帧海报渲染（`Render-Map.ts`）。
 
-历史地图在 `2026-053-NomosBattle` 上同源读取 `2026-052-NomosCore` 的历史疆界。全境单帧出图也使用 NomosBattle（默认 `http://127.0.0.1:8053`，由 `NOMOS_RENDER_URL` 或命令行 `--port` 覆盖）。Studio 通过 `NOMOS_DATA_DIR`（默认同级 `../2026-050-NomosData/b-Data`）只读访问地图数据。
+在 Core 的 `b-code-宿主/runtime/modes.json` 的 `modes` 数组加入 `../../../2026-051-NomosStudio/b-Code/modes/historical-map` 与 `../../../2026-051-NomosStudio/b-Code/modes/country-photo`。构建 Studio，启动 8051，再启动 Core 或刷新现有页面。底图默认使用 `http://127.0.0.1:8047`，可用 `NOMOS_RENDER_URL` 指定。数据通过 `NOMOS_DATA_DIR` 或同级 `../2026-050-NomosData/b-Data` 只读加载。
 
-启动 NomosBattle 后，点击地图右上角的「历史地图模式」。也可以直接打开 [美国西进](http://127.0.0.1:8053/?history=westward-expansion)。
+打开 [美国西进](http://127.0.0.1:8047/?mode=historical-map&history=westward-expansion) 或 [拍照模式](http://127.0.0.1:8047/?mode=country-photo)。视频导出需要 Playwright 的 Chromium 和 PATH 中的 FFmpeg，输出至 `b-Code/exports`。
 
 「拍照模式」沿用地图当前的历史日期或 2000 年基准。左键选定或在右下角新建出图国家，选择并入方式后右键并入省、县或整国。右下角可查看出图日期、选择图片尺寸并下载最高 7372 × 8192 的 PNG。
 
@@ -19,8 +19,9 @@
 ```powershell
 npm --prefix b-Code run check
 npm --prefix b-Code test
-# 全境出图前启动 2026-053-NomosBattle（默认 8053）
 npm --prefix b-Code run build
+node b-Code/dist/server.js
+# 在另一终端执行
 npm --prefix b-Code run render:map -- --country ITA --dusk
 ```
 
