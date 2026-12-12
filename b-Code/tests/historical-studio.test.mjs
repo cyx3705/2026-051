@@ -16,7 +16,44 @@ const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsA
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
 const {photoFilm,filmCamera,filmShot,filmFrame,filmLayers,filmHold,germany,filmSunLongitude,parsePhotoVideo}=await loadTs('../contracts/photo-video.ts');
-const {rounds,nextRound,fillRound,makeProfile}=await loadTs('../contracts/film-script.ts');
+const {rounds,nextRound,fillRound,makeProfile,writingContext,writingHelp,authorNote}=await loadTs('../contracts/film-script.ts');
+const {gridRows,integrate}=await loadTs('../host/film-economy.ts');
+
+test('NOMOS-STUDIO-PHOTO-022 grounds every chapter in the selected country and keeps notes off screen',()=>{
+ assert.match(writingContext(true),/第三人称.*setting/);
+ assert.match(writingContext(false),/勿虚构/);
+ assert.equal(authorNote('  首都设在河口。 '),'首都设在河口。');
+ assert.throws(()=>authorNote('字'.repeat(4001)));
+ for(const key of rounds)assert.notEqual(writingHelp(key,true),writingHelp(key,false));
+ assert.match(writingHelp('economy',true),/GDP × 经济场积分占比/);
+ assert.doesNotMatch(writingHelp('economy',false),/economyShares/);
+ assert.match(writingHelp('cities',true),/不套经济权重/);
+ const script=fillRound({lines:{}},{stage:'complete',lines:['河谷联邦位于中欧。'],nativeName:'Demo',flag:'de',notes:'仅底稿'});
+ assert.ok(!JSON.stringify(script).includes('仅底稿'));
+});
+
+test('NOMOS-STUDIO-PHOTO-022 integrates final ownership across native tiles, holes and repeated edits',async()=>{
+ const point=(i,j)=>[6378137*Math.PI*(i/16384-1),6378137*Math.asinh(Math.tan((8192-j)*Math.PI/16384))];
+ const box=(l,t,r,b)=>[point(l,t),point(r,t),point(r,b),point(l,b),point(l,t)];
+ const origin=gridRows([box(254,0,258,1),box(254,8192,258,8193)]);
+ const rows=gridRows([box(254,8192,258,8193),box(255,8192,257,8193)]);
+ assert.deepEqual(rows.get(8192),[254,255,257,258]);
+ const file={async read(values,_,bytes,offset){
+  const tile=offset/bytes;
+  assert.ok([0,1,4096,4097].includes(tile));
+  values.fill(0);
+  values[254]=1;values[255]=.5;values[0]=.25;values[1]=.75;
+  return {bytesRead:bytes};
+ }};
+ const add={include:true,rows},remove={include:false,rows};
+ const signal=new AbortController().signal;
+ const a=await integrate(file,origin,false,[add,remove,add],signal);
+ const b=await integrate(file,origin,true,[remove],signal);
+ assert.ok(Math.abs(a.share-.7/(1+Math.tan(Math.PI/32768)))<1e-10);
+ assert.ok(Math.abs(a.share+b.share-1)<1e-10);
+ assert.equal(await integrate(file,origin,false,[add,remove],signal),undefined);
+ assert.deepEqual(await integrate(file,origin,true,[remove,add],signal),{share:1,whole:true});
+});
 
 test('NOMOS-STUDIO-PHOTO-021 requests the full map first and one matching layer for each remaining answer',()=>{
  assert.deepEqual(rounds,['complete','terrain','water','landscape','economy','cities','divisions']);

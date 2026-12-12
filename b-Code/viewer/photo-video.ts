@@ -4,7 +4,7 @@ import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图�
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
 import {photoMap} from './photo-map.js';
 import {photoOwnership} from '../contracts/country-photo.js';
-import {photoFilm,stages,filmLayers,layerNames,filmCamera,filmFrame,filmShot,filmSunLongitude,type PhotoFilmScene,type CountryProfile,type Stage} from '../contracts/photo-video.js';
+import {photoFilm,stages,filmLayers,layerNames,filmCamera,filmFrame,filmShot,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
 
 const {width:w,height:h}=photoFilm;
 // Match the viewer's settled exposure at each pose, independent of render order and speed.
@@ -219,10 +219,22 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  const allLabels=surface(),foreignLabels=surface();
  const cityState={...state,cities:true,globeFrame:pose};
  cities.draw(allLabels,camera,cityState);
- cities.draw(foreignLabels,camera,cityState,{domain:outline,opacity:[0,1],group:city=>{
+ const inside=(city:{x:number;y:number})=>{
   const p=globe.projectMercator(city.x,city.y,pose);
-  return p.visible&&foreignLabels.isPointInPath(outline,p.x,p.y,'evenodd')?0:1;
- }});
+  return p.visible&&foreignLabels.isPointInPath(outline,p.x,p.y,'evenodd');
+ };
+ // Read the settled label layout before the foreign-only pass replaces it.
+ const cityLabels:FilmCity[]=[];
+ if(!profile){
+  for(const {city} of cities.lastScreenBoxes){
+   const name=city.zhName||city.name;
+   if(!name||!inside(city))continue;
+   const {lon,lat}=mercatorToLonLat(city.x,city.y);
+   cityLabels.push({name,lon:+(lon/DEG).toFixed(4),lat:+(lat/DEG).toFixed(4)});
+   if(cityLabels.length===24)break;
+  }
+ }
+ cities.draw(foreignLabels,camera,cityState,{domain:outline,opacity:[0,1],group:city=>inside(city)?0:1});
  const base=surface();
  base.drawImage(await render({...standard,cities:false}),0,0);
  function snapshot(source:CanvasImageSource,showCities:boolean){
@@ -267,7 +279,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   const ground=hudGroundScale(scale,mercatorToLonLat(x,y).lat);
   drawMapHud(ctx,shot.camera,w,frame.hudTime,0,ground,profile.name,logo);
  }
- return {renderAt,reference(stage:Stage){
+ return {renderAt,cityLabels,reference(stage:Stage){
   if(!stages.includes(stage)||stage==='blank')throw Error('无效的参考图层');
   return layers[stage].toDataURL('image/jpeg',.95).split(',')[1];
  }};
@@ -276,7 +288,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
 export function photoFilmRenderer(map:NomosMap,signal:AbortSignal){
  let draw:Awaited<ReturnType<typeof prepare>>|undefined;
  return {
-  async load(scene:PhotoFilmScene){draw=await prepare(map,scene,signal);},
+  async load(scene:PhotoFilmScene){draw=await prepare(map,scene,signal);return draw.cityLabels;},
   renderAt(time:number){
    if(!draw)throw Error('请先加载国家视频');
    return draw.renderAt(time);

@@ -3,8 +3,9 @@ import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import {parseCountryPhotoRequest,isCustomPhotoCountry} from '../contracts/country-photo.js';
-import {filmTool,rounds,roundKey,roundLabel,roundHelp,nextRound,lineLimit,fillRound,makeProfile,type FilmScript} from '../contracts/film-script.js';
-import {videoPath,type PhotoFilmScene} from '../contracts/photo-video.js';
+import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,authorNote,nextRound,lineLimit,fillRound,makeProfile,type FilmScript,type Round} from '../contracts/film-script.js';
+import {economyShares,type EconomyShare} from './film-economy.js';
+import {videoPath,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 import {resolvePhotoSubject} from './country-photo.js';
 import {renderReferences,exportFilm} from './export-photo-video.js';
@@ -16,7 +17,10 @@ const identifier=(id:unknown)=>{
  return id;
 };
 const json=(data:unknown)=>({type:'text',text:JSON.stringify(data)});
-type Draft={name:string;country:string;edited:boolean;script:FilmScript;music?:{track:string;start:number;clipId:string};output?:string};
+type Draft={name:string;country:string;edited:boolean;script:FilmScript;
+ setting?:string;notes?:Partial<Record<Round,string>>;cityLabels?:FilmCity[];
+ economyShares?:EconomyShare[];economyWarning?:string;
+ music?:{track:string;start:number;clipId:string};output?:string};
 type Job={state:'preparing'|'exporting';progress:number;abort:AbortController};
 const jobs=new Map<string,Job>();
 const busy=new Set<string>();
@@ -65,6 +69,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    {country:a.country,size:'standard',displayQuality:a.displayQuality};
   const selection=parseCountryPhotoRequest(input);
   if(selection.date)throw Error('暂不支持历史日期');
+  const setting=authorNote(a.setting);
   const id=randomUUID(),dir=folder(id);
   await mkdir(dir,{recursive:true});
   if(occupied||filmBusy())throw Error('已有任务，请稍后重试');
@@ -73,8 +78,19 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    const {id:subjectId,rings,photoEdits,name,baseRings}=await resolvePhotoSubject({...selection,origin:NOMOS_RENDER_URL,signal});
    const scene:PhotoFilmScene={subjectId,rings,baseRings,photoEdits,displayQuality:Number(selection.displayQuality??1)};
    await save(join(dir,'scene.json'),scene);
-   await renderReferences(scene,dir,signal);
-   await save(join(dir,'draft.json'),{country:selection.country,name,edited:!!photoEdits.length,script:{lines:{}}});
+   const draft:Draft={country:selection.country,name,edited:!!photoEdits.length,setting,script:{lines:{}}};
+   draft.cityLabels=await renderReferences(scene,dir,signal);
+   if(draft.edited){
+    try{
+     draft.economyShares=await economyShares(subjectId,photoEdits,signal);
+     draft.economyWarning='经济场是无量纲的相对强度。按原生网格中心归属和球面格面积加权，比例仅供估算。极小岛屿和边缘可能漏采，null 或空结果不表示零。统计地域不符、缺失或覆盖不足时不可报全国合计。';
+    }catch(error){
+     signal.throwIfAborted();
+     console.warn('经济场积分失败',error);
+     draft.economyWarning='经济场积分不可用，不得从截图推算金额。';
+    }
+   }
+   await save(join(dir,'draft.json'),draft);
   });
  }
  const id=identifier(a.session),dir=folder(id),job=jobs.get(id);
@@ -97,6 +113,10 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const musicFile=(token:string)=>join(dir,identifier(token)+'.audio');
   if(action==='fill'){
    draft.script=fillRound(draft.script,a);
+   const key=roundKey(a.stage);
+   const note=authorNote(a.notes);
+   if(note)(draft.notes??={})[key]=note;
+   else if(draft.notes)delete draft.notes[key];
    if(a.stage==='complete')await flagImage(draft.script.flag);
    delete draft.output;
   }else if(action==='select_music'){
@@ -131,9 +151,9 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const key=action==='read'&&a.stage!==undefined?roundKey(a.stage):pending;
   const state=draft.output?'done':pending?'writing':draft.music?'ready':'music';
   const content:unknown[]=[json({session:id,state,...draft,round:key?rounds.indexOf(key)+1:undefined,stage:key,
-   title:key?roundLabel(key):undefined,help:key?roundHelp[key]:undefined,maxLines:key?lineLimit(key):undefined,
-   context:draft.edited?'疆界经过人工修改，区分架空设定与现实地理。没有依据的统计不要编造。':'2000 年基准疆界。统计资料独立注明年份并核实。',
-   next:pending?'看图后用 fill 传 session、stage 和 lines，每行最多 17 字。':state==='music'?'nomos_music 查曲试听后用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
+   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited):undefined,maxLines:key?lineLimit(key):undefined,
+   context:writingContext(draft.edited),
+   next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，另用 notes 留依据和设定。':state==='music'?'nomos_music 查曲试听后用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
    download:draft.output?'/modes/country-photo/api'+videoPath+'/'+draft.output:undefined,
    file:draft.output?join(EXPORTS,draft.output):undefined})];
   if(key)content.push({type:'image',mimeType:'image/jpeg',data:(await readFile(join(dir,key+'.jpg'))).toString('base64')});

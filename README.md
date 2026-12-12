@@ -22,9 +22,10 @@
 
 构建并启动 Studio、Core，并在 Core 挂载拍照模式和提供音乐目录的模式。客户端连接 `http://127.0.0.1:8047/mcp`，用支持图片、音频内容块的 AI 调用 `nomos_country_video`。模型在客户端读图写稿，无需把模型密钥交给地图服务。
 
-1. 基准国家可直接发 `{"action":"start","country":"ITA"}`。手动改界或新建国家时，在 2000 年基准拍照页选好国家，点「将选区交给 AI」，复制编号给 AI，用 `{"action":"start","selection":"选区编号"}`。此后的地图改动不影响已保存的选区。
+1. 基准国家可直接发 `{"action":"start","country":"ITA"}`。手动改界或新建国家时，在 2000 年基准拍照页选好国家，点「将选区交给 AI」，复制编号给 AI，用 `{"action":"start","selection":"选区编号"}`。此后的地图改动不影响已保存的选区。可在 start 的 `setting` 填入用户给定的首都、语言、历史和制度等设定，最多 4000 字。
 2. 用返回的 `session` 调 `status`。准备完成后，先读返回的完整地图，再填 `{"action":"fill","session":"会话编号","stage":"complete","nativeName":"Italia","flag":"it","lines":["第一行","第二行"]}`。国旗可选两字母代码或 `{"stripes":["#224466","#F5E6BA"],"vertical":true}`。
-3. 每次读返回的新图，再用对应的 `stage` 和 `lines` 填一轮。每行至多 17 个字符，行数见 `maxLines`。用 `read` 加 `stage` 重看，重新 `fill` 可修改。统计数字须独立核实。虚构设定要标明，不把地形或经济场当作统计数据。
+3. 每次读返回的新图，再用对应的 `stage` 和 `lines` 填一轮。每行至多 17 个字符，行数见 `maxLines`。用 `read` 加 `stage` 重看，重新 `fill` 可修改。遵照 `context` 和 `help` 写本轮文案。可在 `notes` 留下本轮依据、推演设定和算式，最多 4000 字，不进入成片。重填同一轮时同步重填底稿，省略会清除该轮旧底稿。架空国家使用第三人称，虚构部分在底稿标明。
+   `cityLabels` 是境内标注样本。改界后 `economyShares` 按来源国给出最终选区的经济场积分占比。缺少同口径地区 GDP 时，用核实的同年同币种各来源国 GDP 乘对应占比再求和，标为估算。仅权重由服务计算，统计数由客户端 AI 核实与换算。人口须另行核算。
 4. 七轮完成后，调用 `nomos_music`，先 `{"action":"list","country":"ITA"}`，再 `{"action":"listen","track":"返回的 relPath","startSec":0,"durationSec":60}`，听过再选择。回到 `nomos_country_video` 调 `select_music`，传 `session`、`clipId`。
 5. 调 `export` 并轮询 `status`，两步都传 `session`。完成后返回本地文件路径和下载路径。准备和编码期间可 `cancel`。草稿、图层图和选定音频在 `b-Code/exports/film-drafts`，成片在 `b-Code/exports`。单个球面视角无法容纳的离散领土可能无法出图。
 

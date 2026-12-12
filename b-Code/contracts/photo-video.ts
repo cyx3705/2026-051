@@ -33,6 +33,7 @@ export interface CountryProfile {
  introduction:string[];
  chapters:Record<Chapter,string[]>;
 }
+export interface FilmCity {name:string;lon:number;lat:number}
 export interface PhotoFilmScene {
  profile?:CountryProfile;
  photoEdits?:PhotoEdit[];
