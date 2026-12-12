@@ -4,7 +4,7 @@ import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-
 
 export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,request:typeof fetch,
  prepareMap:(signal:AbortSignal,preferredDate?:string)=>Promise<CountryPhotoSnapshot>,redraw:()=>void,
- captureBorders:(point:PhotoPoint,level:PhotoLevel)=>Promise<PhotoAreaSelection['linework']|undefined>,
+ lineSource:()=>PhotoAreaSelection['linework']['source'],
  searchBorders:(point:PhotoPoint,level:PhotoLevel,radius:number,source:PhotoAreaSelection['linework']['source'],signal:AbortSignal)=>Promise<PhotoAreaSelection['linework']>,
  getDisplayQuality:()=>number){
  const form=panel.querySelector('form')!;
@@ -224,9 +224,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
    deadline.addEventListener('abort',onTimeout,{once:true,signal:controller.signal});
    status.textContent='正在识别闭合边线…';
    try{
-    const displayed=await captureBorders(point,level);
-    signal.throwIfAborted();
-    const source=displayed?.source;
+    const source=lineSource();
     let checkedLand=false;
     const identify=async(linework:PhotoAreaSelection['linework'])=>{
      if(checkedLand&&(level===1?!linework.province.length:!linework.county.length&&!linework.datedCounty?.length))return;
@@ -243,7 +241,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
      const hit=areas.find(area=>area.level===level);
      return hit&&{...hit,lineSource:linework.source};
     };
-    let hit=displayed&&(!displayed.source||displayed.source.scale<600)?await identify(displayed):undefined;
+    let hit:Awaited<ReturnType<typeof identify>>;
     for(const radius of level===1?[260_000,720_000]:[85_000,250_000]){
      if(hit)break;
      hit=await identify(await searchBorders(point,level,radius,source,signal));

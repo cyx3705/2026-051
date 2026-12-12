@@ -4,7 +4,7 @@ import {mountCountryPhoto} from './country-photo.js';
 import {photoMap} from './photo-map.js';
 import type {PhotoEdit} from '../contracts/country-photo.js';
 import type {FrameConfig,Bounds,Camera,MapState} from '../src/engine-types.js';
-import {administrativeLinework,appendCountyEdges,borderQuery,borderView,regionClosurePrecision,regionLineCoverage,regionLinePrecision,regionTime,regionWindowMatches,requestRegions} from '../../../2026-052-NomosCore/b-code-图引擎/src/region-window.js';
+import {administrativeLinework,borderQuery,borderView,regionClosurePrecision,regionLineCoverage,regionLinePrecision,requestRegions} from '../../../2026-052-NomosCore/b-code-图引擎/src/region-window.js';
 import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX, normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import { GlobeCamera, GlobeEyeAdaptation, SolarGaze, MERCATOR_WORLD_WIDTH, EARTH_R, DEG, RAD, clamp, wrapLon, mercatorToLonLat, lonLatToMercator, type GlobeFrame } from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 
@@ -34,11 +34,12 @@ export async function mount(ctx:NomosModeContext){
   map.setView({highlightCountry:photoMode?.selected??null,highlightColor:[171,146,91]});
   map.setCountryPaintMap(photoMap(photoMode?.edits));
  }
- type PhotoLineWindow={coverage:ReturnType<typeof regionLineCoverage>;data:Awaited<ReturnType<typeof requestRegions>>};
+ const photoCoverage=(query:URLSearchParams)=>({...regionLineCoverage(query),level:query.get('closureLevel')});
+ type PhotoLineWindow={coverage:ReturnType<typeof photoCoverage>;data:Awaited<ReturnType<typeof requestRegions>>};
  const photoLineWindows=new Map<string,PhotoLineWindow>();
  let warmingPhotoWindow:{coverage:PhotoLineWindow['coverage'];window:Promise<PhotoLineWindow>}|undefined;
  function coversPhotoWindow(outer:PhotoLineWindow['coverage'],inner:PhotoLineWindow['coverage']){
-  if(outer.year!==inner.year||outer.modernEdges!==inner.modernEdges||outer.scale!==inner.scale||outer.detail!==inner.detail||outer.quality!==inner.quality)return false;
+  if(outer.level!==inner.level||outer.year!==inner.year||outer.modernEdges!==inner.modernEdges||outer.scale!==inner.scale||outer.detail!==inner.detail||outer.quality!==inner.quality)return false;
   const offset=Math.sin((outer.lat-inner.lat)*.5)**2+
     Math.cos(outer.lat)*Math.cos(inner.lat)*Math.sin((outer.lon-inner.lon)*.5)**2;
   return 2*Math.asin(Math.sqrt(Math.min(1,offset)))+inner.radius<=outer.radius+1e-8;
@@ -49,6 +50,7 @@ export async function mount(ctx:NomosModeContext){
  function photoLineQuery(camera:Camera,viewState:MapState,frame:GlobeFrame|null,view:ReturnType<typeof borderView>,level:1|2,
      source=regionLinePrecision(camera,viewState,frame)){
   const query=borderQuery(camera,viewState,frame,view,regionClosurePrecision(source));
+  query.set('closureLevel',String(level));
   if(level===2&&historicalMapYear(viewState)!==null){
    query.delete('perimeterDetail');
    query.set('minLevel','1');
@@ -56,7 +58,7 @@ export async function mount(ctx:NomosModeContext){
   return query;
  }
  async function loadPhotoLineWindow(query:URLSearchParams,signal:AbortSignal){
-  const key=query.toString(),coverage=regionLineCoverage(query);
+  const key=query.toString(),coverage=photoCoverage(query);
   const window={coverage,data:await requestRegions(query,signal)};
   signal.throwIfAborted();
   photoLineWindows.set(key,window);
@@ -71,7 +73,7 @@ export async function mount(ctx:NomosModeContext){
   const radius=level===1?260_000:85_000;
   if(view.radius*EARTH_R>radius*.42)return;
   const query=photoLineQuery(origin,viewState,frame,{...view,radius:radius/EARTH_R+view.radius},level);
-  const coverage=regionLineCoverage(query);
+  const coverage=photoCoverage(query);
   if(cachedPhotoWindow(coverage))return;
   const window=loadPhotoLineWindow(query,AbortSignal.timeout(10_000));
   warmingPhotoWindow={coverage,window};
@@ -85,30 +87,29 @@ export async function mount(ctx:NomosModeContext){
  photoMode=mountCountryPhoto(photoButton,panel,request,async()=>{
   if(!state.borders)map.setView({layers:{borders:true}});
   return snapshot();
- },draw,async([x,y],level)=>{
-  const bounds=photoLineBounds(x,y,level===1?240_000:75_000);
-  const historical=historicalMapYear()!==null;
-  const displayed=await map.renderer.lines?.administrativeLinework(level,bounds,level===1||!historical);
-  const edges=map.renderer.countyEdges();
-  if(displayed&&edges){
-   displayed.datedCounty=[];
-   appendCountyEdges(displayed.datedCounty,edges,bounds);
-  }
-  return displayed;
+ },draw,()=>{
+  // Match the current display precision, but never polygonize a culled display window.
+  const coverage=map.renderer.lines?.administrativeWindow(state)?.coverage;
+  if(coverage)return {scale:coverage.scale,detail:coverage.detail,quality:coverage.quality};
+  const frame=state.projection==='globe'?globe.frame(state.width,state.height,state.globeLighting,state.sunLon):null;
+  return regionLinePrecision(camera,state,frame);
  },
  async([x,y],level,radius,source,signal)=>{
   const view={...mercatorToLonLat(x,y),radius:radius/EARTH_R};
   const frame=state.projection==='globe'?globe.frame(state.width,state.height,state.globeLighting,state.sunLon):null;
   const query=photoLineQuery(camera,state,frame,view,level,source);
-  const coverage=regionLineCoverage(query);
+  const coverage=photoCoverage(query);
   let window=cachedPhotoWindow(coverage);
   if(!window&&warmingPhotoWindow&&coversPhotoWindow(warmingPhotoWindow.coverage,coverage)){
    window=await warmingPhotoWindow.window.catch(()=>undefined);
   }
   signal.throwIfAborted();
   window??=await loadPhotoLineWindow(query,signal);
+  // Historical shared edges are county lines. Use them for province closure
+  // only in periods without the reference perimeters drawn at province tier.
+  const dated=level===2||!window.coverage.modernEdges?map.renderer.countyEdges():undefined;
   return administrativeLinework(window.data,window.coverage,level,photoLineBounds(x,y,radius),
-   map.renderer.countyEdges(),window.coverage.modernEdges);
+   dated,window.coverage.modernEdges);
  },()=>normalizeDisplayQuality(state.displayQuality));
 
  panel.querySelector<HTMLButtonElement>('[data-photo-close]')!.onclick=()=>hostControls.close();
