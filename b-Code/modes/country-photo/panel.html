@@ -19,6 +19,13 @@
    <p data-photo-help>左键选接收国家，右键按所选方式并入。</p>
    <button type="submit" disabled>渲染并下载 PNG</button>
    <button type="button" data-photo-undo disabled>撤销调整</button>
+   <div class="photo-film">
+    <button type="button" data-film-export disabled>导出视频 MP4</button>
+    <button type="button" data-film-cancel hidden>取消导出</button>
+    <p data-film-hint></p>
+    <progress data-film-progress aria-label="视频导出进度" max="1" hidden></progress>
+    <a data-film-download download hidden>下载德国样片</a>
+   </div>
    <p role="status" data-photo-status></p>
   </form>
  </section>

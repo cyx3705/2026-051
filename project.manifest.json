@@ -61,7 +61,7 @@
     },
     {
       "name": "FFmpeg",
-      "purpose": "将历史地图模式输出的帧编码为本地 MP4"
+      "purpose": "将历史地图与拍照模式的国家展示帧编码为本地 MP4"
     },
     {
       "name": "NomosData 本地数据包 (2026-050-NomosData b-Data/)",

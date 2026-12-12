@@ -17,6 +17,10 @@
 #photoPanel .photo-actions [aria-pressed="true"]{background:var(--active-bg);color:var(--active-fg)}
 #photoPanel [data-photo-new-country]{margin-top:7px}
 #photoPanel [data-photo-draft-list][hidden]{display:none}
+#photoPanel .photo-film{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+#photoPanel .photo-film progress{width:100%;accent-color:#866330}
+#photoPanel .photo-film button:disabled{opacity:.55;cursor:default}
+#photoPanel .photo-film a{color:var(--accent)}
 #historicalVideoPanel input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
 #historicalVideoPanel .history-view-settings{border-top:1px solid var(--line);padding-top:6px;margin-top:8px}
 #historicalVideoPanel [data-history-timeline]{margin:10px 0}

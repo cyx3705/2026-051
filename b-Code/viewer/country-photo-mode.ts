@@ -14,6 +14,11 @@ export async function mount(ctx:NomosModeContext){
  const {state,camera,globe}=map.renderer;
  const original=map.getView();
  if(state.exportMode){
+  if(new URLSearchParams(location.search).has('video')){
+   const {photoFilmRenderer}=await import('./photo-video.js');
+   hostControls.registerRenderApi(photoFilmRenderer(map,signal));
+   return {unmount(){}};
+  }
   hostControls.registerRenderApi({
    async renderAt(_time:number,frame:FrameConfig&{photoEdits?:PhotoEdit[];photoDate?:string}){
     state.countryPaintMap=photoMap(frame.photoEdits);

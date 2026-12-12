@@ -1,7 +1,13 @@
 import {exportHistory} from './export-history.js';
+import {exportPhotoVideo} from './export-photo-video.js';
+import {parsePhotoVideo,videoPath} from '../contracts/photo-video.js';
+import {createReadStream} from 'node:fs';
+import {stat} from 'node:fs/promises';
+import {pipeline} from 'node:stream/promises';
+import {join} from 'node:path';
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
-import {NOMOS_RENDER_URL as url} from '../src/paths.js';
+import {EXPORTS,NOMOS_RENDER_URL as url} from '../src/paths.js';
 import { historicalEventsEndpoint, westwardProjectEndpoint } from '../contracts/project.js';
 import { countryPhotoEndpoint, countryPhotoAreasEndpoint, countryPhotoFilename, parseCountryPhotoRequest, parsePhotoArea } from '../contracts/country-photo.js';
 import { listCountryPhotos, readHistoricalPhotoSnapshot, renderCountryPhoto } from '../host/country-photo.js';
@@ -28,16 +34,31 @@ createServer(async(req,res)=>{
  try{
     const path=new URL(req.url||'/',url).pathname;
     if(req.headers.origin&&req.headers.origin!=='http://127.0.0.1:'+port){json(res,403,{error:'Origin mismatch'});return;}
-    if(req.method==='POST'&&path===westwardProjectEndpoint){
+    if(req.method==='GET'&&path.startsWith(videoPath+'/')){
+      const filename=path.slice(videoPath.length+1);
+      if(!/^country-DEU-[a-f0-9-]{36}\.mp4$/.test(filename)){json(res,404,{error:'视频不存在'});return;}
+      const file=join(EXPORTS,filename);
+      const info=await stat(file).catch(()=>undefined);
+      if(!info?.isFile()){json(res,404,{error:'视频不存在'});return;}
+      res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':info.size,
+        'Content-Disposition':'attachment; filename="'+filename+'"'});
+      await pipeline(createReadStream(file),res);
+      return;
+    }
+    if(req.method==='POST'&&(path===westwardProjectEndpoint||path===videoPath)){
       const input=await body(req,16*1024*1024);
-      if(exporting){json(res,409,{error:'已有视频正在导出'});return;}
+      if(res.destroyed)return;
+      const film=path===videoPath?parsePhotoVideo(input):undefined;
+      if(exporting||activePhoto){json(res,409,{error:'已有视频或图片正在导出'});return;}
       exporting=true;
       const controller=new AbortController();
       res.once('close',()=>controller.abort());
       res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store'});
       res.flushHeaders();
       try{
-        const output=await exportHistory(input,controller.signal,progress=>res.write(JSON.stringify({progress})+'\n'));
+        const progress=(progress:number)=>{res.write(JSON.stringify({progress})+'\n');};
+        if(film)res.write(JSON.stringify({preparing:true})+'\n');
+        const output=film?await exportPhotoVideo(film,controller.signal,progress):await exportHistory(input,controller.signal,progress);
         res.end(JSON.stringify({output})+'\n');
       }catch(e){if(!res.destroyed)res.end(JSON.stringify({error:(e as Error).message})+'\n');}
       finally{exporting=false;}
@@ -76,8 +97,8 @@ createServer(async(req,res)=>{
         return;
       }
       const {country,width,height,edits,date,customCountries,displayQuality}=parseCountryPhotoRequest(input);
-      if (activePhoto) {
-        json(res, 409, { error: '已有照片正在渲染，请稍后重试。' });
+      if (activePhoto||exporting) {
+        json(res, 409, { error: '已有视频或图片正在导出，请稍后重试。' });
         return;
       }
       const controller=activePhoto=new AbortController();

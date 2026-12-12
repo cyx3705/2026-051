@@ -89,9 +89,8 @@ interface CountryPhotoOptions {
  signal?:AbortSignal;
 }
 
-export async function renderCountryPhoto({
- origin,country,width,height,displayQuality,historical,dusk=false,sunsetAt=.82,title:customTitle,titlePosition:[titleX,titleY]=[.06,.07],elevationPath,edits=[],customCountries=[],signal,
-}:CountryPhotoOptions){
+export async function resolvePhotoSubject({origin,country,historical,edits=[],customCountries=[],signal}:
+ Pick<CountryPhotoOptions,'origin'|'country'|'historical'|'edits'|'customCountries'|'signal'>){
  const fetchSignal=signal
   ? AbortSignal.any([signal,AbortSignal.timeout(90_000)])
   : AbortSignal.timeout(90_000);
@@ -128,6 +127,13 @@ export async function renderCountryPhoto({
  if(!bounds.every(Number.isFinite)){
   throw Error(`${name} 尚无可拍照的领土`);
  }
+ return {bounds,rings,id,name,photoEdits};
+}
+
+export async function renderCountryPhoto({
+ origin,country,width,height,displayQuality,historical,dusk=false,sunsetAt=.82,title:customTitle,titlePosition:[titleX,titleY]=[.06,.07],elevationPath,edits=[],customCountries=[],signal,
+}:CountryPhotoOptions){
+ const {bounds,rings,id,name,photoEdits}=await resolvePhotoSubject({origin,country,historical,edits,customCountries,signal});
  const [west, south, east, north] = bounds;
  if (east <= west || north <= south) throw Error(`${country} 的平面投影范围无效`);
  const flatCamera = {
