@@ -12,7 +12,7 @@ import {riverStats} from './film-rivers.js';
 import {divisionStats} from './film-population.js';
 import {editedSubject,prepareEthnicity,ethnicChart,usCensusArea,type EthnicTable,type Supplement} from './film-ethnicity.js';
 import {cityStats} from './film-cities.js';
-import {videoPath,filmTimeline,checkMarkerView,markerSeconds,type FilmMarkers,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
+import {colorEthnicChart,videoPath,filmTimeline,checkMarkerView,markerSeconds,type FilmMarkers,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 import {resolvePhotoSubject} from './country-photo.js';
 import {renderReferences,exportFilm} from './export-photo-video.js';
@@ -27,6 +27,7 @@ const json=(data:unknown)=>({type:'text',text:JSON.stringify(data)});
 type Draft={name:string;country:string;edited:boolean;script:FilmScript;
  parent?:string;
  ethnicTable?:EthnicTable;officialSupplement?:Supplement;
+ ethnicContext?:PhotoFilmScene['ethnicContext'];
  ethnicAreas?:{id:number;name:string;area:string;lon:number;lat:number}[];
  referenceLayout?:string;
  setting?:string;notes?:Partial<Record<Round,string>>;cityLabels?:FilmCity[];
@@ -43,13 +44,15 @@ const jobs=new Map<string,Job>();
 const busy=new Set<string>();
 export const filmBusy=()=>jobs.size>0;
 const folder=(id:string)=>join(root,identifier(id));
-const referenceLayout='ethnicity-043-iso';
-const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v1':referenceLayout;
+const referenceLayout='ethnic-field-045';
+const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v2':referenceLayout;
 async function prepareRegions(scene:PhotoFilmScene,draft:Draft,dir:string,signal:AbortSignal){
  draft.edited=editedSubject(scene);
  const {table,supplement}=await prepareEthnicity(scene,draft.country,NOMOS_RENDER_URL,signal);
  draft.ethnicTable=draft.edited?undefined:table;
  draft.officialSupplement=draft.edited?undefined:supplement;
+ draft.ethnicContext=scene.ethnicContext;
+ if(draft.script.ethnicity&&!scene.usCensus)colorEthnicChart(draft.script.ethnicity,scene);
  draft.ethnicAreas=scene.ethnicRegions!.map(({id,name,area,lon,lat})=>({id,name,area,lon,lat}));
  await save(join(dir,'scene.json'),scene);
 }
@@ -215,7 +218,8 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(failure&&action==='status')throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
   const draft:Draft=await load(file);
   const usa=!draft.edited&&usCensusArea(draft.country);
-  if(usa&&draft.referenceLayout!==layoutFor(draft.country)){
+  const needsCensusReview=usa&&draft.referenceLayout!=='us-tracts-2020-v1'&&draft.referenceLayout!==layoutFor(draft.country);
+  if(needsCensusReview){
    // Preserve old text and markers. Review the updated distribution before exporting.
    if(action!=='read'&&action!=='status')throw Error('请先 read 民族轮，按 2020 普查小区核对原稿');
    if(occupied||filmBusy())throw Error('请等待当前出图或导出任务结束');
@@ -305,6 +309,14 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    await rm(errFile,{force:true});
    if(occupied||filmBusy())throw Error('已有出图或导出任务');
    return startJob(id,'exporting',async task=>{
+    if(draft.referenceLayout!==layoutFor(draft.country)){
+     // Refresh staged references on direct export too. Keep the archived original intact.
+     const snapshot={...scene,profile:undefined};
+     await prepareRegions(snapshot,draft,dir,task.abort.signal);
+     draft.cityLabels=await renderReferences(snapshot,dir,task.abort.signal);
+     scene={...snapshot,profile:scene.profile};
+     draft.referenceLayout=layoutFor(draft.country);
+    }
     draft.output=await packageFilm(draft,dir,music,scene,task.abort.signal,(stage,filename)=>
      exportFilm(scene,stage,filename,task.abort.signal,p=>task.progress=p,music));
     await save(file,draft);
@@ -312,8 +324,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   }else if(action!=='read'&&action!=='status')throw Error('未知操作');
   const pending=action==='status'&&draft.output?undefined:nextRound(draft.script);
   const key=action==='read'&&a.stage!==undefined?roundKey(a.stage):pending;
-  // The old reference JPEGs baked the province fill into the map. Rebuild the
-  // set once before returning an affected image, preserving the user's text.
+  // Refresh older reference sets once, preserving text, markers and statistics.
   if(key&&key!=='complete'&&draft.referenceLayout!==layoutFor(draft.country)){
    if(occupied||filmBusy())throw Error('旧稿参考图需要刷新，请等待当前出图或导出任务结束');
    const response=startJob(id,'preparing',async job=>{

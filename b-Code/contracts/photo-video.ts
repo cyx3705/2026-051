@@ -1,3 +1,4 @@
+import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import type {Camera,Point} from '../src/engine-types.js';
 import type {PhotoEdit} from './country-photo.js';
 import {fitDeclarationOutlines} from '../src/globe-math.js';
@@ -20,7 +21,7 @@ export function filmLayers(stage:Stage){
  return {
   height:visible('terrain'),water:visible('water'),landscape:visible('landscape'),
   economy:visible('economy')&&stage!=='complete',cities:visible('cities'),
-  borders:visible('divisions'),regionFill:stage==='complete',
+  borders:visible('divisions'),ethnicity:stage==='ethnicity',regionFill:stage==='complete',
   traffic:false,divides:false,events:false,terrainPrediction:false as const,
  };
 }
@@ -49,8 +50,9 @@ export interface DivisionStats {
  economy?:EconomyRanking;
 }
 export interface EthnicRegion extends FilmCity {
- id:number;iso?:string;area:string;parts:{rings:Point[][]}[];
+ id:number;iso?:string;area:string;color?:string;parts:{rings:Point[][]}[];
 }
+export type EthnicContext=FilmCity & {kind:'heg'|'statewide';color?:string};
 export interface EthnicGroup {
  name:string;percent:number;color?:string;lon?:number;lat?:number;regionIds?:number[];
 }
@@ -80,6 +82,7 @@ export interface CountryProfile {
 export interface PhotoFilmScene {
  usCensus?:EthnicChart;
  ethnicRegions?:EthnicRegion[];
+ ethnicContext?:EthnicContext[];
  profile?:CountryProfile;
  photoEdits?:PhotoEdit[];
  subjectId?:string;
@@ -88,6 +91,37 @@ export interface PhotoFilmScene {
  rings:Point[][];
  displayQuality:number;
 }
+// DATA-023 removes covered patches and ambiguous nationwide anchors upstream.
+// Test anchors against the final selection, including holes and transfers.
+export type ContextRecord={kind?:EthnicContext['kind'];color?:string;name:string;anchors?:Point[]};
+export function selectContext(context:ContextRecord[],contains:(lon:number,lat:number)=>boolean){
+ const labels:EthnicContext[]=[];
+ for(const entry of context){
+  if(!entry.kind)continue;
+  const point=entry.anchors?.find(([lon,lat])=>contains(lon,lat));
+  if(point)labels.push({name:settlementName(entry),kind:entry.kind,color:entry.color,lon:point[0],lat:point[1]});
+ }
+ return labels;
+}
+
+// Map swatches repeat across distant regions. Differentiate adjacent slices
+// with a darker shade while retaining the source hue. Census colours are fixed.
+export function colorEthnicChart(chart:EthnicChart,scene:PhotoFilmScene){
+ if(chart.censusScope||chart.basis==='undivided')return chart;
+ const regions=scene.ethnicRegions??[],labels=[...regions,...(scene.ethnicContext??[])];
+ const used=new Set<string>();
+ for(const group of chart.groups){
+  const name=group.name==='弗里斯人'?'弗里斯兰人':group.name;
+  const match=regions.find(r=>group.regionIds?.includes(r.id))??labels.find(r=>r.name===name);
+  delete group.color;
+  if(!match?.color||!/^#[0-9a-f]{6}$/i.test(match.color))continue;
+  let color=match.color;
+  if(used.has(color))color=color.replace(/[0-9a-f]{2}/gi,v=>Math.round(parseInt(v,16)*.66).toString(16).padStart(2,'0'));
+  if(!used.has(color)){group.color=color;used.add(color);}
+ }
+ return chart;
+}
+
 const moveSeconds=3.5;
 const explainStart=moveSeconds+3.5;
 

@@ -38,11 +38,11 @@
 
    民族轮 `ethnicity` 在区划之后。现实美国本土、阿拉斯加、夏威夷与波多黎各按美国人口普查局 2020 小区图自动生成地图和饼图。省略 `ethnicity` 参数，仍需提供正文、两处标注和含官方链接的 `notes`。按 `officialSupplement.scope` 讲解，色块表示小区内人数最多的种族或族裔类别，不保证超过半数。
 
-   其他地区用 `ethnicAreas` 查聚居区候选，核实后按组填 `regionIds` 或境内代表点 `lon`、`lat`，地图与饼图同色。介绍主体民族、构成、交往与合作。涉及矛盾和分离主义须核实地区、组织、时期及现状。至少两处标注。民族轮 `notes` 必填，现实国家要留资料链接。
+   其他地区用 `ethnicAreas` 查聚居区候选，`ethnicContext` 查补充代表点。核实后按组填 `regionIds` 或境内代表点 `lon`、`lat`。匹配的饼图扇区取地图色系，重色用深浅区分。介绍主体民族、构成、交往与合作。涉及矛盾和分离主义须核实地区、组织、时期及现状。至少两处标注。民族轮 `notes` 必填，现实国家要留资料链接。
 
    - 现实国家首选 [联合国统计司 POP 26](https://data.un.org/Data.aspx?d=POP&f=tableCode%3A26)。核对地域、分组、统计年份与脚注。适用时填 `ethnicity.basis=un`，按 `ethnicTable.groups` 原顺序填写中文名和位置，比例由人数计算。
    - 缺项或口径不符时查联合国承认的该国政府官方统计，填 `government`、出处链接 `source`、年份 `year`、原因 `reason` 和合计 100 的各组 `percent`。只有官方不区分民族时才填 `undivided`，同样留依据，不传分组，展示全国人口合计。若已提供 `officialSupplement`，核实后可使用该表的 `basis`，沿用原分组名称和顺序，仅添加位置。缺凭据时先补证据再导出。
-   - 架空用 `fiction`，按设定给出合计 100 的比例。聚居参考图使用 [GeoEPR 2023](https://icr.ethz.ch/data/epr/geoepr/beta.html) 的部分区域群体，经简化和选区裁切，可重叠。使用此图形须遵守 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。未匹配时按核实的代表地点标注。面积不参与人口计算。
+   - 架空用 `fiction`，按设定给出合计 100 的比例。聚居参考图使用 [GeoEPR 2023](https://icr.ethz.ch/data/epr/geoepr/beta.html) 和 [HEG 2020](https://icr.ethz.ch/data/heg/)，仅在最终选区内使用独立民族场。境外保留普通政区底图与城市名。区域记录优先，欧洲族群分布和全国分布依次补缺。全国分布不代表当地多数。使用此图形须遵守 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。未匹配时按核实的代表地点标注。面积不参与人口计算。
 
    经济轮按最终疆界内各一级行政区的经济场面积积分占全国积分的比例展示前八。读取 `divisionStats.economy`，依次讲总量最高的 `top[0]`、最低的 `weakest` 和人均最高的 `highestPerCapita`。人均指数以全国平均为 100，不能当作 GDP 或居民收入。收到 `regionalEconomyWarning` 时省略排名和积分。
 

@@ -1,5 +1,7 @@
+import {colorEthnicChart,selectContext} from '../contracts/photo-video.js';
 import {photoOwnership,type PhotoPoint} from '../contracts/country-photo.js';
-import type {EthnicRegion,EthnicChart,EthnicGroup,PhotoFilmScene} from '../contracts/photo-video.js';
+import type {ContextRecord,EthnicRegion,EthnicChart,EthnicGroup,PhotoFilmScene} from '../contracts/photo-video.js';
+import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import {selectionRows,gridRows,step,rad,radius} from './film-grid.js';
 
 interface Table {
@@ -16,7 +18,7 @@ export function censusChart(row:UsSection):EthnicChart{
  return {basis:'government',year:row.year,source:row.source,reason:row.reason,censusScope:row.scope,
   groups:row.groups.map(({name,people,color,lon,lat})=>({name,percent:100*people/row.total,color,lon,lat}))};
 }
-type Field={usCensus?:{sections:Record<string,UsSection>};id:string;version:number;supplements?:Record<string,Supplement>;tables:Record<string,Table>;regions:EthnicRegion[]};
+type Field={usCensus?:{sections:Record<string,UsSection>};id:string;version:number;supplements?:Record<string,Supplement>;tables:Record<string,Table>;regions:EthnicRegion[];context?:ContextRecord[]};
 export type EthnicTable=ReturnType<typeof summarize>;
 export function summarize(table?:Table){
  if(!table?.groups||!table.total)return table;
@@ -99,12 +101,17 @@ export function selectRegions(scene:PhotoFilmScene,regions:EthnicRegion[]){
  return out;
 }
 
+export function contextLabels(scene:PhotoFilmScene,context:ContextRecord[]){
+ return selectContext(context,(lon,lat)=>inside(scene,lon,lat));
+}
+
 export async function prepareEthnicity(scene:PhotoFilmScene,country:string,origin:string,signal:AbortSignal){
  const r=await fetch(origin+'/_engine/fields/ethnicity/field.json',{signal});
  if(!r.ok)throw Error('民族场读取失败，请检查 DATA-021 和内核版本');
  const field=await r.json() as Field;
  if(field.id!=='ethnicity'||field.version!==1)throw Error('民族场版本不匹配');
  delete scene.usCensus;
+ delete scene.ethnicContext;
  if(usCensusArea(country)&&!editedSubject(scene)){
   const section=field.usCensus?.sections[country];
   if(!section)throw Error('请安装美国人口普查局 DATA-024 普查小区空间数据');
@@ -112,7 +119,8 @@ export async function prepareEthnicity(scene:PhotoFilmScene,country:string,origi
   scene.ethnicRegions=[];
   return {table:undefined,supplement:section};
  }
- scene.ethnicRegions=selectRegions(scene,field.regions);
+ scene.ethnicRegions=selectRegions(scene,field.regions).map(r=>({...r,name:settlementName(r)}));
+ scene.ethnicContext=contextLabels(scene,field.context??[]);
  return {table:summarize(field.tables[country]),supplement:field.supplements?.[country]};
 }
 
@@ -186,5 +194,5 @@ export function ethnicChart(input:unknown,edited:boolean,table:EthnicTable,scene
  if(Math.abs(sum-100)>1e-6)throw Error('民族占比必须合计 100%');
  if(!result.groups.some(g=>g.lon!==undefined||g.regionIds?.length))throw Error('缺少民族地图标注');
  result.groups.sort((a,b)=>b.percent-a.percent);
- return result;
+ return colorEthnicChart(result,scene);
 }

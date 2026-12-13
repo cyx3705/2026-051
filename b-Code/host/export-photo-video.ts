@@ -2,6 +2,7 @@ import {filmTimeline,photoFilm,type PhotoFilmScene,type FilmCity} from '../contr
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {rounds} from '../contracts/film-script.js';
+import {ethnicMapCredit} from './film-package.js';
 import {encodeVideo,withVideoPage} from './encode-video.js';
 
 type Player=Window & {nomosRender:{load(scene:PhotoFilmScene):Promise<FilmCity[]>;reference(stage:string):string}};
@@ -28,8 +29,7 @@ export async function exportFilm(scene:PhotoFilmScene,outputDir:string,filename:
   ?'Continuous urban areas estimated using GHS-SMOD and GHS-POP R2023A (2025), European Commission JRC, https://human-settlement.emergency.copernicus.eu/ghs_smod2023.php. Place names adapted from Natural Earth and © OpenStreetMap contributors (ODbL), https://www.openstreetmap.org/copyright.'
   :undefined;
  const ethnicMetadata=scene.profile?.ethnicity
-  ?[scene.profile.ethnicity.source,scene.profile.ethnicity.censusScope?scene.profile.ethnicity.reason:undefined,scene.profile.ethnicity.groups.some(g=>g.regionIds?.length)?
-   'Settlement outlines simplified and clipped from GeoEPR 2023, Vogt et al. https://icr.ethz.ch/data/epr/geoepr/beta.html CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/':undefined].filter(Boolean).join('\n')
+  ?[scene.profile.ethnicity.source,scene.profile.ethnicity.censusScope?scene.profile.ethnicity.reason:undefined,ethnicMapCredit].filter(Boolean).join('\n')
   :undefined;
  const comment=[populationMetadata,urbanMetadata,flowMetadata,ethnicMetadata].filter(Boolean).join('\n');
  await encodeVideo({...view,duration:timeline.duration,outputDir,filename,music,frameFormat:'jpeg',independentFrames:true,

@@ -50,7 +50,7 @@ export function writingHelp(key:Round,edited:boolean,usa=false){
  if(key==='ethnicity'&&usa&&!edited){
   parts[1]='根据美国人口普查局 2020 普查小区分布图写种族和族裔构成。officialSupplement.scope 是本片实际范围，美国本土仅含相连48州及华盛顿特区，不能称全美。西语裔或拉丁裔单列，其余七类均为非西语裔。图色仅表示小区人数最多的类别，不一定过半，不能当作民族聚居边界。联网核查两个具体地点及历史背景，勿从分布推断冲突。notes 引用官方原文和口径。地图和饼图按小区自动生成，省略 ethnicity。';
  }else if(key==='ethnicity'){
-  parts.push('提交 ethnicity 对象。groups 按人口降序，最多八项，尾部合并为其他。为各主要民族填写中文短名 name、境内代表点 lon/lat。可用 regionIds 匹配 ethnicAreas 中经核实的聚居区，与饼图同色。GeoEPR 2023 仅是部分群体的区域参考，允许重叠，不能按面积算人口，不能把宗教当民族。无匹配时仅标代表点。');
+  parts.push('提交 ethnicity 对象。groups 按人口降序，最多八项，尾部合并为其他。为各主要民族填写中文短名 name、境内代表点 lon/lat。用 regionIds 匹配 ethnicAreas 中核实的聚居区。ethnicContext 提供补充地名和代表点，核实后可采用原名与坐标。地图沿用独立民族场配色，按 GeoEPR 区域、HEG 欧洲分布、GeoEPR 全国分布顺序补缺。全国分布不表示当地多数。不可按面积算人口，不把宗教当民族。无匹配时仅标代表点。');
   if(!edited)parts.push('现实国家必须联网查证。优先核读 UNdata POP 26 表 ethnicTable，核对年份、选区、互斥分类及脚注。若可用，basis=un，按 ethnicTable.groups 原顺序给中文名和位置，不传 percent。不得将国籍、语言、宗教、出生地或多选结果当作民族。表缺失、范围不符或口径不可用必须查联合国承认的该国政府官方普查或统计机构补齐，basis=government，提供官方原文链接 source、年份 year、补缺原因 reason、各组 percent 合计 100。仅经官方证实不细分民族才用 basis=undivided，同样给出处、年份与原因，省略 groups，显示全国人口未细分，不能推断其为单一民族。如有 officialSupplement，核实后可沿用其 basis，按表中原顺序填写名称和位置即可，来源和人数自动读取，不传 percent。不得编造比例。notes 必须写明口径、年份、聚居依据与民族关系的可核实资料链接，改稿一并更新。');
  }
  if(key==='divisions'){

@@ -4,6 +4,7 @@ import {join,extname} from 'node:path';
 import {rounds,roundLabel,type FilmScript,type Round} from '../contracts/film-script.js';
 import {EXPORTS,ROOT} from '../src/paths.js';
 
+export const ethnicMapCredit='GeoEPR 2023 · Vogt et al. · https://icr.ethz.ch/data/epr/geoepr/beta.html · HEG 2020 · Müller-Crepon & Girardin · https://icr.ethz.ch/data/heg/ · simplified and rasterized · CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/';
 const library=join(ROOT,'z-单国介绍');
 const safeName=(name:string)=>name.replace(/[^\p{L}\p{N}_·-]+/gu,'_').slice(0,48)||'国家';
 type PackageDraft={name:string;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string};
@@ -36,7 +37,7 @@ export async function packageFilm(draft:PackageDraft,dir:string,music:{file:stri
     const {basis,source,year,reason,groups}=draft.script.ethnicity;
     text.push('民族统计  '+[basis,year,source,reason].filter(Boolean).join('  '),...groups.map(g=>g.name+'  '+g.percent.toFixed(2)+'%'));
     if(draft.script.ethnicity.censusScope)text.push('普查小区分布图  U.S. Census Bureau 2020 · https://maps.geo.census.gov/ddmv/map.html');
-    else text.push('聚居参考图  GeoEPR 2023 · Vogt et al. · CC BY-NC-SA 4.0 · https://icr.ethz.ch/data/epr/geoepr/beta.html');
+    text.push('民族分布底图  '+ethnicMapCredit);
    }
    if(draft.notes?.[key])text.push('底稿  '+draft.notes[key]);
   }

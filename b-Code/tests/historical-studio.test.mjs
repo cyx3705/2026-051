@@ -16,7 +16,7 @@ async function loadTs(relativePath){
 const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsAt,historicalTimelineEvents,parseHistoricalEventField,parseHistoricalProject,parseHistoricalTimeline}=await loadTs('../contracts/project.ts');
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
-const {photoFilm:format,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
+const {photoFilm:format,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
 const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
 const {rankCities}=await loadTs('../host/film-cities.ts');
 const {photoWorkers,streamPhotoFrames}=await loadTs('../host/film-frames.ts');
@@ -27,7 +27,7 @@ const {decodeLandscape,measureLandscape}=await loadTs('../host/film-landscape.ts
 
 const points=[{name:'柏林国会大厦',detail:'德国联邦议院在施普雷河畔的国会大厦里开会。',lon:13.4,lat:52.52},{name:'易北河上的汉堡港',detail:'远洋货轮沿易北河驶入港区，货物再转运至内陆。',lon:10,lat:53.55}];
 const markers=Object.fromEntries(chapters.map(stage=>[stage,points]));
-const {ethnicChart,summarize,selectRegions,editedSubject,censusChart,usCensusArea}=await loadTs('../host/film-ethnicity.ts');
+const {ethnicChart,summarize,selectRegions,editedSubject,censusChart,usCensusArea,contextLabels}=await loadTs('../host/film-ethnicity.ts');
 const ethnicity={basis:'fiction',groups:[{name:'示例族',percent:100,lon:13,lat:52}]};
 const riverData={
  rivers:Array.from({length:8},(_,i)=>({name:'河流'+i,km:800-i*50,international:i%2===0})),
@@ -98,6 +98,35 @@ test('NOMOS-STUDIO-PHOTO-044 uses the official US tract map and locks the scope 
  assert.ok(!usCensusArea('CHN'));
  assert.match(writingHelp('ethnicity',false,true),/普查小区/);
  assert.doesNotMatch(writingHelp('ethnicity',false,true),/GeoEPR|UNdata/);
+});
+
+test('NOMOS-STUDIO-PHOTO-045 renders the atlas only for ethnicity and keeps background labels separate from statistics',()=>{
+ for(const stage of ['blank',...chapters,'complete']){
+  assert.equal(filmLayers(stage).ethnicity,stage==='ethnicity');
+ }
+ const rect=(a,b)=>[[a,a],[b,a],[b,b],[a,b]];
+ const scene={subjectId:'photo-demo',rings:[rect(0,1000000),rect(100000,400000)],
+  photoEdits:[{level:1,destination:'other',geometry:[[rect(500000,600000)]]}],
+  ethnicRegions:[{id:1,name:'瓦隆人',color:'#c56364'}]};
+ scene.ethnicContext=contextLabels(scene,[
+  {name:'dutch',kind:'heg',anchors:[[23,3],[2,2],[5,5],[6,6]],color:'#558780'},
+  {name:'frisian',kind:'heg',anchors:[[7,7]],color:'#c56364'},
+  {name:'French',kind:'statewide',anchors:[]},
+  {name:'german',kind:'heg',anchors:[[23,3]]},
+ ]);
+ assert.deepEqual(scene.ethnicContext.map(r=>[r.name,r.lon]),[['荷兰人',6],['弗里斯兰人',7]]);
+ const chart=ethnicChart({basis:'fiction',groups:[
+  {name:'荷兰人',lon:6,lat:6,percent:65,color:'#ffffff'},
+  {name:'瓦隆人',regionIds:[1],percent:25},
+  {name:'弗里斯人',lon:7,lat:7,percent:10},
+ ]},true,undefined,scene);
+ assert.deepEqual(chart.groups.map(g=>g.percent),[65,25,10]);
+ assert.equal(chart.groups[0].color,'#558780');
+ assert.equal(chart.groups[1].color,'#c56364');
+ assert.notEqual(chart.groups[2].color,chart.groups[1].color);
+ const fixed={censusScope:'USA',groups:[{name:'类别',color:'#123456'}]};
+ assert.equal(colorEthnicChart(fixed,scene).groups[0].color,'#123456');
+ assert.match(writingHelp('ethnicity',true),/ethnicContext/);
 });
 
 test('NOMOS-STUDIO-PHOTO-043 filters settlement shapes by final boundaries with holes',()=>{
