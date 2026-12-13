@@ -84,10 +84,11 @@ export async function integrateDivisions(file:FileHandle,rows:Rows,units:Catalog
  }
  if(!assigned||!area||mapped/area<.95||assigned/population<.95)throw Error('人口或区划覆盖不足');
  const totals=[...sums.values()];
- const largest=totals.reduce((a,b)=>a.areaKm2>=b.areaKm2?a:b);
+ // Include sparsely populated and uninhabited units, independently of the population cut.
+ const areaTop=totals.sort((a,b)=>b.areaKm2-a.areaKm2||a.id.localeCompare(b.id)).slice(0,8);
  const top=totals.filter(p=>p.population>0).sort((a,b)=>b.population-a.population||a.id.localeCompare(b.id)).slice(0,8);
  const economy=readEconomy?rankEconomy(sums,values,national,population):undefined;
- return {year,top,largest,areaCoverage:Math.min(1,mapped/area),populationCoverage:Math.min(1,assigned/population),economy};
+ return {year,top,areaTop,largest:areaTop[0],areaCoverage:Math.min(1,mapped/area),populationCoverage:Math.min(1,assigned/population),economy};
 }
 
 export async function divisionStats(scene:PhotoFilmScene,country:string,signal:AbortSignal){

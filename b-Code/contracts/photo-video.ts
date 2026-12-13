@@ -1,3 +1,4 @@
+import type {Diplomacy,DiplomacyMap} from './diplomacy.js';
 import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import type {Camera,Point} from '../src/engine-types.js';
 import type {PhotoEdit} from './country-photo.js';
@@ -8,20 +9,20 @@ export const videoPath='/country-photo/video';
 export const photoFilm={width:2560,height:1440,fps:60};
 
 // Add province borders over the landscape. Only the bookends use political colours.
-export const chapters=['terrain','water','landscape','divisions','ethnicity','economy','cities'] as const;
+export const chapters=['terrain','water','landscape','divisions','population','ethnicity','economy','cities','diplomacy'] as const;
 export const stages=['blank',...chapters,'complete'] as const;
 export type Stage=typeof stages[number];
 export type Chapter=Exclude<Stage,'blank'|'complete'>;
 export const layerNames:Record<Exclude<Stage,'complete'>,string>={
- blank:'白地',terrain:'地形',water:'水文',landscape:'景观',economy:'经济',cities:'城市',divisions:'区划',ethnicity:'民族',
+ blank:'白地',terrain:'地形',water:'水文',landscape:'景观',economy:'经济',cities:'城市',diplomacy:'外交',divisions:'区划',population:'人口',ethnicity:'民族',
 };
 export function filmLayers(stage:Stage){
  const at=stages.indexOf(stage);
  const visible=(layer:Stage)=>at>=stages.indexOf(layer);
  return {
   height:visible('terrain'),water:visible('water'),landscape:visible('landscape'),
-  economy:visible('economy')&&stage!=='complete',cities:visible('cities'),
-  borders:visible('divisions'),ethnicity:stage==='ethnicity',regionFill:stage==='complete',
+  economy:stage==='economy'||stage==='cities',cities:stage==='cities'||stage==='complete',
+  borders:visible('divisions'),population:stage==='population',ethnicity:stage==='ethnicity',regionFill:stage==='complete'||stage==='diplomacy',
   traffic:false,divides:false,events:false,terrainPrediction:false as const,
  };
 }
@@ -46,7 +47,7 @@ export interface EconomyRanking {
  coverage:number;count:number;
 }
 export interface DivisionStats {
- year:number;top:DivisionTotal[];largest:DivisionTotal;areaCoverage:number;populationCoverage:number;
+ year:number;top:DivisionTotal[];areaTop:DivisionTotal[];largest:DivisionTotal;areaCoverage:number;populationCoverage:number;
  economy?:EconomyRanking;
 }
 export interface EthnicRegion extends FilmCity {
@@ -62,6 +63,7 @@ export interface EthnicChart {
  groups:EthnicGroup[];year?:number;source?:string;reason?:string;
 }
 export interface CountryProfile {
+ diplomacy?:Diplomacy;
  ethnicity?:EthnicChart;
  cityStats?:CityStats;
  divisionStats?:DivisionStats;
@@ -80,6 +82,9 @@ export interface CountryProfile {
  chapters:Record<Chapter,string[]>;
 }
 export interface PhotoFilmScene {
+ customNames?:Record<string,string>;
+ diplomacyMap?:DiplomacyMap;
+ diplomacyReference?:Diplomacy;
  usCensus?:EthnicChart;
  ethnicRegions?:EthnicRegion[];
  ethnicContext?:EthnicContext[];
@@ -124,6 +129,8 @@ export function colorEthnicChart(chart:EthnicChart,scene:PhotoFilmScene){
 
 const moveSeconds=3.5;
 const explainStart=moveSeconds+3.5;
+// Fit the reverse sweep into the opening, leaving time for blank before terrain.
+const peelFrames=Math.floor((explainStart-moveSeconds)*photoFilm.fps/(stages.length-1));
 
 // Signed distance to the terminator is Earth radius times solar elevation.
 export const filmMinSunElevationDeg=9;
@@ -179,23 +186,26 @@ export function filmCamera(rings:Point[][]):Camera{
 }
 type Cue={start:number;stage:Stage;duration:number;mode:'opening'|'peel'|'explain'|'restore';points?:FilmMarker[]};
 // One event includes the reveal, camera travel and reading time.
-export const markerSeconds=6;
-const previewSeconds=.75,travelSeconds=2.75,returnSeconds=2.5;
+export const markerSeconds=4;
+export const diplomaticBearing=5;
+const mapFade=.5,widenSeconds=2.5,regionalHold=.5;
+const travelSeconds=2.5,returnSeconds=2.5,fadeSeconds=.25;
 export function filmTimeline(markers:FilmMarkers){
  const cues:Cue[]=[
   {start:0,stage:'complete',duration:0,mode:'opening'},
-  ...stages.slice(0,-1).reverse().map((stage,i)=>({start:(moveSeconds*photoFilm.fps+27*i)/photoFilm.fps,stage,duration:stage==='blank'?.3:.36,mode:'peel' as const})),
+  ...stages.slice(0,-1).reverse().map((stage,i)=>({start:(moveSeconds*photoFilm.fps+peelFrames*i)/photoFilm.fps,stage,duration:stage==='blank'?.28:.3,mode:'peel' as const})),
  ];
  let start=explainStart;
  for(const stage of chapters){
   const points=markers[stage];
   if(!points||points.length<2)throw Error(layerNames[stage]+'至少需要两个标注');
-  const duration=1;
+  const duration=stage==='diplomacy'?mapFade+widenSeconds+regionalHold:1;
   cues.push({start,stage,duration,mode:'explain',points});
   start+=duration+points.length*markerSeconds+returnSeconds;
  }
- cues.push({start,stage:'complete',duration:1.2,mode:'restore'});
- return {cues,restoreStart:start,duration:start+2+moveSeconds};
+ const restore=widenSeconds+mapFade;
+ cues.push({start,stage:'complete',duration:restore,mode:'restore'});
+ return {cues,restoreStart:start,duration:start+restore+moveSeconds};
 }
 type Timeline=ReturnType<typeof filmTimeline>;
 function focusAt(points:FilmMarker[],time:number,layer:Chapter){
@@ -203,13 +213,24 @@ function focusAt(points:FilmMarker[],time:number,layer:Chapter){
  if(index>=points.length)return;
  const phase=time-index*markerSeconds,remaining=markerSeconds-phase;
  // Fade out inside this event so the next point owns its entire interval.
- const opacity=ease(phase/.3)*ease(remaining/.25);
- const hold=phase>=previewSeconds+travelSeconds&&remaining>.25;
+ const opacity=ease(phase/.3)*ease(remaining/fadeSeconds);
+ const hold=phase>=travelSeconds&&remaining>fadeSeconds;
  return {layer,hold,index,point:points[index],count:points.length,opacity};
 }
-export function checkMarkerView(rings:Point[][],points:FilmMarker[]){
+// A small island may need a much wider frame to show the opposite shore.
+export function diplomaticCamera(scene:PhotoFilmScene,base:Camera){
+ const anchors=scene.diplomacyMap?.neighbors.map(n=>{
+  const {x,y}=lonLatToMercator(n.lon*DEG,n.lat*DEG);return [x,y] as Point;
+ });
+ if(!anchors?.length)return {...base,scale:base.scale*1.24};
+ try{
+  const fit=filmCamera([...scene.rings,anchors]);
+  return {...fit,scale:Math.max(fit.scale,base.scale)*1.24};
+ }catch{return base;}
+}
+export function checkMarkerView(rings:Point[][],points:FilmMarker[],camera=filmCamera(rings),bearing=0){
  const globe=new GlobeCamera();
- globe.pitch=0;globe.syncFromMercator(filmCamera(rings));
+ globe.pitch=0;globe.bearing=bearing*DEG;globe.syncFromMercator(camera);
  const {width,height}=photoFilm;
  const frame=globe.frame(width,height);
  for(const point of points){
@@ -222,12 +243,12 @@ function ease(t:number){
  return t*t*t*(10+t*(6*t-15));
 }
 
-// Battle's camera follows a filtered target with a critically damped spring.
+// The event boundary is the motion cue. Do not delay it with a second tracking filter.
 // Bake the motion at video cadence so seeking or replaying a frame is deterministic.
 function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,frames:Camera[]){
  const {fps,width,height}=photoFilm;
  const stops=points.map((point,i)=>({
-  ...lonLatToMercator(point.lon*DEG,point.lat*DEG),time:start+i*markerSeconds+previewSeconds,
+  ...lonLatToMercator(point.lon*DEG,point.lat*DEG),time:start+i*markerSeconds,
  }));
  const delta=(a:number,b:number)=>wrapLon((b-a)/EARTH_R)*EARTH_R;
  // Unwrap once, including across consecutive stops on opposite sides of the date line.
@@ -250,50 +271,66 @@ function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,fram
   const scale=base.scale/(1.68-.32*Math.min(1,span));
   return {x:p.x+dx-width*.1*scale,y:p.y+dy,scale};
  });
- const dt=1/fps,alpha=1-Math.exp(-3.6*dt),omega=3.2,decay=Math.exp(-omega*dt);
- function axis(initial:number){
-  let value=initial,target=initial,velocity=0;
-  return (desired:number)=>{
-   target+=(desired-target)*alpha;
-   const error=value-target,v=velocity+omega*error;
-   velocity=(velocity-omega*v*dt)*decay;
-   value=target+(error+v*dt)*decay;
-   return value;
-  };
- }
- const followX=axis(base.x),followY=axis(base.y),followZoom=axis(Math.log(base.scale));
- // Finish at the overview a quarter second before the wipe and keep it locked.
+ // Move immediately from rest with one ease-in/out curve for pan and zoom.
+ // Shorter pans settle sooner. Zero endpoint velocities keep adjacent events continuous.
  const settled=end-.25;
- let i=0;
- for(let frame=Math.floor(stops[0].time*fps)+1;frame<settled*fps;frame++){
-  const time=frame/fps;
-  while(i+1<stops.length&&time>=stops[i+1].time)i++;
-  const from=aims[i-1]??base,to=aims[i];
-  const elapsed=time-stops[i].time;
+ const pullback=start+points.length*markerSeconds-fadeSeconds;
+ for(let i=0;i<stops.length;i++){
+  const from=aims[i-1]??base,to=aims[i],begin=stops[i].time;
   const dx=to.x-from.x,dy=to.y-from.y;
-  // Let longer pans take more time. Keep the camera settling while the point is being read.
   const distance=Math.hypot(dx,dy)/(height*to.scale);
-  const progress=ease(elapsed/Math.min(travelSeconds,1.6+distance*1.5));
-  const x=followX(from.x+dx*progress),y=followY(from.y+dy*progress);
-  const zoom=ease(elapsed/3.6);
-  const scale=Math.exp(followZoom(Math.log(from.scale)+Math.log(to.scale/from.scale)*zoom));
-  // Couple pan to physical scale during the final pullback to avoid lateral sliding.
-  const out=ease(1-(settled-time)/(returnSeconds+1));
-  const s=scale*(base.scale/scale)**out;
-  const k=out===0?0:(s-scale)/(base.scale-scale);
-  frames[frame]={x:x+delta(x,base.x)*k,y:y+(base.y-y)*k,scale:s};
+  const travel=Math.min(travelSeconds,1.95+distance);
+  const until=stops[i+1]?.time??pullback;
+  // Keep the exact overview at the first cue, including its identity for the renderer.
+  for(let frame=Math.round(begin*fps)+(i===0?1:0);frame<until*fps;frame++){
+   const t=Math.min(1,(frame/fps-begin)/travel);
+   const progress=(t*(2-t))**2;
+   frames[frame]=t===1?to:{
+    x:from.x+dx*progress,y:from.y+dy*progress,
+    scale:from.scale*(to.scale/from.scale)**progress,
+   };
+  }
+ }
+ // Start pulling back with the last fade. Position and scale move together.
+ const last=aims[aims.length-1];
+ for(let frame=Math.round(pullback*fps);frame<settled*fps;frame++){
+  const out=ease((frame/fps-pullback)/(settled-pullback));
+  const scale=last.scale*(base.scale/last.scale)**out;
+  const k=(scale-last.scale)/(base.scale-last.scale);
+  frames[frame]={x:last.x+delta(last.x,base.x)*k,y:last.y+(base.y-last.y)*k,scale};
  }
 }
 
-export function filmTrack(base:Camera,timeline:Timeline){
+export function filmTrack(base:Camera,timeline:Timeline,regional=base){
  const {fps}=photoFilm;
  const frames:Camera[]=Array(timeline.restoreStart*fps).fill(base);
- // Each chapter begins at rest. Neither its framing nor its spring state depends on other layers.
+ const diplomacy=timeline.cues.find(c=>c.stage==='diplomacy'&&c.mode==='explain')!;
+ // Keep the country over the same part of the screen while the globe turns.
+ // Scale and projected translation advance together, taking the short arc.
+ const arc=(phase:number)=>{
+  const u=ease(phase);
+  if(u<=0)return {camera:base,pitch:0,bearing:0};
+  if(u>=1)return {camera:regional,pitch:0,bearing:diplomaticBearing};
+  const scale=base.scale*(regional.scale/base.scale)**u;
+  const k=regional.scale===base.scale?u:(scale-base.scale)/(regional.scale-base.scale);
+  const camera={scale,x:base.x+wrapLon((regional.x-base.x)/EARTH_R)*EARTH_R*k,y:base.y+(regional.y-base.y)*k};
+  return {camera,pitch:0,bearing:diplomaticBearing*u};
+ };
+ // Each chapter begins at rest at its own overview.
  for(const [i,cue] of timeline.cues.entries()){
-  if(cue.points)trackLayer(base,cue.points,cue.start+cue.duration,timeline.cues[i+1].start,frames);
+  if(!cue.points)continue;
+  const start=cue.start+cue.duration,end=timeline.cues[i+1].start;
+  const overview=cue.stage==='diplomacy'?regional:base;
+  if(overview!==base)frames.fill(overview,Math.round(start*fps),Math.round(end*fps));
+  trackLayer(overview,cue.points,start,end,frames);
  }
  return (time:number)=>{
   const edge=Math.min(time,timeline.duration-time);
+  if(regional!==base&&time>=diplomacy.start&&edge>=moveSeconds){
+   if(time>=timeline.restoreStart)return arc(1-(time-timeline.restoreStart)/widenSeconds);
+   if(time<diplomacy.start+diplomacy.duration)return arc((time-diplomacy.start-mapFade)/widenSeconds);
+   return {camera:frames[Math.round(time*fps)]??regional,pitch:0,bearing:diplomaticBearing};
+  }
   if(edge>=moveSeconds)return {camera:frames[Math.round(time*fps)]??base,pitch:0,bearing:0};
   // The opening and closing shots follow the same shallow arc.
   const u=ease(1-edge/moveSeconds);
@@ -315,7 +352,9 @@ export function filmFrame(time:number,timeline:Timeline){
  const {start,stage,duration,mode,points}=cues[i];
  const previous=cues[Math.max(0,i-1)].stage;
  const elapsed=t-start;
- const blend=duration?ease(elapsed/duration):1;
+ // Switch layers only at identical poses, before pulling out and after returning.
+ const blend=mode==='restore'?ease((elapsed-widenSeconds)/mapFade):
+  mode==='explain'&&stage==='diplomacy'?ease(elapsed/mapFade):duration?ease(elapsed/duration):1;
  const edge=Math.min(t,total-t);
  // Keep one lower frame on screen. Only its contents turn over between cues.
  const card=ease((t-moveSeconds+1.3)/1.2)*ease((total-moveSeconds-t)/1.2);
@@ -328,7 +367,9 @@ export function filmFrame(time:number,timeline:Timeline){
  const textStart=previous==='blank' ? .64 : .48;
  const textOpacity=mode==='explain'?ease((elapsed-textStart)/(1-textStart)):mode==='peel'?roll:0;
  const focus=points&&elapsed>=duration?focusAt(points,elapsed-duration,stage as Chapter):undefined;
- return {focus,stage,previous,blend,mode,card,noteOpacity,resize,previousOpacity,textOpacity,
+ // Restore also spans the final orbit. Once the fade ends the orbit uses the political map.
+ const diplomaticShot=mode==='explain'&&stage==='diplomacy'||mode==='restore'&&blend<1;
+ return {focus,stage,previous,blend,mode,diplomaticShot,card,noteOpacity,resize,previousOpacity,textOpacity,
   // Finish extending the top bar before the country card becomes visible.
   hudTime:2.45*Math.min(edge/(moveSeconds-1.3),1)};
 }

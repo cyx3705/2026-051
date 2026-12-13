@@ -33,6 +33,11 @@ export async function packageFilm(draft:PackageDraft,dir:string,music:{file:stri
    await copyFile(join(dir,key+'.jpg'),join(refs,label+'.jpg'));
    text.push('',label,...draft.script.lines[key]??[]);
    if(key!=='complete')for(const m of draft.script.markers?.[key]??[])text.push(m.name+'  '+m.detail+'  ('+m.lon+', '+m.lat+')');
+   if(key==='diplomacy'&&draft.script.diplomacy){
+    const {basis,metric,year,source,ratings}=draft.script.diplomacy;
+    text.push('各国对本国的评价  '+[basis,metric,year,source].filter(Boolean).join('  '),
+     ...ratings.map(r=>r.iso+'  '+r.name+'  '+r.score));
+   }
    if(key==='ethnicity'&&draft.script.ethnicity){
     const {basis,source,year,reason,groups}=draft.script.ethnicity;
     text.push('民族统计  '+[basis,year,source,reason].filter(Boolean).join('  '),...groups.map(g=>g.name+'  '+g.percent.toFixed(2)+'%'));

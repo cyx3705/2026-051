@@ -3,9 +3,11 @@ import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/no
 import {DEG,GlobeCamera,GlobeEyeAdaptation,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
+import {diplomaticPalette} from '../contracts/diplomacy.js';
+import {drawDiplomaticChart,drawNeighbors} from './diplomacy.js';
 import {photoMap} from './photo-map.js';
 import {photoOwnership} from '../contracts/country-photo.js';
-import {colorEthnicChart,selectContext,photoFilm,stages,chapters,filmLayers,layerNames,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
+import {colorEthnicChart,selectContext,photoFilm,stages,chapters,filmLayers,layerNames,diplomaticBearing,diplomaticCamera,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
 
 const {width:w,height:h}=photoFilm;
 // Match the viewer's settled exposure at each pose, independent of render order and speed.
@@ -83,6 +85,7 @@ function drawEthnicity(ctx:CanvasRenderingContext2D,scene:PhotoFilmScene,globe:G
  ctx.restore();
 }
 function chapterChart(p:CountryProfile,stage:Stage){
+ if(stage==='diplomacy'&&p.diplomacy)return {diplomacy:p.diplomacy,height:310};
  if(stage==='ethnicity'&&p.ethnicity){
   const {basis,year,groups,censusScope}=p.ethnicity;
   if(censusScope)return {shares:groups,height:363,title:'种族与族裔',source:'美人口普查局 2020',
@@ -91,7 +94,11 @@ function chapterChart(p:CountryProfile,stage:Stage){
   const credits=[basis==='undivided'?'统计未细分民族':'聚居范围示意','GeoEPR 2023 · HEG 2020','CC BY-NC-SA 4.0'];
   return {shares:groups,height:340,title:basis==='undivided'?'人口统计':'民族占比',source,credits,ethnic:true};
  }
- if(stage==='divisions'&&p.divisionStats?.top.length)return {population:p.divisionStats,title:'一级行政区人口',height:54+34*p.divisionStats.top.length};
+ if(stage==='divisions'&&p.divisionStats?.areaTop?.length){
+  const area=p.divisionStats.areaTop;
+  return {area,height:54+34*area.length};
+ }
+ if(stage==='population'&&p.divisionStats?.top.length)return {population:p.divisionStats,title:'一级行政区人口',height:54+34*p.divisionStats.top.length};
  if(stage==='cities'&&p.cityStats?.top.length)return {population:p.cityStats,title:'连续城区人口',height:54+34*p.cityStats.top.length};
  if(stage==='economy'&&p.divisionStats?.economy?.top.length){
   const {top}=p.divisionStats.economy;
@@ -245,6 +252,9 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   const chart=chapterChart(p,stage);
   if(chart){
    if('population' in chart)drawPopulationChart(ctx,chart.title,chart.population);
+   else if('diplomacy' in chart)drawDiplomaticChart(ctx,chart.diplomacy);
+   else if('area' in chart)drawRankBars(ctx,'一级行政区面积（平方公里）','境内网格估算',
+    chart.area.map(({name,areaKm2})=>({name,value:areaKm2,label:areaKm2<1?'<1':String(Math.round(areaKm2))})));
    else if('economic' in chart)drawRankBars(ctx,'一级行政区经济占比','经济场积分 · 全国占比',
     chart.economic.map(({name,percent})=>({name,value:percent,label:percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%'})));
    else if('rivers' in chart)drawRiverChart(ctx,chart.rivers,chart);
@@ -368,7 +378,7 @@ function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<t
  ctx.restore();
 }
 
-async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
+async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only?:'diplomacy'){
  const {rings,displayQuality,profile}=scene;
  const {gpu,cities,state,globe}=map.renderer;
  state.countryPaintMap=photoMap(scene.photoEdits);
@@ -444,20 +454,34 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   globeLighting:'solar' as const,sunLon:filmSunLongitude(regions.length?editedBorder:rings.flat()),
   historyDate:null,contourDetail:true,highlightCountry:null,soloHighlight:false};
  const settled={camera,pitch:0,bearing:0};
- async function render(layers:ReturnType<typeof filmLayers>,shot=settled){
+ const regional=diplomaticCamera(scene,camera);
+ const relations=profile?.diplomacy??scene.diplomacyReference;
+ const palette=scene.diplomacyMap&&diplomaticPalette(scene.diplomacyMap,scene.subjectId!,relations);
+ async function render(layers:ReturnType<typeof filmLayers>,shot=settled,diplomatic=false){
   signal.throwIfAborted();
-  const removeMeter=map.prepareFrame(({globeFrame})=>{if(globeFrame)meterShot(globeFrame);});
+  const removeMeter=map.prepareFrame(frame=>{
+   if(frame.globeFrame)meterShot(frame.globeFrame);
+   if(diplomatic)Object.assign(frame,{countryOverrides:palette});
+  });
   // Bearing lives on the globe itself, outside renderFrame's view settings.
   const previousBearing=globe.bearing;
   try{
    globe.bearing=shot.bearing*DEG;
-   const frame=await map.renderFrame({...view,globeLighting:layers.ethnicity?'studio':view.globeLighting,camera:shot.camera,globePitch:shot.pitch,
-    layers:{...layers,population:false}});
+   const frame=await map.renderFrame({...view,globeLighting:diplomatic||layers.ethnicity||layers.population?'studio':view.globeLighting,camera:shot.camera,globePitch:shot.pitch,
+    layers});
+   if(layers.population&&!gpu.demographics.density)throw Error('未载入人口密度场');
    if(layers.ethnicity&&!gpu.demographics.regions)throw Error('未载入民族分布场');
    if(layers.ethnicity&&scene.usCensus&&!gpu.demographics.usCensus)throw Error('未载入美国普查小区地图');
    if(!gpu.globalReady||gpu.error||gpu.paletteError||gpu.gl.isContextLost())throw Error(gpu.error||gpu.paletteError||'地图渲染未就绪');
    return frame;
   }finally{globe.bearing=previousBearing;removeMeter();}
+ }
+
+ if(only==='diplomacy'){
+  const target=surface();
+  await diplomaticFrame(target,{...settled,camera:regional,bearing:diplomaticBearing});
+  return {cityLabels:[] as FilmCity[],renderAt:async()=>{throw Error('当前只载入了外交参考图');},
+   reference:()=>target.canvas.toDataURL('image/jpeg',.95).split(',')[1]};
  }
 
  // Capture the standard political map, without a country highlight or custom ink.
@@ -497,9 +521,30 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  }
 
  const layers={} as Record<Stage,HTMLCanvasElement>;
+ async function diplomaticFrame(target:CanvasRenderingContext2D,shot:typeof settled,marker?:Pin){
+  const source=await render(filmLayers('diplomacy'),shot,true);
+  if(source!==target.canvas)target.drawImage(source,0,0);
+  if(scene.diplomacyMap){
+   projection.bearing=shot.bearing*DEG;
+   projection.syncFromMercator(shot.camera);
+   const local=projection.frame(w,h,view.globeLighting,view.sunLon);
+   drawNeighbors(target,projection,local,scene.diplomacyMap,relations,marker&&{
+    left:marker.left+marker.p.x-10,right:marker.left+marker.p.x+marker.width+10,
+    top:marker.top+marker.p.y-10,bottom:marker.top+marker.p.y+markerHeight+10,
+    x:marker.p.x,y:marker.p.y,opacity:marker.opacity
+   });
+  }
+  if(marker)drawMarker(target,marker);
+ }
  layers.complete=complete.canvas;
  for(const stage of stages){
   if(stage==='complete'||stage==='cities')continue;
+  if(stage==='diplomacy'){
+   const target=surface();
+   await diplomaticFrame(target,{...settled,camera:regional,bearing:diplomaticBearing});
+   layers[stage]=target.canvas;
+   continue;
+  }
   const flags=filmLayers(stage);
   const source=await render({...flags,cities:false});
   layers[stage]=snapshot(source,flags.cities);
@@ -519,18 +564,22 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   }
   if(stage==='economy')layers.cities=snapshot(source,true);
  }
+ const domestic=surface();
+ if(profile)await diplomaticFrame(domestic,settled);
  const plain=snapshot(await render({...standard,regionFill:false,cities:false}),true);
  const ctx=output.getContext('2d')!;
  const drawNotes=profile?noteRenderer(profile,flag):undefined;
  const timeline=profile?filmTimeline(profile.markers):undefined;
- const shotAt=timeline?filmTrack(camera,timeline):undefined;
+ const shotAt=timeline?filmTrack(camera,timeline,regional):undefined;
  const backdrop=surface();
  async function renderFocus(frame:ReturnType<typeof filmFrame>,shot:typeof settled){
+  projection.bearing=shot.bearing*DEG;
   projection.syncFromMercator(shot.camera);
   const local=projection.frame(w,h,view.globeLighting,view.sunLon);
   meterShot(local);
-  const boundary=countryOutline(local);
   const marker=markerLayout(ctx,frame,projection,local);
+  if(frame.stage==='diplomacy')return diplomaticFrame(ctx,shot,marker);
+  const boundary=countryOutline(local);
   const flags=filmLayers(frame.stage);
   backdrop.clearRect(0,0,w,h);
   backdrop.drawImage(await render({...standard,cities:false},shot),0,0);
@@ -557,12 +606,19 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   const frame=filmFrame(time,timeline);
   const shot=shotAt(time);
   // Keep the thematic layer visible on the return after the last label fades.
-  if(frame.mode==='explain'&&(shot.camera!==camera||frame.focus?.opacity)){
+  if(frame.diplomaticShot&&shot.camera!==camera){
+   if(shot.camera===regional&&!frame.focus?.opacity)ctx.drawImage(layers.diplomacy,0,0);
+   else await renderFocus({...frame,stage:'diplomacy'},shot);
+  }else if(frame.mode==='explain'&&!frame.diplomaticShot&&(shot.camera!==camera||frame.focus?.opacity)){
    await renderFocus(frame,shot);
-  }else if(shot.camera!==camera){
+  }else if(frame.blend<1&&(frame.stage==='diplomacy'||frame.previous==='diplomacy')){
+   // Fade at the domestic scale, without dissolving between different projections.
+   ctx.drawImage(frame.previous==='diplomacy'?domestic.canvas:layers[frame.previous],0,0);
+   ctx.save();ctx.globalAlpha=frame.blend;ctx.drawImage(frame.stage==='diplomacy'?domestic.canvas:layers[frame.stage],0,0);ctx.restore();
+  }else if(shot.camera!==camera&&frame.mode!=='explain'){
    await render(standard,shot);
   }else if(frame.blend===1){
-   ctx.drawImage(layers[frame.stage],0,0);
+   ctx.drawImage(frame.stage==='diplomacy'?domestic.canvas:layers[frame.stage],0,0);
   }else{
    ctx.drawImage(layers[frame.previous],0,0);
    const reverse=frame.mode!=='peel';
@@ -573,9 +629,10 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
    sweep(ctx,outline,from,to,layers[frame.stage],progress-lead,reverse);
   }
   drawNotes(ctx,frame);
-  const {x,y,scale}=shot.camera;
+  const hudCamera=shot.camera;
+  const {x,y,scale}=hudCamera;
   const ground=hudGroundScale(scale,mercatorToLonLat(x,y).lat);
-  drawMapHud(ctx,shot.camera,w,frame.hudTime,0,ground,profile.name,logo,photoHudPanel);
+  drawMapHud(ctx,hudCamera,w,frame.hudTime,0,ground,profile.name,logo,photoHudPanel);
  }
  return {renderAt,cityLabels,reference(stage:Stage){
   if(!stages.includes(stage)||stage==='blank')throw Error('无效的参考图层');
@@ -586,7 +643,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
 export function photoFilmRenderer(map:NomosMap,signal:AbortSignal){
  let draw:Awaited<ReturnType<typeof prepare>>|undefined;
  return {
-  async load(scene:PhotoFilmScene){draw=await prepare(map,scene,signal);return draw.cityLabels;},
+  async load(scene:PhotoFilmScene,only?:'diplomacy'){draw=await prepare(map,scene,signal,only);return draw.cityLabels;},
   renderAt(time:number){
    if(!draw)throw Error('请先加载国家视频');
    return draw.renderAt(time);

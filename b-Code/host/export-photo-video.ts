@@ -5,12 +5,12 @@ import {rounds} from '../contracts/film-script.js';
 import {ethnicMapCredit} from './film-package.js';
 import {encodeVideo,withVideoPage} from './encode-video.js';
 
-type Player=Window & {nomosRender:{load(scene:PhotoFilmScene):Promise<FilmCity[]>;reference(stage:string):string}};
+type Player=Window & {nomosRender:{load(scene:PhotoFilmScene,only?:'diplomacy'):Promise<FilmCity[]>;reference(stage:string):string}};
 const view={...photoFilm,path:'/?render=1&mode=country-photo&video=1'};
-export function renderReferences(scene:PhotoFilmScene,dir:string,signal:AbortSignal){
+export function renderReferences(scene:PhotoFilmScene,dir:string,signal:AbortSignal,only?:'diplomacy'){
  return withVideoPage(view,signal,async page=>{
-  const cityLabels=await page.evaluate(data=>(window as unknown as Player).nomosRender.load(data),scene);
-  for(const key of rounds){
+  const cityLabels=await page.evaluate(({scene,only})=>(window as unknown as Player).nomosRender.load(scene,only),{scene,only});
+  for(const key of only?[only]:rounds){
    const jpeg=await page.evaluate(layer=>(window as unknown as Player).nomosRender.reference(layer),key);
    await writeFile(join(dir,key+'.jpg'),Buffer.from(jpeg,'base64'));
   }
@@ -22,7 +22,7 @@ export async function exportFilm(scene:PhotoFilmScene,outputDir:string,filename:
  const flowMetadata=scene.profile?.maxFlow
   ?'HydroRIVERS v1.0 model-flow data. Lehner, B. & Grill, G. (2013), Global river hydrography and network routing: baseline data and new approaches to study the world’s large river systems, Hydrological Processes 27(15):2171–2186, https://doi.org/10.1002/hyp.9740. This product incorporates HydroSHEDS version 1 data © World Wildlife Fund, Inc. (2006–2022), used under license. WWF has not evaluated the data as altered and incorporated in this product and gives no warranty regarding its accuracy, completeness, currency, or suitability. Portions incorporate rights of © USGS (2006–2008), NASA (2000–2005), ESRI (1992–1998), CIAT (2004–2006), UNEP-WCMC (1993), WWF (2004), Commonwealth of Australia (2007), and Her Royal Majesty and the British Crown, used under license. HydroSHEDS v1: https://www.hydrosheds.org. Citation: Lehner, B., Verdin, K. & Jarvis, A. (2008), Eos 89(10):93–94.'
   :undefined;
- const populationMetadata=scene.profile?.divisionStats
+ const populationMetadata=scene.profile?.chapters.population
   ?'Population estimates adapted from GHS-POP R2023A, Schiavina, Freire, Carioli & MacManus (2023), European Commission JRC, https://doi.org/10.2905/2FF68A52-5B5B-4A22-8F40-C41DA8332CFE. Administrative units adapted from Natural Earth Admin 1 (5.1.1).'
   :undefined;
  const urbanMetadata=scene.profile?.cityStats
