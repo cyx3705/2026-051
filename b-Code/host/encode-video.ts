@@ -9,6 +9,7 @@ import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 interface FilmOptions {
  width:number;height:number;duration:number;fps:number;
  path:string;filename:string;
+ outputDir?:string;
  music?:{file:string;start:number};
  metadata?:{comment:string};
  frameFormat?:'jpeg'|'png';
@@ -38,8 +39,9 @@ export async function withVideoPage<T>({width,height,path}:Pick<FilmOptions,'wid
 export async function encodeVideo(options:FilmOptions,signal:AbortSignal,progress:(fraction:number)=>void){
  const {duration,fps,filename,prepare,music}=options;
  signal.throwIfAborted();
- await mkdir(EXPORTS,{recursive:true});
- const output=join(EXPORTS,filename),tmp=output+'.part.mp4';
+ const outputDir=options.outputDir??EXPORTS;
+ await mkdir(outputDir,{recursive:true});
+ const output=join(outputDir,filename),tmp=output+'.part.mp4';
  try{
    signal.throwIfAborted();
    const format=options.frameFormat??'png';

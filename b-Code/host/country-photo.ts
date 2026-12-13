@@ -7,7 +7,7 @@ import {chromium} from 'playwright';
 import {countryZhName} from '../src/country-meta.js';
 import {decodeCountriesBinary} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/country-directory.js';
 import type {Bounds, FrameConfig, Point, StillElevation, VideoRenderAPI} from '../src/engine-types.js';
-import {fitDeclarationOutlines, sunsetLongitudeForView} from '../src/globe-math.js';
+import {EARTH_R,fitDeclarationOutlines, sunsetLongitudeForView,wrapLon} from '../src/globe-math.js';
 import {DATA} from '../src/paths.js';
 import {photoOwnership,type CountryPhotoCountry,type PhotoCustomCountry,type PhotoEdit,type PhotoPolygons} from '../contracts/country-photo.js';
 
@@ -44,14 +44,14 @@ async function readElevation(descriptorPath: string, requested: boolean) {
 async function readCountryCodes(origin:string,signal:AbortSignal){
  const response=await fetch(`${origin}/_engine/regions/codes`,{signal});
  if(!response.ok)throw Error(`国家目录读取失败（HTTP ${response.status}）`);
- const {countryCodes}:{countryCodes:Record<string,string>}=await response.json();
- return countryCodes;
+ const {countryCodes,territories={}}:{countryCodes:Record<string,string>;territories?:Record<string,{name:string;source:string;parent:string}>}=await response.json();
+ return {countryCodes,territories};
 }
 
 export async function listCountryPhotos(origin:string,signal:AbortSignal):Promise<CountryPhotoCountry[]>{
- const codes=await readCountryCodes(origin,signal);
+ const {countryCodes:codes,territories}=await readCountryCodes(origin,signal);
  return Object.entries(codes).filter(([iso])=>/^[A-Z]{3}$/.test(iso))
-  .map(([iso,id])=>({iso,id,name:countryZhName(iso,id)}))
+  .map(([iso,id])=>({iso,id,name:territories[iso]?.name??countryZhName(iso,id),parent:territories[iso]?.parent}))
   .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
 }
 
@@ -94,8 +94,9 @@ export async function resolvePhotoSubject({origin,country,historical,edits=[],cu
  const fetchSignal=signal
   ? AbortSignal.any([signal,AbortSignal.timeout(90_000)])
   : AbortSignal.timeout(90_000);
+ const modern=historical?undefined:await readCountryCodes(origin,fetchSignal);
  const entries=historical?historical.data.countries.map(({id})=>[id,id] as const)
-  :Object.entries(await readCountryCodes(origin,fetchSignal));
+  :Object.entries(modern!.countryCodes);
  const directory=new Map(entries);
  const drafts=new Map(customCountries.map(({id,name})=>[id,name]));
  const resolveCountry=(key:string)=>{
@@ -104,7 +105,7 @@ export async function resolvePhotoSubject({origin,country,historical,edits=[],cu
   return id;
  };
  const id=resolveCountry(country);
- const name=drafts.get(id)??(historical?(historical.data.aliases[id]||historical.data.countries.find(c=>c.id===id)?.name||id):countryZhName(country,id));
+ const name=drafts.get(id)??modern?.territories[country]?.name??(historical?(historical.data.aliases[id]||historical.data.countries.find(c=>c.id===id)?.name||id):countryZhName(country,id));
  const photoEdits=edits.map(edit=>{
   const destination=resolveCountry(edit.destination);
   return edit.level===0?{...edit,source:resolveCountry(edit.source),destination}:{...edit,destination};
@@ -137,17 +138,33 @@ export async function resolvePhotoSubject({origin,country,historical,edits=[],cu
  if(!bounds.every(Number.isFinite)){
   throw Error(`${name} 尚无可拍照的领土`);
  }
- return {bounds,rings,id,name,photoEdits,baseIsos:footprints.map(f=>f.iso),baseRings:rings.length-addedRings.length};
+ // ADM1 rasters can use either the territory code or its original parent.
+ const baseIsos=new Set(footprints.map(f=>f.iso));
+ for(const {iso} of footprints){
+  const part=modern?.territories[iso];
+  if(part)baseIsos.add(part.source);
+ }
+ return {bounds,rings,id,name,photoEdits,baseIsos:[...baseIsos],baseRings:rings.length-addedRings.length,
+  parent:modern?.territories[country]?.parent};
 }
 
 export async function renderCountryPhoto({
  origin,country,width,height,displayQuality,historical,dusk=false,sunsetAt=.82,title:customTitle,titlePosition:[titleX,titleY]=[.06,.07],elevationPath,edits=[],customCountries=[],signal,
 }:CountryPhotoOptions){
  const {bounds,rings,id,name,photoEdits}=await resolvePhotoSubject({origin,country,historical,edits,customCountries,signal});
- const [west, south, east, north] = bounds;
+ let [west, south, east, north] = bounds;
  if (east <= west || north <= south) throw Error(`${country} 的平面投影范围无效`);
+ // A Pacific-centred frame keeps both ends of the Aleutian chain together.
+ if(!dusk&&east-west>Math.PI*EARTH_R){
+  let left=Infinity,right=-Infinity;
+  for(const ring of rings)for(const [x] of ring){
+   const shifted=x<0?x+2*Math.PI*EARTH_R:x;
+   left=Math.min(left,shifted);right=Math.max(right,shifted);
+  }
+  if(right-left<east-west){west=left;east=right;}
+ }
  const flatCamera = {
-  x: (west + east) / 2, y: (south + north) / 2,
+  x: wrapLon((west+east)/(2*EARTH_R))*EARTH_R, y: (south + north) / 2,
   scale: Math.max((east - west) / width, (north - south) / height) * 1.16,
  };
  const camera = dusk

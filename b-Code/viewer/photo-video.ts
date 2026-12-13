@@ -43,7 +43,75 @@ const shareColors={
  农田:'#d39d43',林地:'#377560',建设用地:'#a45238',草灌地:'#98a957',
  水域:'#427eae',湿生植被:'#56b4a8',裸地:'#957463',冰雪:'#a4c6df',
 };
+const ethnicPalette=['#26796e','#c87732','#506fa6','#a14953','#958441','#765787','#429baf','#887660'];
+type Pin=ReturnType<typeof markerLayout>;
+function drawEthnicity(ctx:CanvasRenderingContext2D,scene:PhotoFilmScene,globe:GlobeCamera,pose:GlobeFrame,outline:Path2D,pin?:Pin){
+ const chart=scene.profile?.ethnicity??scene.usCensus,areas=scene.ethnicRegions??[];
+ const groups=chart?.groups??areas.map(a=>({name:a.name,regionIds:[a.id],lon:a.lon,lat:a.lat}));
+ const unclassified=chart?.basis==='undivided';
+ const project=(lon:number,lat:number)=>globe.projectLonLat(lon*DEG,lat*DEG,pose);
+ ctx.save();
+ ctx.clip(outline,'evenodd');
+ if(unclassified){
+  ctx.fillStyle=ethnicPalette[0]+'65';ctx.fillRect(0,0,w,h);
+ }
+ const labels:{text:string;color:string;x:number;y:number}[]=[];
+ for(const [i,group] of groups.entries()){
+  const color=('color' in group&&group.color)||ethnicPalette[i%ethnicPalette.length];
+  const regions=areas.filter(a=>group.regionIds?.includes(a.id));
+  ctx.fillStyle=color+'94';ctx.strokeStyle=color;ctx.lineWidth=2;
+  for(const region of regions)for(const {rings} of region.parts){
+   const path=new Path2D();
+   for(const ring of rings){
+    for(const [j,[lon,lat]] of ring.entries()){
+     const p=project(lon,lat);
+     if(!j)path.moveTo(p.x,p.y);else path.lineTo(p.x,p.y);
+    }
+    path.closePath();
+   }
+   ctx.fill(path,'evenodd');ctx.stroke(path);
+  }
+  const lon=group.lon??regions[0]?.lon,lat=group.lat??regions[0]?.lat;
+  if(lon===undefined||lat===undefined)continue;
+  const p=project(lon,lat);
+  if(p.visible&&p.x>=0&&p.x<w&&p.y>=0&&p.y<h)labels.push({text:group.name,color,x:p.x,y:p.y});
+ }
+ ctx.restore();
+ ctx.save();
+ ctx.font=nomosFont(32,600);ctx.textAlign='center';ctx.textBaseline='middle';
+ const boxes:number[][]=[];
+ if(pin){
+  const {p,left,top,width}=pin;
+  boxes.push([p.x+left-10,p.y+top-10,p.x+left+width+10,p.y+top+markerHeight+10],[p.x-25,p.y-25,p.x+25,p.y+25]);
+ }
+ for(const {x,y,text,color} of labels){
+  const half=Math.min(140,ctx.measureText(text).width/2)+18;
+  const cx=Math.max((chart?770:24)+half,Math.min(w-half-24,x));
+  for(const dy of [-46,46,-108,108,-170,170]){
+   const cy=y+dy;
+   if(cy<32||cy>h-32||boxes.some(([l,t,r,b])=>cx+half>l&&cx-half<r&&cy+26>t&&cy-26<b))continue;
+   boxes.push([cx-half-6,cy-28,cx+half+6,cy+28]);
+   ctx.strokeStyle='#fff5d6';ctx.lineWidth=3;
+   ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(cx,cy);ctx.stroke();
+   ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,8,0,2*Math.PI);ctx.fill();ctx.stroke();
+   ctx.fillStyle='#192c2bed';ctx.fillRect(cx-half,cy-24,half*2,48);
+   ctx.fillStyle=color;ctx.fillRect(cx-half,cy-24,8,48);
+   ctx.fillStyle='#fff9e8';ctx.fillText(text,cx+4,cy,half*2-22);
+   break;
+  }
+ }
+ ctx.restore();
+}
 function chapterChart(p:CountryProfile,stage:Stage){
+ if(stage==='ethnicity'&&p.ethnicity){
+  const {basis,year,groups,censusScope}=p.ethnicity;
+  if(censusScope)return {shares:groups,height:363,title:'种族与族裔',source:'美人口普查局 2020',
+   credits:[censusScope==='美国相连48州及华盛顿特区'?'相连48州及华盛顿特区':censusScope,'小区人数最多类','西语裔单列','其余均为非西语裔'],ethnic:true};
+  const source=basis==='fiction'?'架空设定':basis==='un'?'UN · '+year:'官方 · '+year;
+  const credits=basis==='undivided'?['官方未细分民族','全国人口合计']:groups.some(g=>g.regionIds?.length)
+   ?['聚居范围示意','GeoEPR 2023','CC BY-NC-SA 4.0']:['代表地点示意'];
+  return {shares:groups,height:340,title:basis==='undivided'?'人口统计':'民族占比',source,credits,ethnic:true};
+ }
  if(stage==='divisions'&&p.divisionStats?.top.length)return {population:p.divisionStats,title:'一级行政区人口',height:54+34*p.divisionStats.top.length};
  if(stage==='cities'&&p.cityStats?.top.length)return {population:p.cityStats,title:'连续城区人口',height:54+34*p.cityStats.top.length};
  if(stage==='economy'&&p.divisionStats?.economy?.top.length){
@@ -121,11 +189,12 @@ function drawAreaChart(ctx:CanvasRenderingContext2D,chart:Extract<Chart,{shares:
  const {shares,height,title,source,credits}=chart;
  const cx=180,cy=151,r=109;
  let angle=-Math.PI/2;
- for(const {name,percent} of shares){
+ const color=(name:string,i:number)=>'ethnic' in chart?('color' in shares[i]&&shares[i].color)||ethnicPalette[i]:shareColors[name as keyof typeof shareColors];
+ for(const [i,{name,percent}] of shares.entries()){
   if(!percent)continue;
   const end=angle+percent*Math.PI/50;
   ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,r,angle,end);ctx.closePath();
-  ctx.fillStyle=shareColors[name];ctx.fill();
+  ctx.fillStyle=color(name,i);ctx.fill();
   angle=end;
  }
  ctx.font=nomosFont(33,600);ctx.fillStyle='#302d23';ctx.fillText(title,338,60);
@@ -138,10 +207,10 @@ function drawAreaChart(ctx:CanvasRenderingContext2D,chart:Extract<Chart,{shares:
  const middle=(height+109)/2;
  shares.forEach(({name,percent},i)=>{
   const y=middle+(i-(shares.length-1)/2)*gap;
-  ctx.fillStyle=shareColors[name];ctx.fillRect(340,y-11,22,22);
+  ctx.fillStyle=color(name,i);ctx.fillRect(340,y-11,22,22);
   ctx.fillStyle='#272e29';ctx.font=nomosFont(gap<40?29:32,percent===shares[0].percent?600:400);
-  ctx.textAlign='left';ctx.fillText(name,382,y);
-  ctx.textAlign='right';ctx.fillText(percent.toFixed(1)+'%',650,y);
+  ctx.textAlign='left';ctx.fillText(name,378,y,153);
+  ctx.textAlign='right';ctx.fillText(percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%',650,y,115);
  });
  ctx.textAlign='left';
 }
@@ -396,14 +465,17 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   globeLighting:'solar' as const,sunLon:filmSunLongitude(regions.length?editedBorder:rings.flat()),
   historyDate:null,contourDetail:true,highlightCountry:null,soloHighlight:false};
  const settled={camera,pitch:0,bearing:0};
- async function render(layers:ReturnType<typeof filmLayers>,shot=settled){
+ async function render(layers:ReturnType<typeof filmLayers>,shot=settled,stage?:Stage){
+  const usDistribution=!!scene.usCensus&&stage==='ethnicity';
   signal.throwIfAborted();
   const removeMeter=map.prepareFrame(({globeFrame})=>{if(globeFrame)meterShot(globeFrame);});
   // Bearing lives on the globe itself, outside renderFrame's view settings.
   const previousBearing=globe.bearing;
   try{
    globe.bearing=shot.bearing*DEG;
-   const frame=await map.renderFrame({...view,camera:shot.camera,globePitch:shot.pitch,layers});
+   const frame=await map.renderFrame({...view,camera:shot.camera,globePitch:shot.pitch,
+    layers:{...layers,population:false,ethnicity:usDistribution}});
+   if(usDistribution&&!gpu.demographics.usCensus)throw Error('未载入美国普查小区地图');
    if(!gpu.globalReady||gpu.error||gpu.paletteError||gpu.gl.isContextLost())throw Error(gpu.error||gpu.paletteError||'地图渲染未就绪');
    return frame;
   }finally{globe.bearing=previousBearing;removeMeter();}
@@ -450,8 +522,9 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  for(const stage of stages){
   if(stage==='complete'||stage==='cities')continue;
   const flags=filmLayers(stage);
-  const source=await render({...flags,cities:false});
+  const source=await render({...flags,cities:false},settled,stage);
   layers[stage]=snapshot(source,flags.cities);
+  if(stage==='ethnicity')drawEthnicity(layers[stage].getContext('2d')!,scene,projection,pose,outline);
   if(stage==='economy')layers.cities=snapshot(source,true);
  }
  const plain=snapshot(await render({...standard,regionFill:false,cities:false}),true);
@@ -469,7 +542,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   const flags=filmLayers(frame.stage);
   backdrop.clearRect(0,0,w,h);
   backdrop.drawImage(await render({...standard,cities:false},shot),0,0);
-  const source=await render({...flags,cities:false},shot);
+  const source=await render({...flags,cities:false},shot,frame.stage);
   backdrop.save();backdrop.clip(boundary,'evenodd');backdrop.drawImage(source,0,0);backdrop.restore();
   ctx.drawImage(backdrop.canvas,0,0);
   cities.draw(ctx,shot.camera,{...state,cities:true,globeFrame:local},flags.cities&&!marker?undefined:{
@@ -484,6 +557,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
     return nearPin||nearTitle?0:1;
    },
   });
+  if(frame.stage==='ethnicity')drawEthnicity(ctx,scene,projection,local,boundary,marker);
   if(marker)drawMarker(ctx,marker);
  }
  async function renderAt(time:number){

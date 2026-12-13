@@ -1,0 +1,57 @@
+import {randomUUID} from 'node:crypto';
+import {copyFile,mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
+import {join,extname} from 'node:path';
+import {rounds,roundLabel,type FilmScript,type Round} from '../contracts/film-script.js';
+import {EXPORTS,ROOT} from '../src/paths.js';
+
+const library=join(ROOT,'z-单国介绍');
+const safeName=(name:string)=>name.replace(/[^\p{L}\p{N}_·-]+/gu,'_').slice(0,48)||'国家';
+type PackageDraft={name:string;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string};
+export function filmPath(output:string,root=library){
+ if(/^country-[A-Z]{3}-[a-f0-9-]{36}\.mp4$/.test(output))return join(EXPORTS,output);
+ if(!/^([\p{L}\p{N}_·-]{1,48})-\d{8}-\d{6}-[0-9a-f]{12}\/\1-成片\.mp4$/u.test(output))return;
+ return join(root,output);
+}
+
+export async function packageFilm(draft:PackageDraft,dir:string,music:{file:string;start:number;track:string},
+ scene:unknown,signal:AbortSignal,encode:(stage:string,filename:string)=>Promise<void>,root=library){
+ const title=safeName(draft.name);
+ const stamp=new Date().toLocaleString('sv-SE',{timeZone:'Asia/Shanghai',hour12:false}).replace(/[-:]/g,'').replace(' ','-');
+ const folder=title+'-'+stamp+'-'+randomUUID().slice(-12);
+ const filename=title+'-成片.mp4',output=folder+'/'+filename;
+ if(!filmPath(output,root))throw Error('成片路径无效');
+ await mkdir(root,{recursive:true});
+ const stage=await mkdtemp(join(root,'.render-'));
+ try{
+  const refs=join(stage,'参考图');
+  await mkdir(refs);
+  const text=[draft.name+'  '+draft.script.nativeName,draft.setting??'', '配乐  '+music.track+'  起点 '+music.start+' 秒'];
+  for(const [i,key] of rounds.entries()){
+   signal.throwIfAborted();
+   const label=(i+1)+'-'+roundLabel(key);
+   await copyFile(join(dir,key+'.jpg'),join(refs,label+'.jpg'));
+   text.push('',label,...draft.script.lines[key]??[]);
+   if(key!=='complete')for(const m of draft.script.markers?.[key]??[])text.push(m.name+'  '+m.detail+'  ('+m.lon+', '+m.lat+')');
+   if(key==='ethnicity'&&draft.script.ethnicity){
+    const {basis,source,year,reason,groups}=draft.script.ethnicity;
+    text.push('民族统计  '+[basis,year,source,reason].filter(Boolean).join('  '),...groups.map(g=>g.name+'  '+g.percent.toFixed(2)+'%'));
+    if(draft.script.ethnicity.censusScope)text.push('普查小区分布图  U.S. Census Bureau 2020 · https://maps.geo.census.gov/ddmv/map.html');
+    else text.push('聚居参考图  GeoEPR 2023 · Vogt et al. · CC BY-NC-SA 4.0 · https://icr.ethz.ch/data/epr/geoepr/beta.html');
+   }
+   if(draft.notes?.[key])text.push('底稿  '+draft.notes[key]);
+  }
+  const ext=extname(music.track).toLowerCase();
+  const audio='配乐'+(/^\.(mp3|m4a|ogg|wav|flac|aac|opus)$/.test(ext)?ext:'.audio');
+  await copyFile(music.file,join(stage,audio));
+  await writeFile(join(stage,'文案.txt'),text.join('\r\n'));
+  await writeFile(join(stage,'draft.json'),JSON.stringify({...draft,output,audio},null,2));
+  await writeFile(join(stage,'scene.json'),JSON.stringify(scene));
+  await encode(stage,filename);
+  signal.throwIfAborted();
+  await rename(stage,join(root,folder));
+  return output;
+ }catch(error){
+  await rm(stage,{recursive:true,force:true});
+  throw error;
+ }
+}

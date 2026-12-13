@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -8,7 +8,8 @@ import {build} from 'esbuild';
 
 async function loadTs(relativePath){
  const entry=new URL(relativePath,import.meta.url);
- const {outputFiles:[bundle]}=await build({entryPoints:[fileURLToPath(entry)],platform:'node',format:'esm',bundle:true,write:false,define:{'import.meta.url':JSON.stringify(entry.href)}});
+ const {outputFiles:[bundle]}=await build({entryPoints:[fileURLToPath(entry)],platform:'node',format:'esm',bundle:true,write:false,define:{'import.meta.url':JSON.stringify(entry.href)},
+  plugins:[{name:'native-playwright',setup(b){b.onResolve({filter:/^playwright$/},()=>({path:import.meta.resolve('playwright'),external:true}));}}]});
  return import('data:text/javascript;base64,'+Buffer.from(bundle.contents).toString('base64'));
 }
 
@@ -26,10 +27,93 @@ const {decodeLandscape,measureLandscape}=await loadTs('../host/film-landscape.ts
 
 const points=[{name:'柏林国会大厦',detail:'德国联邦议院在施普雷河畔的国会大厦里开会。',lon:13.4,lat:52.52},{name:'易北河上的汉堡港',detail:'远洋货轮沿易北河驶入港区，货物再转运至内陆。',lon:10,lat:53.55}];
 const markers=Object.fromEntries(chapters.map(stage=>[stage,points]));
+const {ethnicChart,summarize,selectRegions,editedSubject,censusChart,usCensusArea}=await loadTs('../host/film-ethnicity.ts');
+const ethnicity={basis:'fiction',groups:[{name:'示例族',percent:100,lon:13,lat:52}]};
 const riverData={
  rivers:Array.from({length:8},(_,i)=>({name:'河流'+i,km:800-i*50,international:i%2===0})),
  riverSource:'测试年鉴，境内河段含界河',
 };
+test('NOMOS-STUDIO-PHOTO-044 uses the official US tract map and locks the scope and colours',()=>{
+ const groups=Array.from({length:8},(_,i)=>({name:'类别'+i,people:8-i,color:'#00112'+i}));
+ const row={basis:'government',source:'https://mtgis-server.geo.census.gov/arcgis/',year:2020,scope:'美国相连48州及华盛顿特区',tracts:83776,groups,total:36};
+ const chart=censusChart(row);
+ assert.equal(chart.groups[0].color,'#001120');
+ assert.equal(chart.groups[0].percent,100*8/36);
+ assert.equal(chart.censusScope,row.scope);
+ assert.equal(ethnicChart(undefined,false,undefined,{usCensus:chart}),chart);
+ assert.throws(()=>ethnicChart(ethnicity,false,undefined,{usCensus:chart}),/自动生成/);
+ assert.throws(()=>censusChart({...row,total:37}),/合计/);
+ assert.ok(['USA','XAK','XHI','PRI'].every(usCensusArea));
+ assert.ok(!usCensusArea('CHN'));
+ assert.match(writingHelp('ethnicity',false,true),/普查小区/);
+ assert.doesNotMatch(writingHelp('ethnicity',false,true),/GeoEPR|UNdata/);
+});
+
+test('NOMOS-STUDIO-PHOTO-043 requires the ethnicity chapter and separates official totals from fiction',()=>{
+ const scene={rings:[[[1000000,6000000],[2000000,6000000],[2000000,7500000],[1000000,7500000]]]};
+ const data={area:'test',url:'https://data.un.org/',year:2020,total:100,series:'test',
+  groups:[{name:'A',people:70},...Array.from({length:10},(_,i)=>({name:'B'+i,people:3}))]};
+ const table=summarize(data);
+ assert.equal(table.groups.length,8);
+ assert.equal(table.groups.at(-1).people,12);
+ const groups=table.groups.map(({name})=>({name,lon:13,lat:52}));
+ const chart=ethnicChart({basis:'un',groups},false,table,scene);
+ assert.equal(chart.groups[0].percent,70);
+ assert.equal(chart.groups.reduce((s,g)=>s+g.percent,0),100);
+ assert.throws(()=>ethnicChart({basis:'un',groups},false,undefined,scene),/官方数据/);
+ assert.throws(()=>ethnicChart({basis:'un',groups:groups.map(g=>({...g,percent:10}))},false,table,scene),/手填/);
+ assert.throws(()=>ethnicChart(ethnicity,false,table,scene),/现实国家/);
+ assert.throws(()=>ethnicChart({basis:'un',groups},true,table,scene),/架空国家/);
+ assert.equal(ethnicChart(ethnicity,true,undefined,scene).groups[0].percent,100);
+ const govt={basis:'government',source:'https://stats.example.org/table',year:2020,reason:'范围不符'};
+ assert.throws(()=>ethnicChart({...govt,groups:[{...ethnicity.groups[0],percent:99}]},false,table,scene),/100%/);
+ assert.throws(()=>ethnicChart({...govt,groups:[{...ethnicity.groups[0],lon:0}]},false,table,scene),/选区/);
+ assert.throws(()=>ethnicChart({...govt,groups:[{...ethnicity.groups[0],regionIds:[1]}]},false,table,scene),/聚居区/);
+ assert.throws(()=>ethnicChart({...govt,source:'',groups:ethnicity.groups},false,table,scene),/链接/);
+ assert.equal(ethnicChart({...govt,groups:ethnicity.groups},false,table,scene).year,2020);
+ const official={...govt,total:200,groups:[{name:'示例族',people:200}]};
+ const auto=ethnicChart({basis:'government',groups:[{name:'示例族',lon:13,lat:52}]},false,undefined,scene,official);
+ assert.equal(auto.groups[0].percent,100);
+ assert.equal(auto.source,official.source);
+ const single={...govt,basis:'undivided'};
+ assert.deepEqual(ethnicChart(single,false,undefined,scene).groups,[{name:'全国人口',percent:100}]);
+ assert.throws(()=>ethnicChart({...single,groups:ethnicity.groups},false,undefined,scene),/未细分/);
+ const old={lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers,...riverData};
+ assert.equal(nextRound(old),'ethnicity');
+ assert.throws(()=>fillRound(old,{stage:'economy',ethnicity}),/仅用于民族轮/);
+ assert.match(writingHelp('ethnicity',false),/联合国|UNdata/);
+ assert.match(writingHelp('ethnicity',true),/架空国家/);
+});
+test('NOMOS-STUDIO-PHOTO-044 uses the official US tract map and locks the scope and colours',()=>{
+ const groups=Array.from({length:8},(_,i)=>({name:'类别'+i,people:8-i,color:'#00112'+i}));
+ const row={basis:'government',source:'https://mtgis-server.geo.census.gov/arcgis/',year:2020,scope:'美国相连48州及华盛顿特区',tracts:83776,groups,total:36};
+ const chart=censusChart(row);
+ assert.equal(chart.groups[0].color,'#001120');
+ assert.equal(chart.groups[0].percent,100*8/36);
+ assert.equal(chart.censusScope,row.scope);
+ assert.equal(ethnicChart(undefined,false,undefined,{usCensus:chart}),chart);
+ assert.throws(()=>ethnicChart(ethnicity,false,undefined,{usCensus:chart}),/自动生成/);
+ assert.throws(()=>censusChart({...row,total:37}),/合计/);
+ assert.ok(['USA','XAK','XHI','PRI'].every(usCensusArea));
+ assert.ok(!usCensusArea('CHN'));
+ assert.match(writingHelp('ethnicity',false,true),/普查小区/);
+ assert.doesNotMatch(writingHelp('ethnicity',false,true),/GeoEPR|UNdata/);
+});
+
+test('NOMOS-STUDIO-PHOTO-043 filters settlement shapes by final boundaries with holes',()=>{
+ const square=(x,y,size)=>[[x,y],[x+size,y],[x+size,y+size],[x,y+size]];
+ const scene={rings:[square(0,0,1000000),square(100000,100000,400000)]};
+ const shapes=[1,5,22].map(lon=>({id:lon,lon,lat:2,parts:[{rings:[square(lon,2,1)]}]}));
+ assert.deepEqual(selectRegions(scene,shapes).map(g=>g.id),[5]);
+ scene.baseIsos=['AAA'];
+ assert.deepEqual(selectRegions(scene,shapes.map(g=>({...g,iso:'BBB'}))),[]);
+ scene.subjectId='AAA';
+ scene.photoEdits=[{level:0,source:'BBB',destination:'CCC'}];
+ assert.equal(editedSubject(scene),false);
+ scene.photoEdits=[{level:1,destination:'BBB',geometry:[[square(500000,0,500000)]]}];
+ assert.equal(selectRegions(scene,shapes).length,0);
+ assert.equal(editedSubject(scene),true);
+});
 const timeline=filmTimeline(markers);
 const photoFilm={...format,duration:timeline.duration};
 const filmFrame=t=>frameAt(t,timeline);
@@ -74,7 +158,7 @@ function captions(stage,letter='字'){
 }
 
 test('NOMOS-STUDIO-PHOTO-025 requires distinct map positions and supports marker-only draft repairs',()=>{
- const script={nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),...riverData};
+ const script={ethnicity,nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),...riverData};
  assert.equal(nextRound(script),'terrain');
  assert.throws(()=>makeProfile('示例国',script),/terrain/);
  let draft=script;
@@ -103,7 +187,7 @@ test('NOMOS-STUDIO-PHOTO-030 requires a short explanation and repairs old marker
  assert.equal(schema.properties.name.maxLength,10);
  assert.equal(schema.properties.detail.minLength,20);
  assert.equal(schema.properties.detail.maxLength,22);
- const script={nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers,...riverData};
+ const script={ethnicity,nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers,...riverData};
  for(const stage of chapters){
   assert.match(writingHelp(stage,false),/小字解释 detail/);
   const legacy=points.map(({detail,...p})=>p);
@@ -135,8 +219,8 @@ test('NOMOS-STUDIO-PHOTO-030 requires a short explanation and repairs old marker
 
 test('NOMOS-STUDIO-PHOTO-038 counts travel and reading within six seconds per marker, including extra stops',()=>{
  const tour=filmTimeline({...markers,water:[...points,{name:'波恩',lon:7.1,lat:50.73}]});
- assert.equal(timeline.duration,105.5);
- assert.equal(tour.duration,111.5);
+ assert.equal(timeline.duration,121);
+ assert.equal(tour.duration,127);
  assert.equal(tour.cues.find(c=>c.stage==='landscape'&&c.mode==='explain').start,44);
  for(const {start,stage,points} of tour.cues.filter(c=>c.mode==='explain')){
   const events=points.map(()=>0);
@@ -230,12 +314,12 @@ test('NOMOS-STUDIO-PHOTO-027 takes the short arc and keeps markers clear of the 
   assert.ok(visible&&x>800&&x<2520&&y>202&&y<1400);
   held++;
  }
- assert.equal(held,12*135);
+ assert.equal(held,chapters.length*2*135);
 });
 
 test('NOMOS-STUDIO-PHOTO-024 enforces each caption minimum on creation, revision and old drafts',()=>{
  assert.equal(filmTool.inputSchema.properties.lines.maxItems,8);
- let draft={lines:{}};
+ let draft={ethnicity,lines:{}};
  for(const stage of rounds){
   const min=stage==='complete'?50:100,maxLines=stage==='complete'?4:8;
   for(const edited of [false,true]){
@@ -275,6 +359,61 @@ test('NOMOS-STUDIO-PHOTO-022 grounds every chapter in the selected country and k
  assert.ok(!JSON.stringify(script).includes('仅底稿'));
 });
 
+test('NOMOS-STUDIO-PHOTO-042 separates overseas footprints while retaining their administrative source',async t=>{
+ const {resolvePhotoSubject,listCountryPhotos}=await loadTs('../host/country-photo.ts');
+ const origin='http://localhost',signal=new AbortController().signal;
+ const countryCodes={NLD:'Netherlands',XBO:'XBO',BEL:'Belgium',LUX:'Luxembourg'};
+ const territories={XBO:{source:'NLD',parent:'NLD',name:'荷属博奈尔'}};
+ const seen=[];
+ t.mock.method(globalThis,'fetch',async url=>{
+  const code=url.split('/').at(-1);
+  if(code==='codes')return Response.json({countryCodes,territories});
+  seen.push(code);
+  const x=code==='XBO'?-80:4;
+  return Response.json({rings:[[[x,1],[x+1,2],[x,3],[x,1]]]});
+ });
+ const list=await listCountryPhotos(origin,signal);
+ assert.deepEqual(list.find(v=>v.iso==='XBO'),{iso:'XBO',id:'XBO',parent:'NLD',name:'荷属博奈尔'});
+ const country='photo-'+'a'.repeat(32),customCountries=[{id:country,name:'低地联合国'}];
+ const edits=['NLD','BEL','LUX'].map(source=>({source,destination:country,level:0}));
+ const union=await resolvePhotoSubject({origin,signal,country,edits,customCountries});
+ assert.deepEqual(seen,['NLD','BEL','LUX']);
+ assert.equal(union.baseRings,3);
+ assert.equal(union.bounds[0],4);
+ const island=await resolvePhotoSubject({origin,signal,country:'XBO'});
+ assert.equal(island.name,'荷属博奈尔');
+ assert.equal(island.parent,'NLD');
+ assert.deepEqual(island.baseIsos,['XBO','NLD']);
+ assert.equal(island.baseRings,1);
+ assert.equal(island.bounds[0],-80);
+ assert.match(writingContext(false,island.parent),/NLD.*行政中心/);
+});
+
+test('NOMOS-STUDIO-PHOTO-041 isolates each film, its sources and its completed download',async()=>{
+ const {filmPath,packageFilm}=await loadTs('../host/film-package.ts');
+ const base=await mkdtemp(join(tmpdir(),'nomos-bundle-'));
+ try{
+  const library=join(base,'library'),signal=new AbortController().signal;
+  const draft={name:'低地/联合国',script:{nativeName:'Demo',lines:{complete:['简介']},markers}};
+  const music={file:join(base,'test.audio'),track:'曲目.mp3',start:0};
+  await writeFile(music.file,'music');
+  for(const stage of rounds)await writeFile(join(base,stage+'.jpg'),stage);
+  const save=encode=>packageFilm(draft,base,music,{rings:[]},signal,encode,library);
+  const render=(dir,name)=>writeFile(join(dir,name),'video');
+  const output=await save(render);
+  assert.notEqual(await save(render),output);
+  const file=filmPath(output,library);
+  assert.equal(await readFile(file,'utf8'),'video');
+  assert.equal((await readdir(join(file,'..','参考图'))).length,8);
+  assert.equal(await readFile(join(file,'..','配乐.mp3'),'utf8'),'music');
+  assert.equal(JSON.parse(await readFile(join(file,'..','draft.json'),'utf8')).output,output);
+  await assert.rejects(save(async()=>{throw Error('cancelled')}),/cancelled/);
+  assert.equal((await readdir(library)).length,2);
+  assert.ok(filmPath('country-DEU-4fe3bcdd-0f89-43d6-8aac-e19a672ff407.mp4'));
+  for(const bad of ['../'+output,output.replace('/','\\'),output.replace('成片.mp4','draft.json')])assert.equal(filmPath(bad),undefined);
+ }finally{await rm(base,{recursive:true,force:true});}
+});
+
 test('NOMOS-STUDIO-PHOTO-040 guides the history of the mapped country and revises only its introduction',async()=>{
  const real=writingHelp('complete',false),edited=writingHelp('complete',true);
  for(const help of [real,edited,filmTool.description,filmTool.inputSchema.properties.lines.description]){
@@ -284,14 +423,14 @@ test('NOMOS-STUDIO-PHOTO-040 guides the history of the mapped country and revise
  assert.match(edited,/setting.*最终疆界.*史实、设定和推演/);
  const readme=await readFile(new URL('../../README.md',import.meta.url),'utf8');
  const sample=JSON.parse(readme.match(/`(\{"action":"fill",[^\n`]*"stage":"complete"[^\n`]*\})`/)[1]);
- const draft={nativeName:sample.nativeName,flag:sample.flag,lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers,...riverData};
+ const draft={ethnicity,nativeName:sample.nativeName,flag:sample.flag,lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers,...riverData};
  const updated=fillRound(draft,{stage:sample.stage,lines:sample.lines,notes:sample.notes});
  assert.deepEqual(updated,{...draft,lines:{...draft.lines,complete:sample.lines}});
  assert.deepEqual(makeProfile('德国',updated).introduction,sample.lines);
 });
 
 test('NOMOS-STUDIO-PHOTO-032 ranks the eight longest domestic reaches, preserving flags and old captions',()=>{
- const old={nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers};
+ const old={ethnicity,nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers};
  assert.equal(nextRound(old),'water');
  assert.throws(()=>makeProfile('示例国',old),/water/);
  const stage='water',source=riverData.riverSource;
@@ -451,8 +590,8 @@ test('NOMOS-STUDIO-PHOTO-022 integrates final ownership across native tiles, hol
 });
 
 test('NOMOS-STUDIO-PHOTO-021 requests the full map first and one matching layer for each remaining answer',()=>{
- assert.deepEqual(rounds,['complete','terrain','water','landscape','divisions','economy','cities']);
- let draft={lines:{}};
+ assert.deepEqual(rounds,['complete','terrain','water','landscape','divisions','ethnicity','economy','cities']);
+ let draft={ethnicity,lines:{}};
  assert.throws(()=>fillRound(draft,{stage:'cities',lines:['跳过']}),/先填写/);
  for(const stage of rounds){
   assert.equal(nextRound(draft),stage);
@@ -523,7 +662,7 @@ test('NOMOS-STUDIO-PHOTO-017 keeps Germany in daylight for the entire orbit',asy
  assert.ok(Math.abs(Math.min(...elevations)-filmMinSunElevationDeg)<1e-8);
  const globe=new GlobeCamera();
  const track=filmTrack(camera,timeline);
- for(const t of [0,.8,1.75,2.5,3.5,8,102,103.5,104.7,105.5]){
+ for(const t of [0,.8,1.75,2.5,3.5,8,117.5,119,120.2,121]){
   const shot=track(t);
   globe.syncFromMercator(shot.camera);
   globe.pitch=shot.pitch*DEG;
@@ -615,24 +754,24 @@ test('NOMOS-STUDIO-PHOTO-019 keeps the slower move clear of the wipes and captio
 test('NOMOS-STUDIO-PHOTO-018 peels in 0.45 s steps then explains the same layers in reverse',()=>{
  const {fps,duration}=photoFilm;
  const frames=Array.from({length:fps*duration},(_,i)=>filmFrame(i/fps));
- assert.equal(frames.length,6330);
+ assert.equal(frames.length,7260);
  const changes=frames.filter((f,i)=>f.stage!==frames[i-1]?.stage);
- const order=['complete','cities','economy','divisions','landscape','water','terrain','blank'];
+ const order=['complete','cities','economy','ethnicity','divisions','landscape','water','terrain','blank'];
  assert.deepEqual(changes.map(f=>f.stage),[...order,...order.slice(0,-1).reverse()]);
  for(const [i,f] of changes.entries()){
   if(!i)continue;
   assert.equal(f.previous,changes[i-1].stage);
   assert.equal(f.blend,0);
-  assert.equal(f.mode,i<8?'peel':i===14?'restore':'explain');
+  assert.equal(f.mode,i<9?'peel':i===16?'restore':'explain');
  }
- for(let i=0;i<7;i++){
+ for(let i=0;i<8;i++){
   const t=(210+27*i)/fps,step=filmFrame(t);
   assert.equal(step.stage,order[i+1]);
-  assert.equal(filmFrame(t+.4).blend,1);
-  assert.equal(filmFrame(t+.4).textOpacity,1);
+  assert.equal(filmFrame(t+(step.stage==='blank'?.32:.4)).blend,1);
+  assert.equal(filmFrame(t+(step.stage==='blank'?.32:.4)).textOpacity,1);
   assert.ok(filmFrame(t+.18).blend>0&&filmFrame(t+.18).blend<1);
  }
- for(const [time,key] of [[12,'terrain'],[27.5,'water'],[43,'landscape'],[58.5,'divisions'],[74,'economy'],[89.5,'cities']]){
+ for(const [time,key] of [[12,'terrain'],[27.5,'water'],[43,'landscape'],[58.5,'divisions'],[74,'ethnicity'],[89.5,'economy'],[105,'cities']]){
   const f=filmFrame(time);
   assert.equal(f.stage,key);assert.equal(f.mode,'explain');
   assert.equal(f.textOpacity,1);assert.equal(f.card,1);assert.equal(f.hudTime,2.45);
@@ -726,8 +865,8 @@ test('NOMOS-STUDIO-PHOTO-035 adds province borders without paint over landscape 
   assert.deepEqual(active(stage),[...stack.slice(0,i+1),...(i>=3?['borders']:[])]);
  }
  assert.deepEqual(active('complete'),['height','water','landscape','cities','borders','regionFill']);
- for(const t of [3.9,4.33,74,90,99.99])assert.equal(filmLayers(filmFrame(t).stage).economy,true);
- assert.equal(filmLayers(filmFrame(101.3).stage).economy,false);
+ for(const t of [3.9,4.33,89.5,105,115.49])assert.equal(filmLayers(filmFrame(t).stage).economy,true);
+ assert.equal(filmLayers(filmFrame(116.8).stage).economy,false);
 });
 
 test('NOMOS-STUDIO-PHOTO-036 clips before merging contiguous urban cells and keeps only the domestic population',()=>{

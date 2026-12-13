@@ -4,10 +4,11 @@ import {videoPath} from '../contracts/photo-video.js';
 import {createReadStream} from 'node:fs';
 import {stat} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
-import {join} from 'node:path';
+import {basename} from 'node:path';
+import {filmPath} from './film-package.js';
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
-import {EXPORTS,NOMOS_RENDER_URL as url} from '../src/paths.js';
+import {NOMOS_RENDER_URL as url} from '../src/paths.js';
 import { historicalEventsEndpoint, westwardProjectEndpoint } from '../contracts/project.js';
 import { countryPhotoEndpoint, countryPhotoAreasEndpoint, countryPhotoFilename, parseCountryPhotoRequest, parsePhotoArea } from '../contracts/country-photo.js';
 import { listCountryPhotos, readHistoricalPhotoSnapshot, renderCountryPhoto } from '../host/country-photo.js';
@@ -42,13 +43,12 @@ createServer(async(req,res)=>{
       return;
     }
     if(req.method==='GET'&&path.startsWith(videoPath+'/')){
-      const filename=path.slice(videoPath.length+1);
-      if(!/^country-[A-Z]{3}-[a-f0-9-]{36}\.mp4$/.test(filename)){json(res,404,{error:'视频不存在'});return;}
-      const file=join(EXPORTS,filename);
+      const file=filmPath(decodeURIComponent(path.slice(videoPath.length+1)));
+      if(!file){json(res,404,{error:'视频不存在'});return;}
       const info=await stat(file).catch(()=>undefined);
       if(!info?.isFile()){json(res,404,{error:'视频不存在'});return;}
       res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':info.size,
-        'Content-Disposition':'attachment; filename="'+filename+'"'});
+        'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(basename(file))});
       await pipeline(createReadStream(file),res);
       return;
     }

@@ -7,12 +7,12 @@ export const videoPath='/country-photo/video';
 export const photoFilm={width:2560,height:1440,fps:60};
 
 // Add province borders over the landscape. Only the bookends use political colours.
-export const chapters=['terrain','water','landscape','divisions','economy','cities'] as const;
+export const chapters=['terrain','water','landscape','divisions','ethnicity','economy','cities'] as const;
 export const stages=['blank',...chapters,'complete'] as const;
 export type Stage=typeof stages[number];
 export type Chapter=Exclude<Stage,'blank'|'complete'>;
 export const layerNames:Record<Exclude<Stage,'complete'>,string>={
- blank:'白地',terrain:'地形',water:'水文',landscape:'景观',economy:'经济',cities:'城市',divisions:'区划',
+ blank:'白地',terrain:'地形',water:'水文',landscape:'景观',economy:'经济',cities:'城市',divisions:'区划',ethnicity:'民族',
 };
 export function filmLayers(stage:Stage){
  const at=stages.indexOf(stage);
@@ -48,7 +48,19 @@ export interface DivisionStats {
  year:number;top:DivisionTotal[];largest:DivisionTotal;areaCoverage:number;populationCoverage:number;
  economy?:EconomyRanking;
 }
+export interface EthnicRegion extends FilmCity {
+ id:number;iso?:string;area:string;parts:{rings:Point[][]}[];
+}
+export interface EthnicGroup {
+ name:string;percent:number;color?:string;lon?:number;lat?:number;regionIds?:number[];
+}
+export interface EthnicChart {
+ censusScope?:string;
+ basis:'un'|'government'|'undivided'|'fiction';
+ groups:EthnicGroup[];year?:number;source?:string;reason?:string;
+}
 export interface CountryProfile {
+ ethnicity?:EthnicChart;
  cityStats?:CityStats;
  divisionStats?:DivisionStats;
  rivers:FilmRiver[];
@@ -66,6 +78,8 @@ export interface CountryProfile {
  chapters:Record<Chapter,string[]>;
 }
 export interface PhotoFilmScene {
+ usCensus?:EthnicChart;
+ ethnicRegions?:EthnicRegion[];
  profile?:CountryProfile;
  photoEdits?:PhotoEdit[];
  subjectId?:string;
@@ -136,7 +150,7 @@ const previewSeconds=.75,travelSeconds=2.75,returnSeconds=2.5;
 export function filmTimeline(markers:FilmMarkers){
  const cues:Cue[]=[
   {start:0,stage:'complete',duration:0,mode:'opening'},
-  ...stages.slice(0,-1).reverse().map((stage,i)=>({start:(moveSeconds*photoFilm.fps+27*i)/photoFilm.fps,stage,duration:.36,mode:'peel' as const})),
+  ...stages.slice(0,-1).reverse().map((stage,i)=>({start:(moveSeconds*photoFilm.fps+27*i)/photoFilm.fps,stage,duration:stage==='blank'?.3:.36,mode:'peel' as const})),
  ];
  let start=explainStart;
  for(const stage of chapters){

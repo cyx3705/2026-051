@@ -14,6 +14,7 @@ export const defaultCountryPhotoSize='large';
 
 export interface CountryPhotoCountry {
  iso?:string;
+ parent?:string;
  id:string;
  name:string;
 }

@@ -2,13 +2,15 @@ import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
-import {parseCountryPhotoRequest,isCustomPhotoCountry} from '../contracts/country-photo.js';
+import {parseCountryPhotoRequest} from '../contracts/country-photo.js';
+import {filmPath,packageFilm} from './film-package.js';
 import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,authorNote,nextRound,minChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
 import {economyShares,type EconomyShare} from './film-economy.js';
 import {terrainShares} from './film-terrain.js';
 import {landscapeShares} from './film-landscape.js';
 import {riverStats} from './film-rivers.js';
 import {divisionStats} from './film-population.js';
+import {editedSubject,prepareEthnicity,ethnicChart,usCensusArea,type EthnicTable,type Supplement} from './film-ethnicity.js';
 import {cityStats} from './film-cities.js';
 import {videoPath,filmTimeline,checkMarkerView,markerSeconds,type FilmMarkers,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
@@ -23,6 +25,9 @@ const identifier=(id:unknown)=>{
 };
 const json=(data:unknown)=>({type:'text',text:JSON.stringify(data)});
 type Draft={name:string;country:string;edited:boolean;script:FilmScript;
+ parent?:string;
+ ethnicTable?:EthnicTable;officialSupplement?:Supplement;
+ ethnicAreas?:{id:number;name:string;area:string;lon:number;lat:number}[];
  referenceLayout?:string;
  setting?:string;notes?:Partial<Record<Round,string>>;cityLabels?:FilmCity[];
  cityStats?:Awaited<ReturnType<typeof cityStats>>;cityWarning?:string;
@@ -31,14 +36,23 @@ type Draft={name:string;country:string;edited:boolean;script:FilmScript;
  regionalEconomyWarning?:string;
  terrainShares?:Awaited<ReturnType<typeof terrainShares>>;terrainWarning?:string;
  landscapeShares?:Awaited<ReturnType<typeof landscapeShares>>;landscapeWarning?:string;
- maxFlow?:Awaited<ReturnType<typeof riverStats>>['maxFlow'];riverWarning?:string;riverFlowAttempted?:boolean;riverAutoFailed?:boolean;
+ maxFlow?:Awaited<ReturnType<typeof riverStats>>['maxFlow'];omitFlow?:boolean;riverWarning?:string;riverFlowAttempted?:boolean;riverAutoFailed?:boolean;
  music?:{track:string;start:number;clipId:string};output?:string};
 type Job={state:'preparing'|'exporting';progress:number;abort:AbortController};
 const jobs=new Map<string,Job>();
 const busy=new Set<string>();
 export const filmBusy=()=>jobs.size>0;
 const folder=(id:string)=>join(root,identifier(id));
-const referenceLayout='landscape-then-borders-035';
+const referenceLayout='ethnicity-043-iso';
+const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v1':referenceLayout;
+async function prepareRegions(scene:PhotoFilmScene,draft:Draft,dir:string,signal:AbortSignal){
+ draft.edited=editedSubject(scene);
+ const {table,supplement}=await prepareEthnicity(scene,draft.country,NOMOS_RENDER_URL,signal);
+ draft.ethnicTable=draft.edited?undefined:table;
+ draft.officialSupplement=draft.edited?undefined:supplement;
+ draft.ethnicAreas=scene.ethnicRegions!.map(({id,name,area,lon,lat})=>({id,name,area,lon,lat}));
+ await save(join(dir,'scene.json'),scene);
+}
 async function save(file:string,data:unknown){
  const tmp=file+'.'+randomUUID()+'.tmp';
  await writeFile(tmp,JSON.stringify(data));
@@ -163,10 +177,10 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(occupied||filmBusy())throw Error('已有任务，请稍后重试');
   return startJob(id,'preparing',async job=>{
    const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
-   const {id:subjectId,rings,photoEdits,name,baseRings,baseIsos}=await resolvePhotoSubject({...selection,origin:NOMOS_RENDER_URL,signal});
+   const {id:subjectId,rings,photoEdits,name,baseRings,baseIsos,parent}=await resolvePhotoSubject({...selection,origin:NOMOS_RENDER_URL,signal});
    const scene:PhotoFilmScene={subjectId,rings,baseRings,baseIsos,photoEdits,displayQuality:Number(selection.displayQuality??1)};
-   await save(join(dir,'scene.json'),scene);
-   const draft:Draft={country:selection.country,name,edited:!!photoEdits.length,setting,referenceLayout,script:{lines:{}}};
+   const draft:Draft={country:selection.country,name,parent,edited:false,setting,referenceLayout:layoutFor(selection.country),script:{lines:{}}};
+   await prepareRegions(scene,draft,dir,signal);
    await ensureRiverStats(draft,scene,signal);
    draft.cityLabels=await renderReferences(scene,dir,signal);
    await prepareCharts(draft,scene,signal);
@@ -200,6 +214,21 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const failure=await readFile(errFile,'utf8').then(s=>JSON.parse(s).message).catch(()=>undefined);
   if(failure&&action==='status')throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
   const draft:Draft=await load(file);
+  const usa=!draft.edited&&usCensusArea(draft.country);
+  if(usa&&draft.referenceLayout!==layoutFor(draft.country)){
+   // Preserve old text and markers. Review the updated distribution before exporting.
+   if(action!=='read'&&action!=='status')throw Error('请先 read 民族轮，按 2020 普查小区核对原稿');
+   if(occupied||filmBusy())throw Error('请等待当前出图或导出任务结束');
+   return startJob(id,'preparing',async job=>{
+    const snapshot=await load(join(dir,'scene.json'));
+    await prepareRegions(snapshot,draft,dir,job.abort.signal);
+    draft.cityLabels=await renderReferences(snapshot,dir,job.abort.signal);
+    delete draft.script.ethnicity;
+    delete draft.output;
+    draft.referenceLayout=layoutFor(draft.country);
+    await save(file,draft);
+   });
+  }
   const hadRiverData=draft.script.rivers!==undefined;
   let scene:PhotoFilmScene|undefined;
   const needsRiverCalc=!hadRiverData||(!draft.maxFlow&&!draft.riverFlowAttempted)||Boolean(draft.riverAutoFailed&&action==='read');
@@ -230,12 +259,24 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
     checkMarkerView(scene.rings,draft.script.markers![key]!);
    }
    const note=authorNote(a.notes);
+   if(key==='ethnicity'){
+    if(a.ethnicity!==undefined||!draft.script.ethnicity){
+     draft.script.ethnicity=ethnicChart(a.ethnicity,draft.edited,draft.ethnicTable,scene!,draft.officialSupplement);
+    }
+    const proof=note??(a.lines===undefined&&a.ethnicity===undefined?draft.notes?.ethnicity:undefined);
+    if(!proof||(!draft.edited&&!/https?:\/\/[^\s/]+\.[^\s/]+/i.test(proof)))
+     throw Error('民族轮 notes 需记录设定或现实民族关系与聚居地的依据链接');
+   }
+   if(a.omitFlow!==undefined){
+    if(key!=='water'||typeof a.omitFlow!=='boolean'||(a.omitFlow&&!note))throw Error('隐藏存疑流量须在水文轮 notes 说明依据');
+    draft.omitFlow=a.omitFlow;
+   }
    if(note)(draft.notes??={})[key]=note;
    else if(a.lines!==undefined&&draft.notes)delete draft.notes[key];
    if(a.stage==='complete')await flagImage(draft.script.flag);
    delete draft.output;
   }else if(action==='select_music'){
-   if(nextRound(draft.script))throw Error('请先完成七轮文案、六层标注和水文河长数据');
+   if(nextRound(draft.script))throw Error('请先完成八轮文案、七层标注和水文河长数据');
    const clipId=identifier(a.clipId);
    const r=await fetch(NOMOS_RENDER_URL+'/host/music/'+clipId,{redirect:'error',signal:AbortSignal.timeout(30000)});
    if(!r.ok||!r.headers.has('x-nomos-track'))throw Error('请先通过 nomos_music 试听，取得有效 clipId');
@@ -247,36 +288,41 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    await writeFile(musicFile(clipId),data);
    draft.music={track,start,clipId};delete draft.output;
   }else if(action==='export'){
-   if(!draft.music||nextRound(draft.script))throw Error('需要完成全部介绍、六层标注、水文河长数据并试听选曲后才能导出');
+   if(!draft.music||nextRound(draft.script))throw Error('需要完成全部介绍、七层标注、水文河长数据并试听选曲后才能导出');
    scene??=await load(join(dir,'scene.json'));
+   if(usa){
+    if(!scene.usCensus)throw Error('缺少美国普查小区数据，请重新生成参考图');
+    draft.script.ethnicity=scene.usCensus;
+   }
    scene.profile=makeProfile(draft.name,draft.script,await flagImage(draft.script.flag));
    scene.profile.riverEstimated=draft.script.riverEstimated;
-   scene.profile.maxFlow=draft.maxFlow;
+   scene.profile.maxFlow=draft.omitFlow?undefined:draft.maxFlow;
    scene.profile.divisionStats=draft.divisionStats;
    scene.profile.cityStats=draft.cityStats;
    scene.profile.terrainShares=draft.terrainShares;
    scene.profile.landscapeShares=draft.landscapeShares;
-   const music={file:musicFile(draft.music.clipId),start:draft.music.start};
-   const code=isCustomPhotoCountry(draft.country)?'CUS':draft.country;
+   const music={file:musicFile(draft.music.clipId),start:draft.music.start,track:draft.music.track};
    await rm(errFile,{force:true});
    if(occupied||filmBusy())throw Error('已有出图或导出任务');
    return startJob(id,'exporting',async task=>{
-    draft.output=await exportFilm(scene,code,task.abort.signal,p=>task.progress=p,music);
+    draft.output=await packageFilm(draft,dir,music,scene,task.abort.signal,(stage,filename)=>
+     exportFilm(scene,stage,filename,task.abort.signal,p=>task.progress=p,music));
     await save(file,draft);
    });
   }else if(action!=='read'&&action!=='status')throw Error('未知操作');
-  const pending=nextRound(draft.script);
+  const pending=action==='status'&&draft.output?undefined:nextRound(draft.script);
   const key=action==='read'&&a.stage!==undefined?roundKey(a.stage):pending;
   // The old reference JPEGs baked the province fill into the map. Rebuild the
   // set once before returning an affected image, preserving the user's text.
-  if(key&&key!=='complete'&&draft.referenceLayout!==referenceLayout){
+  if(key&&key!=='complete'&&draft.referenceLayout!==layoutFor(draft.country)){
    if(occupied||filmBusy())throw Error('旧稿参考图需要刷新，请等待当前出图或导出任务结束');
    const response=startJob(id,'preparing',async job=>{
     const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
     if(action==='fill')await save(file,draft);
     const snapshot=scene??await load(join(dir,'scene.json'));
+    await prepareRegions(snapshot,draft,dir,signal);
     draft.cityLabels=await renderReferences(snapshot,dir,signal);
-    draft.referenceLayout=referenceLayout;
+    draft.referenceLayout=layoutFor(draft.country);
     await save(file,draft);
     if(action==='fill'||!failure)await rm(errFile,{force:true});
    });
@@ -294,14 +340,14 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    ?(economy.count>1?`经济场积分最高为${economy.top[0].name}，最低为${economy.weakest.name}。`:'仅有一个区，省略省际比较。')+
     (economy.count>1&&economy.highestPerCapita?`按 ${divisions!.year} 年人口场计算，人均经济场积分最高为${economy.highestPerCapita.name}。`:''):'';
   const content:unknown[]=[json({session:id,state,...draft,rivers:draft.script.rivers,riverSource:draft.script.riverSource,maxFlow:draft.maxFlow,riverEstimated:draft.script.riverEstimated,riverWarning:draft.riverWarning,round:key?rounds.indexOf(key)+1:undefined,stage:key,
-   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited)+divisionHint+economyHint:undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
+   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited,usa)+divisionHint+economyHint:undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
    minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,
    durationSec:pending?undefined:filmTimeline(draft.script.markers as FilmMarkers).duration,
-   context:writingContext(draft.edited),
-   next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，六个讲解图层另传 markers（含小字解释 detail），notes 留依据和设定。'+
-    (pending==='water'?'河长和可用流量已自动按最终选区估算；无需手填。仅在核实后用 rivers 与 riverSource 更正。注意 riverWarning。已有正文和标注时可只更新图表。':'仅补标注时重传本层完整 markers 即可。'):state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
-   download:draft.output?'/modes/country-photo/api'+videoPath+'/'+draft.output:undefined,
-   file:draft.output?join(EXPORTS,draft.output):undefined})];
+   context:writingContext(draft.edited,draft.parent),
+   next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，七个讲解图层另传 markers（含小字解释 detail），notes 留依据和设定。'+
+    (pending==='ethnicity'&&usa?'美国普查小区地图和饼图自动生成，请核对范围，填写正文、标注与含官方链接的 notes。':pending==='ethnicity'?'本轮填写 ethnicity 与 notes。核实 ethnicAreas 与 ethnicTable 所代表的范围和分类。':pending==='water'?'河长和可用流量已自动按最终选区估算；无需手填。仅在核实后用 rivers 与 riverSource 更正。注意 riverWarning。已有正文和标注时可只更新图表。':'仅补标注时重传本层完整 markers 即可。'):state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
+   download:draft.output?'/modes/country-photo/api'+videoPath+'/'+draft.output.split('/').map(encodeURIComponent).join('/'):undefined,
+   file:draft.output?filmPath(draft.output):undefined})];
   if(key)content.push({type:'image',mimeType:'image/jpeg',data:(await readFile(join(dir,key+'.jpg'))).toString('base64')});
   return {content};
  }finally{busy.delete(id);}
