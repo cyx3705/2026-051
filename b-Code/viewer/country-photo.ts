@@ -1,7 +1,7 @@
 import {countryPhotoEndpoint,countryPhotoFilename,countryPhotoSizes,defaultCountryPhotoSize,isCustomPhotoCountry,photoCountryName,photoOwnership,
  type CountryPhotoCountry,type CountryPhotoSnapshot,type PhotoArea,type PhotoAreaSelection,type PhotoCustomCountry,type PhotoEdit,type PhotoLevel,type PhotoPoint,type PhotoPolygons} from '../contracts/country-photo.js';
 import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
-import {photoFilm,videoPath} from '../contracts/photo-video.js';
+import {videoPath} from '../contracts/photo-video.js';
 
 export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,request:typeof fetch,
  prepareMap:(signal:AbortSignal,preferredDate?:string)=>Promise<CountryPhotoSnapshot>,redraw:()=>void,
@@ -13,15 +13,9 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
  const mapDate=panel.querySelector<HTMLOutputElement>('[data-photo-date]')!;
  const size=panel.querySelector<HTMLSelectElement>('[data-photo-size]')!;
  const submit=panel.querySelector<HTMLButtonElement>('[type=submit]')!;
- const film=panel.querySelector<HTMLButtonElement>('[data-film-export]')!;
  const share=panel.querySelector<HTMLButtonElement>('[data-film-share]')!;
  const selection=panel.querySelector<HTMLInputElement>('[data-film-selection]')!;
- const cancelFilm=panel.querySelector<HTMLButtonElement>('[data-film-cancel]')!;
- const progress=panel.querySelector<HTMLProgressElement>('[data-film-progress]')!;
- const download=panel.querySelector<HTMLAnchorElement>('[data-film-download]')!;
  const hint=panel.querySelector<HTMLElement>('[data-film-hint]')!;
- const format=`德国样片 · ${photoFilm.duration} 秒 · ${photoFilm.width} × ${photoFilm.height} · ${photoFilm.fps} fps`;
- let filmRequest:AbortController|undefined;
  const undo=panel.querySelector<HTMLButtonElement>('[data-photo-undo]')!;
  const status=panel.querySelector<HTMLElement>('[data-photo-status]')!;
  const actions=[...panel.querySelectorAll<HTMLButtonElement>('[data-photo-merge]')];
@@ -57,13 +51,9 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   country.textContent=selected?.name??'请左键点击地图';
   mapDate.textContent=date??'2000 年基准';
   submit.disabled=!ready||!selected||busy||!hasLand(selected.id);
-  const eligible=!date&&selected?.iso==='DEU'&&!edits.length;
-  film.disabled=!eligible||!ready||busy;
   share.disabled=submit.disabled||!!date;
-  hint.textContent=eligible?format:date?'AI 视频请切回 2000 年基准地图。':'选好国家后交给 AI 编写并配乐。德国原版可直接导出。';
+  hint.textContent=date?'AI 视频请切回 2000 年基准地图。':'选好国家后交给 AI 编写并配乐。';
   if(!selected||selection.dataset.country!==selected.id||selection.dataset.count!==String(edits.length)||date)selection.hidden=true;
-  cancelFilm.hidden=progress.hidden=!filmRequest;
-  if(!eligible)download.hidden=true;
   size.disabled=busy;
   undo.disabled=!edits.length||busy;
   newButton.disabled=!ready||busy;
@@ -90,7 +80,6 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
  function close(){
   if(!lifetime)return;
   lifetime.abort();
-  filmRequest=undefined;
   lifetime=undefined;
   cancelArea();
   panel.hidden=true;
@@ -150,7 +139,6 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
 
  async function post(path:string,data:unknown,signal:AbortSignal){
   const response=await request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
-  if(path===videoPath&&response.status===404)throw Error('当前 Studio 服务尚未加载视频导出接口，请重启 Studio 后重试。');
   if(!response.ok)throw Error((await response.json().catch(()=>null))?.error||'拍照操作失败');
   return response;
  }
@@ -204,46 +192,6 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
    status.textContent='已保存选区快照。复制编号给 AI，用 nomos_country_video 开始。';
   }catch(e){if(!signal.aborted)status.textContent=(e as Error).message;}
   finally{if(!signal.aborted){busy=false;update();}}
- };
-
- cancelFilm.onclick=()=>filmRequest?.abort();
- film.onclick=async()=>{
-  if(film.disabled||!lifetime||!selected)return;
-  cancelArea();
-  const controller=filmRequest=new AbortController();
-  const signal=AbortSignal.any([controller.signal,lifetime.signal]);
-  progress.removeAttribute('value');
-  download.hidden=true;busy=true;update();
-  status.textContent='正在准备德国地图图层…';
-  try{
-   const response=await post(videoPath,{country:selected.iso,displayQuality:getDisplayQuality()},signal);
-   const reader=response.body!.pipeThrough(new TextDecoderStream()).getReader();
-   let pending='';
-   for(;;){
-    const {done,value}=await reader.read();
-    signal.throwIfAborted();
-    if(done)throw Error('导出连接中断');
-    const lines=(pending+value).split('\n');pending=lines.pop()!;
-    for(const line of lines){
-     const row=JSON.parse(line);
-     if(row.error)throw Error(row.error);
-     if(row.output){
-      download.href=response.url+'/'+encodeURIComponent(row.output);
-      download.hidden=false;download.click();
-      status.textContent='视频已生成，下载已开始。';
-      return;
-     }
-     if(typeof row.progress==='number'){
-      progress.value=row.progress;
-      status.textContent='正在导出视频 '+Math.floor(row.progress*100)+'%';
-     }
-    }
-   }
-  }catch(error){
-   if(filmRequest===controller)status.textContent=signal.aborted?'已取消视频导出。':(error as Error).message;
-  }finally{
-   if(filmRequest===controller){filmRequest=undefined;busy=false;update();}
-  }
  };
 
  form.onsubmit=async event=>{
@@ -363,7 +311,6 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   updateSnapshot(snapshot:CountryPhotoSnapshot){
    if(!lifetime||snapshot.date===date)return;
    lifetime.abort();
-   filmRequest=undefined;
    const {signal}=lifetime=new AbortController();
    cancelArea();
    ready=busy=false;

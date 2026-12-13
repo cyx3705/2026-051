@@ -4,7 +4,7 @@ import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图�
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
 import {photoMap} from './photo-map.js';
 import {photoOwnership} from '../contracts/country-photo.js';
-import {photoFilm,stages,filmLayers,layerNames,filmCamera,filmFrame,filmShot,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
+import {photoFilm,stages,filmLayers,layerNames,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
 
 const {width:w,height:h}=photoFilm;
 // Match the viewer's settled exposure at each pose, independent of render order and speed.
@@ -36,10 +36,12 @@ function panel(ctx:CanvasRenderingContext2D,width:number,height:number){
 // Fade each panel as a single image, keeping the flag, paper and text together.
 function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
  const width=708,pad=44,lineHeight=55;
+ const introSpacing=46;
+ const introHeight=189+(p.introduction.length-1)*introSpacing+43;
  const chapterHeight=(lines:string[])=>lines.length*lineHeight+68;
  const paper=document.createElement('canvas');
  paper.width=width+2*pad;
- paper.height=Math.max(278,...Object.values(p.chapters).map(chapterHeight))+2*pad;
+ paper.height=Math.max(introHeight,...Object.values(p.chapters).map(chapterHeight))+2*pad;
  const ctx=paper.getContext('2d')!;
  function begin(){
   ctx.clearRect(0,0,paper.width,paper.height);
@@ -52,7 +54,7 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   out.restore();
  }
  function country(){
-  panel(ctx,width,278);
+  panel(ctx,width,introHeight);
   if(flag)ctx.drawImage(flag,56,32,128,96);
   else{
    const stripe=(p.vertical?160:96)/p.stripes.length;
@@ -67,7 +69,7 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   ctx.fillStyle='#765934';ctx.font=nomosFont(31);ctx.fillText(p.nativeName,234,111,436);
   ctx.fillStyle='#b49762';ctx.fillRect(40,151,width-80,1);
   ctx.fillStyle='#32372e';ctx.font=nomosFont(34);
-  p.introduction.forEach((line,i)=>ctx.fillText(line,40,189+i*46,width-80));
+  p.introduction.forEach((line,i)=>ctx.fillText(line,40,189+i*introSpacing,width-80));
  }
  function title(stage:Exclude<Stage,'complete'>,y:number,alpha:number){
   ctx.save();ctx.globalAlpha=alpha;
@@ -143,6 +145,52 @@ function sweep(ctx:CanvasRenderingContext2D,outline:Path2D,from:number,to:number
  ctx.restore();
 }
 
+function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame>,globe:GlobeCamera,pose:GlobeFrame){
+ const focus=f.focus;
+ if(!focus?.point||!focus.opacity||f.stage==='complete')return;
+ const target=globe.projectLonLat(focus.point.lon*DEG,focus.point.lat*DEG,pose);
+ if(!target.visible)return;
+ // A distant next stop can be outside the current zoom or under the caption cards.
+ // Point towards it from the edge until the actual site comes into view.
+ const p={x:Math.max(800,Math.min(w-40,target.x)),y:Math.max(202,Math.min(h-40,target.y))};
+ const dx=target.x-p.x,dy=target.y-p.y;
+ const angle=dx||dy?Math.atan2(dy,dx):undefined;
+ const title=layerNames[focus.layer]+'  '+(focus.index+1)+' / '+focus.count;
+ ctx.save();
+ ctx.font=nomosFont(37,600);
+ const width=Math.max(214,Math.ceil(ctx.measureText(focus.point.name).width)+58);
+ ctx.restore();
+ const left=Math.min(62,w-40-width-p.x);
+ const top=-166;
+ return {p,title,width,name:focus.point.name,opacity:focus.opacity,left,top,angle};
+}
+function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<typeof markerLayout>>){
+ const {p,title,width,name,opacity,left,top,angle}=marker;
+ ctx.save();
+ ctx.globalAlpha=opacity;
+ ctx.translate(p.x,p.y);
+ ctx.font=nomosFont(37,600);
+ ctx.shadowColor='rgba(10,18,14,.58)';ctx.shadowBlur=14;
+ ctx.strokeStyle='#fff2c8';ctx.lineWidth=4;
+ ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.max(left+18,Math.min(left+width-18,0)),top+96);ctx.stroke();
+ ctx.fillStyle='#253b34';
+ ctx.fillRect(left,top,width,118);
+ ctx.shadowBlur=0;
+ ctx.strokeStyle='#e5c481';ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,width-2,116);
+ ctx.textAlign='left';ctx.textBaseline='middle';
+ ctx.fillStyle='#fff9e8';ctx.fillText(name,left+27,top+77,width-54);
+ ctx.font=nomosFont(24);ctx.fillStyle='#efd398';ctx.fillText(title,left+27,top+30);
+ ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);
+ ctx.fillStyle='#9b3925';ctx.fill();ctx.strokeStyle='#fff4d0';ctx.lineWidth=5;ctx.stroke();
+ ctx.beginPath();
+ if(angle===undefined)ctx.arc(0,0,7,0,Math.PI*2);
+ else{
+  ctx.rotate(angle);ctx.moveTo(14,0);ctx.lineTo(-8,10);ctx.lineTo(-8,-10);ctx.closePath();
+ }
+ ctx.fillStyle='#fff4d0';ctx.fill();
+ ctx.restore();
+}
+
 async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  const {rings,displayQuality,profile}=scene;
  const {gpu,cities,state,globe}=map.renderer;
@@ -159,54 +207,61 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  projection.pitch=0;
  projection.syncFromMercator(camera);
  const layout=projection.frame(w,h);
- const editedBorder:PhotoFilmScene['rings'][number]=[];
- let outline=new Path2D();
- let from=Infinity,to=-Infinity;
- function project(ring:PhotoFilmScene['rings'][number],path:Path2D,required:boolean){
-  ring.forEach(([x,y],i)=>{
-   const p=projection.projectMercator(x,y,layout);
-   if(!p.visible&&required)throw Error('国土超出球面镜头');
-   const offset=p.x+p.y*sweepSlope;
-   if(required){from=Math.min(from,offset);to=Math.max(to,offset);}
-   if(i)path.lineTo(p.x,p.y);else path.moveTo(p.x,p.y);
-  });
-  path.closePath();
- }
- for(const ring of rings.slice(0,scene.baseRings??rings.length))project(ring,outline,true);
- // Resolve overlapping edits in order, including regions given away by the subject.
  const regions=photoOwnership(scene.photoEdits??[]).regions;
- if(regions.length){
-  const mask=surface();mask.fill(outline,'evenodd');
-  for(const edit of regions){
-   const include=edit.destination===scene.subjectId;
-   mask.globalCompositeOperation=include?'source-over':'destination-out';
-   for(const polygon of edit.geometry){
-    const path=new Path2D();
-    for(const ring of polygon)project(ring,path,include);
-    mask.fill(path,'evenodd');
-   }
+ const editMask=regions.length?surface():undefined;
+ const editedBorder:PhotoFilmScene['rings'][number]=[];
+ let from=Infinity,to=-Infinity;
+ function countryOutline(frame:GlobeFrame){
+  const overview=frame===layout;
+  let outline=new Path2D();
+  function project(ring:PhotoFilmScene['rings'][number],path:Path2D,required:boolean){
+   ring.forEach(([x,y],i)=>{
+    const p=projection.projectMercator(x,y,frame);
+    if(!p.visible&&required&&overview)throw Error('国土超出球面镜头');
+    const offset=p.x+p.y*sweepSlope;
+    if(required&&overview){from=Math.min(from,offset);to=Math.max(to,offset);}
+    if(i)path.lineTo(p.x,p.y);else path.moveTo(p.x,p.y);
+   });
+   path.closePath();
   }
-  const pixels=mask.getImageData(0,0,w,h).data;
-  outline=new Path2D();
-  let area=0;
-  for(let y=0;y<h;y++){
-   let start=-1;
-   for(let x=0;x<=w;x++){
-    if(x<w&&pixels[4*(y*w+x)+3]>=128){if(start<0)start=x;}
-    else if(start>=0){
-     outline.rect(start,y,x-start,1);
-     // Use the final mask, so ceded territory cannot shift the light.
-     for(const edge of [start,x]){
-      const point=projection.unproject(edge,y+.5,layout);
-      if(point.hit)editedBorder.push([point.x,point.y]);
-     }
-     area+=x-start;
-     start=-1;
+  for(const ring of rings.slice(0,scene.baseRings??rings.length))project(ring,outline,true);
+  // Resolve overlapping edits in order, including regions given away by the subject.
+  if(editMask){
+   const mask=editMask;
+   mask.globalCompositeOperation='source-over';mask.clearRect(0,0,w,h);mask.fill(outline,'evenodd');
+   for(const edit of regions){
+    const include=edit.destination===scene.subjectId;
+    mask.globalCompositeOperation=include?'source-over':'destination-out';
+    for(const polygon of edit.geometry){
+     const path=new Path2D();
+     for(const ring of polygon)project(ring,path,include);
+     mask.fill(path,'evenodd');
     }
    }
+   const pixels=mask.getImageData(0,0,w,h).data;
+   outline=new Path2D();
+   let area=0;
+   for(let y=0;y<h;y++){
+    let start=-1;
+    for(let x=0;x<=w;x++){
+     if(x<w&&pixels[4*(y*w+x)+3]>=128){if(start<0)start=x;}
+     else if(start>=0){
+      outline.rect(start,y,x-start,1);
+      // Use the final mask, so ceded territory cannot shift the light.
+      if(overview)for(const edge of [start,x]){
+       const point=projection.unproject(edge,y+.5,layout);
+       if(point.hit)editedBorder.push([point.x,point.y]);
+      }
+      area+=x-start;
+      start=-1;
+     }
+    }
+   }
+   if(!area&&overview)throw Error('当前国家没有可见领土');
   }
-  if(!area)throw Error('当前国家没有可见领土');
+  return outline;
  }
+ const outline=countryOutline(layout);
 
  const view={width:w,height:h,projection:'globe' as const,displayQuality,
   globeLighting:'solar' as const,sunLon:filmSunLongitude(regions.length?editedBorder:rings.flat()),
@@ -273,11 +328,42 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
  const plain=snapshot(await render({...standard,regionFill:false,cities:false}),true);
  const ctx=output.getContext('2d')!;
  const drawNotes=profile?noteRenderer(profile,flag):undefined;
+ const timeline=profile?filmTimeline(profile.markers):undefined;
+ const shotAt=timeline?filmTrack(camera,timeline):undefined;
+ const backdrop=surface();
+ async function renderFocus(frame:ReturnType<typeof filmFrame>,shot:typeof settled){
+  projection.syncFromMercator(shot.camera);
+  const local=projection.frame(w,h,view.globeLighting,view.sunLon);
+  meterShot(local);
+  const boundary=countryOutline(local);
+  const marker=markerLayout(ctx,frame,projection,local);
+  const flags=filmLayers(frame.stage);
+  backdrop.clearRect(0,0,w,h);
+  backdrop.drawImage(await render({...standard,cities:false},shot),0,0);
+  const source=await render({...flags,cities:false},shot);
+  backdrop.save();backdrop.clip(boundary,'evenodd');backdrop.drawImage(source,0,0);backdrop.restore();
+  ctx.drawImage(backdrop.canvas,0,0);
+  cities.draw(ctx,shot.camera,{...state,cities:true,globeFrame:local},flags.cities&&!marker?undefined:{
+   domain:boundary,opacity:[flags.cities&&marker?1-marker.opacity:0,1],group:city=>{
+    const p=projection.projectMercator(city.x,city.y,local);
+    if(!flags.cities)return p.visible&&ctx.isPointInPath(boundary,p.x,p.y,'evenodd')?0:1;
+    if(!marker||!p.visible)return 1;
+    // Leave room for the city's text on either side of its map anchor.
+    const dx=p.x-marker.p.x,dy=p.y-marker.p.y;
+    const nearPin=dy>=-94&&dy<52&&Math.abs(dx)<190;
+    const nearTitle=dy>=marker.top-32&&dy<marker.top+150&&dx>marker.left-165&&dx<marker.left+marker.width+165;
+    return nearPin||nearTitle?0:1;
+   },
+  });
+  if(marker)drawMarker(ctx,marker);
+ }
  async function renderAt(time:number){
-  if(!drawNotes||!profile)throw Error('缺少视频介绍');
-  const frame=filmFrame(time);
-  const shot=filmShot(camera,time);
-  if(shot.camera!==camera){
+  if(!drawNotes||!profile||!timeline||!shotAt)throw Error('缺少视频介绍');
+  const frame=filmFrame(time,timeline);
+  const shot=shotAt(time);
+  if(frame.focus&&(shot.camera!==camera||frame.focus.opacity>0)){
+   await renderFocus(frame,shot);
+  }else if(shot.camera!==camera){
    await render(standard,shot);
   }else if(frame.blend===1){
    ctx.drawImage(layers[frame.stage],0,0);

@@ -1,7 +1,6 @@
 import {filmBusy,filmRpc,saveFilmSelection} from './film-author.js';
 import {exportHistory} from './export-history.js';
-import {exportPhotoVideo} from './export-photo-video.js';
-import {parsePhotoVideo,videoPath} from '../contracts/photo-video.js';
+import {videoPath} from '../contracts/photo-video.js';
 import {createReadStream} from 'node:fs';
 import {stat} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
@@ -53,10 +52,9 @@ createServer(async(req,res)=>{
       await pipeline(createReadStream(file),res);
       return;
     }
-    if(req.method==='POST'&&(path===westwardProjectEndpoint||path===videoPath)){
+    if(req.method==='POST'&&path===westwardProjectEndpoint){
       const input=await body(req,16*1024*1024);
       if(res.destroyed)return;
-      const film=path===videoPath?parsePhotoVideo(input):undefined;
       if(exporting||activePhoto||filmBusy()){json(res,409,{error:'已有视频或图片正在导出'});return;}
       exporting=true;
       const controller=new AbortController();
@@ -65,8 +63,7 @@ createServer(async(req,res)=>{
       res.flushHeaders();
       try{
         const progress=(progress:number)=>{res.write(JSON.stringify({progress})+'\n');};
-        if(film)res.write(JSON.stringify({preparing:true})+'\n');
-        const output=film?await exportPhotoVideo(film,controller.signal,progress):await exportHistory(input,controller.signal,progress);
+        const output=await exportHistory(input,controller.signal,progress);
         res.end(JSON.stringify({output})+'\n');
       }catch(e){if(!res.destroyed)res.end(JSON.stringify({error:(e as Error).message})+'\n');}
       finally{exporting=false;}

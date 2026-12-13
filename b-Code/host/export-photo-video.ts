@@ -1,7 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {filmHold,germany,photoFilm,type PhotoFilmScene,type FilmCity,type parsePhotoVideo} from '../contracts/photo-video.js';
-import {NOMOS_RENDER_URL} from '../src/paths.js';
-import {resolvePhotoSubject} from './country-photo.js';
+import {filmTimeline,photoFilm,type PhotoFilmScene,type FilmCity} from '../contracts/photo-video.js';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {rounds} from '../contracts/film-script.js';
@@ -19,14 +17,10 @@ export function renderReferences(scene:PhotoFilmScene,dir:string,signal:AbortSig
   return cityLabels;
  });
 }
-export async function exportPhotoVideo(input:ReturnType<typeof parsePhotoVideo>,signal:AbortSignal,progress:(fraction:number)=>void){
- const {rings}=await resolvePhotoSubject({origin:NOMOS_RENDER_URL,country:input.country,signal});
- const scene:PhotoFilmScene={profile:germany,rings,displayQuality:input.displayQuality};
- return exportFilm(scene,'DEU',signal,progress);
-}
-export async function exportFilm(scene:PhotoFilmScene,code:string,signal:AbortSignal,progress:(fraction:number)=>void,music?:{file:string;start:number}){
+export async function exportFilm(scene:PhotoFilmScene,code:string,signal:AbortSignal,progress:(fraction:number)=>void,music:{file:string;start:number}){
+ const timeline=filmTimeline(scene.profile!.markers);
  const filename='country-'+code+'-'+randomUUID()+'.mp4';
- await encodeVideo({...view,filename,music,frameFormat:'jpeg',hold:filmHold,
+ await encodeVideo({...view,duration:timeline.duration,filename,music,frameFormat:'jpeg',
   prepare:async page=>{await page.evaluate(data=>(window as unknown as Player).nomosRender.load(data),scene);},
  },signal,progress);
  return filename;

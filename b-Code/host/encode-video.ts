@@ -10,7 +10,6 @@ interface FilmOptions {
  path:string;filename:string;
  music?:{file:string;start:number};
  frameFormat?:'jpeg'|'png';
- hold?(time:number):string|undefined;
  prepare(page:Page):Promise<void>;
 }
 type Player=Window & {nomosRender:{renderAt(time:number):void|Promise<void>}};
@@ -55,18 +54,13 @@ export async function encodeVideo(options:FilmOptions,signal:AbortSignal,progres
    signal.addEventListener('abort',stop);
    try{
     const count=Math.ceil(duration*fps);
-    let lastHold:string|undefined,bytes:Buffer;
     for(let i=0;i<count;i++){
      signal.throwIfAborted();
-     const hold=options.hold?.(i/fps);
-     if(!hold||hold!==lastHold){
-      const frame=await page.evaluate(async ({time,format})=>{
-       await (window as unknown as Player).nomosRender.renderAt(time);
-       return document.querySelector<HTMLCanvasElement>('#renderSurface')!.toDataURL('image/'+format,.98).split(',')[1];
-      },{time:i/fps,format});
-      bytes=Buffer.from(frame,'base64');
-      lastHold=hold;
-     }
+     const frame=await page.evaluate(async ({time,format})=>{
+      await (window as unknown as Player).nomosRender.renderAt(time);
+      return document.querySelector<HTMLCanvasElement>('#renderSurface')!.toDataURL('image/'+format,.98).split(',')[1];
+     },{time:i/fps,format});
+     const bytes=Buffer.from(frame,'base64');
      await new Promise<void>((resolve,reject)=>encoder.stdin.write(bytes,e=>e?reject(e):resolve()));
      if(i%Math.max(1,Math.floor(fps/4))===0)progress(i/count);
     }

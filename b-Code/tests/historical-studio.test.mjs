@@ -15,9 +15,171 @@ async function loadTs(relativePath){
 const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsAt,historicalTimelineEvents,parseHistoricalEventField,parseHistoricalProject,parseHistoricalTimeline}=await loadTs('../contracts/project.ts');
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
-const {photoFilm,filmCamera,filmShot,filmFrame,filmLayers,filmHold,germany,filmSunLongitude,filmMinSunElevationDeg,parsePhotoVideo}=await loadTs('../contracts/photo-video.ts');
-const {rounds,nextRound,fillRound,makeProfile,writingContext,writingHelp,authorNote}=await loadTs('../contracts/film-script.ts');
+const {photoFilm:format,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
+const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,authorNote}=await loadTs('../contracts/film-script.ts');
 const {gridRows,integrate}=await loadTs('../host/film-economy.ts');
+
+const points=[{name:'柏林',lon:13.4,lat:52.52},{name:'汉堡',lon:10,lat:53.55}];
+const markers=Object.fromEntries(chapters.map(stage=>[stage,points]));
+const timeline=filmTimeline(markers);
+const photoFilm={...format,duration:timeline.duration};
+const filmFrame=t=>frameAt(t,timeline);
+
+
+function captions(stage,letter='字'){
+ return letter.repeat(stage==='complete'?50:100).match(/.{1,15}/gu);
+}
+
+test('NOMOS-STUDIO-PHOTO-025 requires distinct map positions and supports marker-only draft repairs',()=>{
+ const script={nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)]))};
+ assert.equal(nextRound(script),'terrain');
+ assert.throws(()=>makeProfile('示例国',script),/terrain/);
+ let draft=script;
+ for(const stage of chapters){
+  assert.equal(nextRound(draft),stage);
+  for(const bad of [[],[points[0]],[points[0],points[0]],...[{lon:181},{lat:NaN},{name:'  '},{lat:90},{lon:'13'}].map(p=>[points[0],{...points[1],...p}])]){
+   assert.throws(()=>fillRound(draft,{stage,markers:bad}),/标注/);
+  }
+  draft=fillRound(draft,{stage,markers:points});
+ }
+ assert.equal(nextRound(draft),undefined);
+ const changed=fillRound(draft,{stage:'water',markers:points.slice().reverse()});
+ assert.deepEqual(changed.lines,script.lines);
+ assert.deepEqual(changed.markers.water,points.slice().reverse());
+ assert.deepEqual(draft.markers.water,points);
+ assert.deepEqual(makeProfile('示例国',changed).markers.cities,points);
+ const rings=[[[653043,5986275],[1674432,5986275],[1674432,7373236],[653043,7373236]]];
+ checkMarkerView(rings,points);
+ assert.throws(()=>checkMarkerView(rings,[{name:'图外',lon:-90,lat:0}]),/参考图/);
+});
+
+test('NOMOS-STUDIO-PHOTO-025 keeps four seconds of reading per marker, including extra stops',()=>{
+ const tour=filmTimeline({...markers,water:[...points,{name:'波恩',lon:7.1,lat:50.73}]});
+ assert.equal(timeline.duration,123.5);
+ assert.equal(tour.duration,131);
+ assert.equal(tour.cues.find(c=>c.stage==='landscape'&&c.mode==='explain').start,51.5);
+ for(const {start,stage,points} of tour.cues.filter(c=>c.mode==='explain')){
+  const holds=points.map(()=>0);
+  for(let i=60;i<(1+points.length*7.5)*60;i++){
+   const f=frameAt(start+i/60,tour);
+   assert.equal(f.stage,stage);
+   assert.equal(f.card,1);
+   assert.equal(f.noteOpacity,1);
+   assert.equal(f.textOpacity,1);
+   if(f.focus.hold){
+    assert.equal(f.focus.point,points[f.focus.index]);
+    assert.equal(f.focus.opacity,1);
+    holds[f.focus.index]++;
+   }
+  }
+  assert.deepEqual(holds,points.map(()=>240));
+ }
+});
+
+test('NOMOS-STUDIO-PHOTO-026 reveals each destination before the camera responds',()=>{
+ const base={x:755246,y:6640220,scale:1136},at=filmTrack(base,timeline);
+ for(const [start,index] of [[8,0],[15.5,1],[26.5,0]]){
+  const f=filmFrame(start+.65);
+  assert.equal(f.focus.point,points[index]);
+  assert.equal(f.focus.opacity,1);
+  assert.equal(filmFrame(start+3.5).focus.hold,true);
+  const a=at(start).camera,b=at(start+.75).camera;
+  assert.ok(Math.hypot(b.x-a.x,b.y-a.y)/a.scale<1);
+ }
+});
+
+test('NOMOS-STUDIO-PHOTO-027 follows smoothly within each layer and settles without a sudden stop',()=>{
+ const base={x:755246,y:6640220,scale:1136},at=filmTrack(base,timeline);
+ const {fps}=photoFilm;
+ let maxSpeed=0,maxChange=0,previous=0;
+ for(let i=8*fps;i<timeline.restoreStart*fps;i++){
+  const t=i/fps,a=at(t).camera,b=at(t+1/fps).camera;
+  const speed=Math.hypot(a.x-b.x,a.y-b.y)/a.scale;
+  maxSpeed=Math.max(maxSpeed,speed);
+  maxChange=Math.max(maxChange,Math.abs(speed-previous));
+  previous=speed;
+  if(filmFrame(t).focus?.hold)assert.ok(a.scale<base.scale);
+ }
+ assert.ok(maxSpeed<8);
+ assert.ok(maxChange<.2);
+ assert.ok(previous<.01);
+ assert.equal(at(timeline.restoreStart).camera,base);
+ assert.notDeepEqual(at(11.5).camera,at(13).camera);
+ const replay=filmTrack(base,timeline);
+ for(const t of [87.4,12,103,23,16.5])assert.deepEqual(at(t),replay(t));
+});
+
+test('NOMOS-STUDIO-PHOTO-028 returns to the full country before every wipe and waits for the next marker',()=>{
+ const base={x:755246,y:6640220,scale:1136};
+ for(const tour of [timeline,filmTimeline({...markers,water:[...points,{name:'波恩',lon:7.1,lat:50.73}]})]){
+  const at=filmTrack(base,tour);
+  const cues=tour.cues.filter(c=>c.mode==='explain'||c.mode==='restore');
+  for(const [i,cue] of cues.entries()){
+   const {start,duration}=cue;
+   const preview=cue.points ? .75 : 0;
+   if(i){
+    assert.ok(at(start-2.5).camera.scale<base.scale);
+    assert.equal(frameAt(start-.25,tour).stage,cues[i-1].stage);
+    assert.equal(frameAt(start-.25,tour).focus.opacity,0);
+   }
+   for(let j=-15;j<=(duration+preview)*60;j++){
+    const time=start+j/60;
+    assert.equal(at(time).camera,base);
+    if(j>=0&&j<duration*60)assert.equal(frameAt(time,tour).focus,undefined);
+   }
+   if(cue.points)assert.ok(at(start+3.5).camera.scale<base.scale);
+  }
+ }
+});
+
+test('NOMOS-STUDIO-PHOTO-027 takes the short arc and keeps markers clear of the two cards',async()=>{
+ const {GlobeCamera,DEG,lonLatToMercator}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
+ const base={...lonLatToMercator(179*DEG,0),scale:950};
+ const pair=[{name:'东',lon:179,lat:2},{name:'西',lon:-179,lat:-2}];
+ const tour=filmTimeline(Object.fromEntries(chapters.map(k=>[k,pair])));
+ const at=filmTrack(base,tour),globe=new GlobeCamera();
+ globe.pitch=0;
+ let held=0;
+ for(let i=0;i<tour.duration*60;i++){
+  const t=i/60,{camera}=at(t),{focus}=frameAt(t,tour);
+  assert.ok(Math.abs(camera.x-base.x)<1000000);
+  if(!focus?.hold)continue;
+  globe.syncFromMercator(camera);
+  const {x,y,visible}=globe.projectLonLat(focus.point.lon*DEG,focus.point.lat*DEG,globe.frame(2560,1440));
+  assert.ok(visible&&x>800&&x<2520&&y>202&&y<1400);
+  held++;
+ }
+ assert.equal(held,12*240);
+});
+
+test('NOMOS-STUDIO-PHOTO-024 enforces each caption minimum on creation, revision and old drafts',()=>{
+ assert.equal(filmTool.inputSchema.properties.lines.maxItems,8);
+ let draft={lines:{}};
+ for(const stage of rounds){
+  const min=stage==='complete'?50:100,maxLines=stage==='complete'?4:8;
+  for(const edited of [false,true]){
+   const help=writingHelp(stage,edited);
+   assert.ok(help.includes('至少 '+min+' 字'));
+   assert.ok(help.includes('最多 '+maxLines+' 行'));
+  }
+  const args={stage,markers:markers[stage],nativeName:'Demo',flag:'it',notes:'底稿'.repeat(60)};
+  const short=('𠀀'.repeat(min-2)+'　 。').match(/.{1,15}/gu);
+  const rejectShort=()=>assert.throws(()=>fillRound(draft,{...args,lines:short}),/还差 1 字/);
+  rejectShort();
+  assert.throws(()=>fillRound(draft,{...args,lines:Array(maxLines+1).fill('字'.repeat(17))}),/行/);
+  const lines=[...short];
+  lines[lines.length-1]+='！';
+  draft=fillRound(draft,{...args,lines});
+  rejectShort();
+  assert.deepEqual(draft.lines[stage],lines);
+ }
+ for(const stage of rounds){
+  const old={...draft,lines:{...draft.lines,[stage]:['旧稿']}};
+  assert.equal(nextRound(old),stage);
+  assert.throws(()=>makeProfile('示例国',old),/还需填写/);
+  assert.equal(nextRound(fillRound(old,{stage,lines:captions(stage)})),undefined);
+ }
+});
 
 test('NOMOS-STUDIO-PHOTO-022 grounds every chapter in the selected country and keeps notes off screen',()=>{
  assert.match(writingContext(true),/第三人称.*setting/);
@@ -28,7 +190,7 @@ test('NOMOS-STUDIO-PHOTO-022 grounds every chapter in the selected country and k
  assert.match(writingHelp('economy',true),/GDP × 经济场积分占比/);
  assert.doesNotMatch(writingHelp('economy',false),/economyShares/);
  assert.match(writingHelp('cities',true),/不套经济权重/);
- const script=fillRound({lines:{}},{stage:'complete',lines:['河谷联邦位于中欧。'],nativeName:'Demo',flag:'de',notes:'仅底稿'});
+ const script=fillRound({lines:{}},{stage:'complete',lines:captions('complete'),nativeName:'Demo',flag:'de',notes:'仅底稿'});
  assert.ok(!JSON.stringify(script).includes('仅底稿'));
 });
 
@@ -62,21 +224,21 @@ test('NOMOS-STUDIO-PHOTO-021 requests the full map first and one matching layer 
  for(const stage of rounds){
   assert.equal(nextRound(draft),stage);
   assert.throws(()=>makeProfile('示例国',draft),/还需填写/);
-  draft=fillRound(draft,{stage,lines:[stage],nativeName:'Demo',flag:{stripes:['#884422','#ffffff'],vertical:true}});
+  draft=fillRound(draft,{stage,markers:markers[stage],lines:captions(stage),nativeName:'Demo',flag:{stripes:['#884422','#ffffff'],vertical:true}});
  }
  assert.equal(nextRound(draft),undefined);
- const updated=fillRound(draft,{stage:'water',lines:['沿岸水网密布。']});
+ const updated=fillRound(draft,{stage:'water',lines:captions('water','河')});
  const profile=makeProfile('示例国',updated);
- assert.deepEqual(profile.introduction,['complete']);
+ assert.deepEqual(profile.introduction,captions('complete'));
  assert.equal(profile.vertical,true);
- assert.deepEqual(profile.chapters.water,['沿岸水网密布。']);
- assert.deepEqual(profile.chapters.cities,['cities']);
- assert.deepEqual(draft.lines.water,['water']);
+ assert.deepEqual(profile.chapters.water,captions('water','河'));
+ assert.deepEqual(profile.chapters.cities,captions('cities'));
+ assert.deepEqual(draft.lines.water,captions('water'));
 });
 
 test('NOMOS-STUDIO-PHOTO-021 rejects missing flags, unsafe codes and captions that do not fit',()=>{
- const data={stage:'complete',lines:['首段'],flag:'DE',nativeName:'Deutschland'};
- for(const bad of [{lines:[]},{lines:['一','二','三']},{lines:['词'.repeat(18)]},{lines:['文\n字']},
+ const data={stage:'complete',lines:captions('complete'),flag:'DE',nativeName:'Deutschland'};
+ for(const bad of [{lines:[]},{lines:['词'.repeat(18)]},{lines:['文\n字']},
   {nativeName:''},{flag:'../'},{flag:{stripes:[]}},{flag:{stripes:['red']}}]){
   assert.throws(()=>fillRound({lines:{}},{...data,...bad}));
  }
@@ -86,13 +248,11 @@ test('NOMOS-STUDIO-PHOTO-021 rejects missing flags, unsafe codes and captions th
  assert.throws(()=>fillRound(first,{stage:'__proto__',lines:['无效']}));
 });
 
-test('NOMOS-STUDIO-PHOTO-017 accepts only an unedited modern Germany film and valid display quality',()=>{
- assert.deepEqual(parsePhotoVideo({country:'DEU'}),{country:'DEU',displayQuality:1});
- assert.equal(parsePhotoVideo({country:'DEU',displayQuality:2.5}).displayQuality,2.5);
- for(const patch of [{country:'FRA'},{date:'1914-01-01'},{edits:[{}]},{customCountries:[{}]},
-  {country:'photo-'+'a'.repeat(32)},{displayQuality:0},{displayQuality:NaN},{displayQuality:'1'}]){
-  assert.throws(()=>parsePhotoVideo({country:'DEU',...patch}));
- }
+test('NOMOS-STUDIO-PHOTO-024 keeps AI selection and PNG without the sample export controls',async()=>{
+ const panel=await readFile(new URL('../modes/country-photo/panel.html',import.meta.url),'utf8');
+ assert.match(panel,/data-film-share/);
+ assert.match(panel,/type="submit"/);
+ assert.doesNotMatch(panel,/data-film-(export|download|cancel|progress)/);
 });
 
 test('NOMOS-STUDIO-PHOTO-017 fits the country on the shared globe throughout the camera move',async()=>{
@@ -102,8 +262,9 @@ test('NOMOS-STUDIO-PHOTO-017 fits the country on the shared globe throughout the
   const points=[[west,south],[west,north],[east,north],[east,south]];
   const globe=new GlobeCamera();
   const base=filmCamera([points]);
+  const track=filmTrack(base,timeline);
   for(let i=0;i<=3.5*photoFilm.fps;i++){
-   const shot=filmShot(base,i/photoFilm.fps);
+   const shot=track(i/photoFilm.fps);
    globe.syncFromMercator(shot.camera);
    globe.pitch=shot.pitch*DEG;
    globe.bearing=shot.bearing*DEG;
@@ -128,8 +289,9 @@ test('NOMOS-STUDIO-PHOTO-017 keeps Germany in daylight for the entire orbit',asy
  const elevations=corners.map(([x,y])=>Math.asin(daylight(mercatorToLonLat(x,y)))/DEG);
  assert.ok(Math.abs(Math.min(...elevations)-filmMinSunElevationDeg)<1e-8);
  const globe=new GlobeCamera();
- for(const t of [0,.8,1.75,2.5,3.5,8,56.5,58,59.2,60]){
-  const shot=filmShot(camera,t);
+ const track=filmTrack(camera,timeline);
+ for(const t of [0,.8,1.75,2.5,3.5,8,120,121.5,122.7,123.5]){
+  const shot=track(t);
   globe.syncFromMercator(shot.camera);
   globe.pitch=shot.pitch*DEG;
   globe.bearing=shot.bearing*DEG;
@@ -171,7 +333,7 @@ test('NOMOS-STUDIO-PHOTO-023 places the terminator relative to the country, even
 test('NOMOS-STUDIO-PHOTO-019 orbits on a curved path, settles before peeling and loops smoothly',()=>{
  const {duration,fps}=photoFilm;
  const base=Object.freeze({x:755246,y:6640220,scale:1136});
- const at=t=>filmShot(base,t);
+ const at=filmTrack(base,timeline);
  const start=at(0),mid=at(1.75);
  assert.deepEqual(start,at(duration));
  assert.equal(start.pitch,10);
@@ -180,13 +342,13 @@ test('NOMOS-STUDIO-PHOTO-019 orbits on a curved path, settles before peeling and
  assert.ok(start.camera.scale>mid.camera.scale&&mid.camera.scale>base.scale);
  assert.ok(start.camera.x>mid.camera.x&&mid.camera.x>base.x);
  assert.ok(mid.camera.y<(base.y+start.camera.y)/2-10*base.scale);
- for(const t of [0,3.5,56.5,60]){
+ for(const t of [0,3.5,duration-3.5,duration]){
   const a=at(t),b=at(t+(t<30?1:-1)/fps);
   assert.ok(Math.hypot(a.camera.x-b.camera.x,a.camera.y-b.camera.y)<base.scale*.01);
   assert.ok(Math.abs(a.pitch-b.pitch)<.001&&Math.abs(a.bearing-b.bearing)<.001);
  }
  let last=start;
- for(let i=0;i<=duration*fps/2;i++){
+ for(let i=0;i<=3.5*fps;i++){
   const t=i/fps,a=at(t),b=at(duration-t);
   assert.ok(a.pitch<=last.pitch&&a.bearing>=last.bearing&&a.camera.scale<=last.camera.scale);
   if(t>=3.5)assert.deepEqual(a,{camera:base,pitch:0,bearing:0});
@@ -199,8 +361,9 @@ test('NOMOS-STUDIO-PHOTO-019 orbits on a curved path, settles before peeling and
 test('NOMOS-STUDIO-PHOTO-019 keeps the slower move clear of the wipes and captions',()=>{
  const {fps,duration}=photoFilm;
  const base={x:755246,y:6640220,scale:1136};
+ const at=filmTrack(base,timeline);
  for(let i=0;i<3.5*fps;i++){
-  const t=i/fps,shot=filmShot(base,t),next=filmShot(base,t+1/fps);
+  const t=i/fps,shot=at(t),next=at(t+1/fps);
   assert.ok(shot.pitch>0&&shot.pitch-next.pitch<5.4/fps);
   assert.ok(next.bearing-shot.bearing<3.25/fps);
   for(const time of [t,duration-t]){
@@ -208,19 +371,18 @@ test('NOMOS-STUDIO-PHOTO-019 keeps the slower move clear of the wipes and captio
    assert.equal(f.stage,'complete');
    assert.equal(f.blend,1);
    assert.equal(f.textOpacity,0);
-   assert.equal(filmHold(time),undefined);
   }
  }
  assert.equal(filmFrame(3.5).mode,'peel');
  assert.equal(filmFrame(7).mode,'explain');
- assert.equal(filmFrame(54.5).mode,'restore');
- assert.equal(filmFrame(56.5).card,0);
+ assert.equal(filmFrame(timeline.restoreStart).mode,'restore');
+ assert.equal(filmFrame(duration-3.5).card,0);
 });
 
 test('NOMOS-STUDIO-PHOTO-018 peels in 0.45 s steps then explains the same layers in reverse',()=>{
  const {fps,duration}=photoFilm;
  const frames=Array.from({length:fps*duration},(_,i)=>filmFrame(i/fps));
- assert.equal(frames.length,3600);
+ assert.equal(frames.length,7410);
  const changes=frames.filter((f,i)=>f.stage!==frames[i-1]?.stage);
  const order=['complete','divisions','cities','economy','landscape','water','terrain','blank'];
  assert.deepEqual(changes.map(f=>f.stage),[...order,...order.slice(0,-1).reverse()]);
@@ -237,12 +399,11 @@ test('NOMOS-STUDIO-PHOTO-018 peels in 0.45 s steps then explains the same layers
   assert.equal(filmFrame(t+.4).textOpacity,1);
   assert.ok(filmFrame(t+.18).blend>0&&filmFrame(t+.18).blend<1);
  }
- for(const [time,key] of [[8,'terrain'],[17,'water'],[26,'landscape'],[35,'economy'],[44,'cities'],[52,'divisions']]){
+ for(const [time,key] of [[12,'terrain'],[31,'water'],[49,'landscape'],[68,'economy'],[86,'cities'],[105,'divisions']]){
   const f=filmFrame(time);
   assert.equal(f.stage,key);assert.equal(f.mode,'explain');
   assert.equal(f.textOpacity,1);assert.equal(f.card,1);assert.equal(f.hudTime,2.45);
-  assert.ok(germany.chapters[key].length>=2);
-  assert.equal(filmHold(time),key);
+  assert.equal(f.focus.hold,true);assert.equal(f.focus.index,0);
  }
  for(const f of [frames[0],frames.at(-1),filmFrame(duration)]){
   assert.equal(f.stage,'complete');assert.equal(f.blend,1);
@@ -258,30 +419,29 @@ test('NOMOS-STUDIO-PHOTO-018 uses native empty terrain and keeps the economy thr
   assert.deepEqual(active(stage),stack.slice(0,i));
  }
  assert.deepEqual(active('complete'),['height','water','landscape','cities','borders','regionFill']);
- for(const t of [3.9,4.33,4.79,33,44,52,54.49])assert.equal(filmLayers(filmFrame(t).stage).economy,true);
- assert.equal(filmLayers(filmFrame(55.8).stage).economy,false);
+ for(const t of [3.9,4.33,4.79,68,86,105,117.99])assert.equal(filmLayers(filmFrame(t).stage).economy,true);
+ assert.equal(filmLayers(filmFrame(119.3).stage).economy,false);
 });
 
 test('NOMOS-STUDIO-PHOTO-020 fades the two cards independently and keeps the lower frame between chapters',()=>{
  const {fps,duration}=photoFilm;
  assert.ok(filmFrame(2.2).card<1e-9);
  assert.ok(Math.abs(filmFrame(2.8).card-.5)<1e-9);
- assert.ok(Math.abs(filmFrame(55.9).card-.5)<1e-9);
+ assert.ok(Math.abs(filmFrame(duration-4.1).card-.5)<1e-9);
  assert.equal(filmFrame(3.5).noteOpacity,0);
- assert.equal(filmFrame(55.3).noteOpacity,0);
+ assert.equal(filmFrame(timeline.restoreStart+.8).noteOpacity,0);
  let previous=filmFrame(0);
  for(let i=1;i<duration*fps;i++){
   const t=i/fps,f=filmFrame(t);
   assert.ok(Math.abs(f.card-previous.card)<.027);
   assert.ok(Math.abs(f.noteOpacity-previous.noteOpacity)<.083);
-  if(t>=3.9&&t<=54.5){
+  if(t>=3.9&&t<=timeline.restoreStart){
    assert.equal(f.card,1);
    assert.equal(f.noteOpacity,1);
   }
   if(f.stage!==previous.stage&&f.mode!=='peel'){
    assert.equal(f.previousOpacity,1);
    assert.equal(f.textOpacity,0);
-   assert.equal(filmHold(t),undefined);
   }
   previous=f;
  }
@@ -298,7 +458,7 @@ test('NOMOS-STUDIO-PHOTO-020 rolls titles and resizes the frame before settling 
   assert.equal(mid.previousOpacity+mid.textOpacity,1);
   assert.ok(end.textOpacity>.999);
  }
- for(const t of [7,15.5,24,32,41.5,50]){
+ for(const t of [7,25.5,44,62.5,81,99.5]){
   let last=filmFrame(t);
   assert.equal(last.resize,0);
   for(let i=1;i<=fps;i++){
@@ -307,7 +467,6 @@ test('NOMOS-STUDIO-PHOTO-020 rolls titles and resizes the frame before settling 
    assert.ok(f.previousOpacity<=last.previousOpacity&&f.textOpacity>=last.textOpacity);
    assert.ok(Math.min(f.previousOpacity,f.textOpacity)<.04);
    if(f.textOpacity>.01)assert.ok(f.resize>(t===7 ? .9 : .6));
-   if(i<fps)assert.equal(filmHold(t+i/fps),undefined);
    last=f;
   }
   assert.equal(last.resize,1);
@@ -316,17 +475,6 @@ test('NOMOS-STUDIO-PHOTO-020 rolls titles and resizes the frame before settling 
  }
 });
 
-test('NOMOS-STUDIO-PHOTO-018 only reuses identical frames during reading pauses',()=>{
- const {duration,fps}=photoFilm;
- let held=0;
- for(let i=1;i<duration*fps;i++){
-  const key=filmHold(i/fps);
-  if(!key||key!==filmHold((i-1)/fps))continue;
-  assert.deepEqual(filmFrame(i/fps),filmFrame((i-1)/fps));
-  held++;
- }
- assert.ok(held>fps*35);
-});
 
 test('NOMOS-STUDIO-PHOTO-001 accepts a baseline country code and a supported photo size',()=>{
  assert.deepEqual(parseCountryPhotoRequest({country:'ITA',size:'large'}),{country:'ITA',width:3686,height:4096,edits:[],date:undefined});

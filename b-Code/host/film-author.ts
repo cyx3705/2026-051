@@ -3,9 +3,9 @@ import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import {parseCountryPhotoRequest,isCustomPhotoCountry} from '../contracts/country-photo.js';
-import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,authorNote,nextRound,lineLimit,fillRound,makeProfile,type FilmScript,type Round} from '../contracts/film-script.js';
+import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,authorNote,nextRound,minChars,lineLimit,fillRound,makeProfile,type FilmScript,type Round} from '../contracts/film-script.js';
 import {economyShares,type EconomyShare} from './film-economy.js';
-import {videoPath,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
+import {videoPath,filmTimeline,checkMarkerView,markerSeconds,type FilmMarkers,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 import {resolvePhotoSubject} from './country-photo.js';
 import {renderReferences,exportFilm} from './export-photo-video.js';
@@ -114,13 +114,17 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(action==='fill'){
    draft.script=fillRound(draft.script,a);
    const key=roundKey(a.stage);
+   if(key!=='complete'){
+    const scene:PhotoFilmScene=await load(join(dir,'scene.json'));
+    checkMarkerView(scene.rings,draft.script.markers![key]!);
+   }
    const note=authorNote(a.notes);
    if(note)(draft.notes??={})[key]=note;
-   else if(draft.notes)delete draft.notes[key];
+   else if(a.lines!==undefined&&draft.notes)delete draft.notes[key];
    if(a.stage==='complete')await flagImage(draft.script.flag);
    delete draft.output;
   }else if(action==='select_music'){
-   if(nextRound(draft.script))throw Error('请先完成七轮文案');
+   if(nextRound(draft.script))throw Error('请先完成七轮文案和六层标注');
    const clipId=identifier(a.clipId);
    const r=await fetch(NOMOS_RENDER_URL+'/host/music/'+clipId,{redirect:'error',signal:AbortSignal.timeout(30000)});
    if(!r.ok||!r.headers.has('x-nomos-track'))throw Error('请先通过 nomos_music 试听，取得有效 clipId');
@@ -132,7 +136,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    await writeFile(musicFile(clipId),data);
    draft.music={track,start,clipId};delete draft.output;
   }else if(action==='export'){
-   if(!draft.music||nextRound(draft.script))throw Error('需要完成全部介绍并试听选曲后才能导出');
+   if(!draft.music||nextRound(draft.script))throw Error('需要完成全部介绍、六层标注并试听选曲后才能导出');
    const scene:PhotoFilmScene=await load(join(dir,'scene.json'));
    scene.profile=makeProfile(draft.name,draft.script,await flagImage(draft.script.flag));
    const music={file:musicFile(draft.music.clipId),start:draft.music.start};
@@ -149,11 +153,13 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   }
   const pending=nextRound(draft.script);
   const key=action==='read'&&a.stage!==undefined?roundKey(a.stage):pending;
-  const state=draft.output?'done':pending?'writing':draft.music?'ready':'music';
+  const state=pending?'writing':draft.output?'done':draft.music?'ready':'music';
   const content:unknown[]=[json({session:id,state,...draft,round:key?rounds.indexOf(key)+1:undefined,stage:key,
-   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited):undefined,maxLines:key?lineLimit(key):undefined,
+   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited):undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
+   minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,
+   durationSec:pending?undefined:filmTimeline(draft.script.markers as FilmMarkers).duration,
    context:writingContext(draft.edited),
-   next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，另用 notes 留依据和设定。':state==='music'?'nomos_music 查曲试听后用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
+   next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，六个讲解图层另传 markers，notes 留依据和设定。':state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
    download:draft.output?'/modes/country-photo/api'+videoPath+'/'+draft.output:undefined,
    file:draft.output?join(EXPORTS,draft.output):undefined})];
   if(key)content.push({type:'image',mimeType:'image/jpeg',data:(await readFile(join(dir,key+'.jpg'))).toString('base64')});
