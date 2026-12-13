@@ -6,8 +6,8 @@ import {GlobeCamera,DEG,RAD,SOLAR_DECLINATION,mercatorToLonLat,lonLatToMercator,
 export const videoPath='/country-photo/video';
 export const photoFilm={width:2560,height:1440,fps:60};
 
-// Each step adds one native layer. The political map trades the economy field for national colours.
-export const chapters=['terrain','water','landscape','economy','cities','divisions'] as const;
+// Add province borders over the landscape. Only the bookends use political colours.
+export const chapters=['terrain','water','landscape','divisions','economy','cities'] as const;
 export const stages=['blank',...chapters,'complete'] as const;
 export type Stage=typeof stages[number];
 export type Chapter=Exclude<Stage,'blank'|'complete'>;
@@ -25,6 +25,7 @@ export function filmLayers(stage:Stage){
  };
 }
 export interface FilmCity {name:string;lon:number;lat:number}
+export interface CityStats {year:number;top:(FilmCity & {population:number})[]}
 export interface FilmMarker extends FilmCity {detail:string}
 export type FilmMarkers=Record<Chapter,FilmMarker[]>;
 export type TerrainKind='平原'|'丘陵'|'山地'|'高原';
@@ -33,7 +34,23 @@ export type LandscapeKind='水域'|'林地'|'湿生植被'|'农田'|'建设用�
 export interface LandscapeShare {name:LandscapeKind;percent:number}
 export interface FilmRiver {name:string;km:number;international:boolean;riverId?:string;lon?:number;lat?:number;flowCms?:number}
 export interface FilmRiverFlow {name:string;lon:number;lat:number;flowCms:number}
+export interface DivisionTotal {id:string;iso:string;name:string;population:number;areaKm2:number}
+export interface RegionalEconomy extends DivisionTotal {
+ percent:number;
+ perCapitaIndex?:number;
+}
+export interface EconomyRanking {
+ top:RegionalEconomy[];weakest:RegionalEconomy;
+ highestPerCapita?:RegionalEconomy;
+ coverage:number;count:number;
+}
+export interface DivisionStats {
+ year:number;top:DivisionTotal[];largest:DivisionTotal;areaCoverage:number;populationCoverage:number;
+ economy?:EconomyRanking;
+}
 export interface CountryProfile {
+ cityStats?:CityStats;
+ divisionStats?:DivisionStats;
  rivers:FilmRiver[];
  riverEstimated?:boolean;
  maxFlow?:FilmRiverFlow;
@@ -52,6 +69,7 @@ export interface PhotoFilmScene {
  profile?:CountryProfile;
  photoEdits?:PhotoEdit[];
  subjectId?:string;
+ baseIsos?:string[];
  baseRings?:number;
  rings:Point[][];
  displayQuality:number;
@@ -112,9 +130,9 @@ export function filmCamera(rings:Point[][]):Camera{
  return {x:center.x,y:center.y,scale:fit.scale};
 }
 type Cue={start:number;stage:Stage;duration:number;mode:'opening'|'peel'|'explain'|'restore';points?:FilmMarker[]};
-export const markerSeconds=4;
+// One event includes the reveal, camera travel and reading time.
+export const markerSeconds=6;
 const previewSeconds=.75,travelSeconds=2.75,returnSeconds=2.5;
-const arrival=previewSeconds+travelSeconds,step=markerSeconds+arrival;
 export function filmTimeline(markers:FilmMarkers){
  const cues:Cue[]=[
   {start:0,stage:'complete',duration:0,mode:'opening'},
@@ -126,22 +144,19 @@ export function filmTimeline(markers:FilmMarkers){
   if(!points||points.length<2)throw Error(layerNames[stage]+'至少需要两个标注');
   const duration=1;
   cues.push({start,stage,duration,mode:'explain',points});
-  start+=duration+points.length*step+returnSeconds;
+  start+=duration+points.length*markerSeconds+returnSeconds;
  }
  cues.push({start,stage:'complete',duration:1.2,mode:'restore'});
  return {cues,restoreStart:start,duration:start+2+moveSeconds};
 }
 type Timeline=ReturnType<typeof filmTimeline>;
 function focusAt(points:FilmMarker[],time:number,layer:Chapter){
- const i=Math.min(points.length,Math.floor(time/step));
- const phase=time-i*step;
- const returning=i===points.length;
- const hold=!returning&&phase>=arrival;
-
- // Fade the old label at its own location before introducing the destination.
- const leaving=returning||(i>0&&phase<.25);
- const index=leaving?i-1:i;
- const opacity=leaving?1-ease(phase/(returning ? .65 : .25)):ease((phase-(i ? .25 : 0))/.35);
+ const index=Math.floor(time/markerSeconds);
+ if(index>=points.length)return;
+ const phase=time-index*markerSeconds,remaining=markerSeconds-phase;
+ // Fade out inside this event so the next point owns its entire interval.
+ const opacity=ease(phase/.3)*ease(remaining/.25);
+ const hold=phase>=previewSeconds+travelSeconds&&remaining>.25;
  return {layer,hold,index,point:points[index],count:points.length,opacity};
 }
 export function checkMarkerView(rings:Point[][],points:FilmMarker[]){
@@ -164,7 +179,7 @@ function ease(t:number){
 function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,frames:Camera[]){
  const {fps,width,height}=photoFilm;
  const stops=points.map((point,i)=>({
-  ...lonLatToMercator(point.lon*DEG,point.lat*DEG),time:start+i*step+previewSeconds,
+  ...lonLatToMercator(point.lon*DEG,point.lat*DEG),time:start+i*markerSeconds+previewSeconds,
  }));
  const delta=(a:number,b:number)=>wrapLon((b-a)/EARTH_R)*EARTH_R;
  // Unwrap once, including across consecutive stops on opposite sides of the date line.
@@ -187,7 +202,7 @@ function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,fram
   const scale=base.scale/(1.68-.32*Math.min(1,span));
   return {x:p.x+dx-width*.1*scale,y:p.y+dy,scale};
  });
- const dt=1/fps,alpha=1-Math.exp(-3.2*dt),omega=2.6,decay=Math.exp(-omega*dt);
+ const dt=1/fps,alpha=1-Math.exp(-3.6*dt),omega=3.2,decay=Math.exp(-omega*dt);
  function axis(initial:number){
   let value=initial,target=initial,velocity=0;
   return (desired:number)=>{
@@ -210,7 +225,7 @@ function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,fram
   const dx=to.x-from.x,dy=to.y-from.y;
   // Let longer pans take more time. Keep the camera settling while the point is being read.
   const distance=Math.hypot(dx,dy)/(height*to.scale);
-  const progress=ease(elapsed/(1.6+Math.min(1.25,distance*1.5)));
+  const progress=ease(elapsed/Math.min(travelSeconds,1.6+distance*1.5));
   const x=followX(from.x+dx*progress),y=followY(from.y+dy*progress);
   const zoom=ease(elapsed/3.6);
   const scale=Math.exp(followZoom(Math.log(from.scale)+Math.log(to.scale/from.scale)*zoom));
@@ -266,5 +281,6 @@ export function filmFrame(time:number,timeline:Timeline){
  const textOpacity=mode==='explain'?ease((elapsed-textStart)/(1-textStart)):mode==='peel'?roll:0;
  const focus=points&&elapsed>=duration?focusAt(points,elapsed-duration,stage as Chapter):undefined;
  return {focus,stage,previous,blend,mode,card,noteOpacity,resize,previousOpacity,textOpacity,
-  hudTime:2.45*Math.min(edge/moveSeconds,1)};
+  // Finish extending the top bar before the country card becomes visible.
+  hudTime:2.45*Math.min(edge/(moveSeconds-1.3),1)};
 }

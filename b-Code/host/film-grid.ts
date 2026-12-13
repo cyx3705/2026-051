@@ -81,7 +81,7 @@ export function areaPercentages<K extends string>(areas:Record<K,number>){
 }
 
 // Rows must arrive in order. Keep only the current band of 256x256 float tiles.
-export function gridReader(file:FileHandle){
+export function gridReader(file:FileHandle,channels=1){
  const cache=new Map<number,Float32Array>();
  let band=-1;
  return async function read(j:number,xs:number[],line:Float32Array){
@@ -91,7 +91,7 @@ export function gridReader(file:FileHandle){
     const col=Math.floor(x/tile);
     let values=cache.get(col);
     if(!values){
-     values=new Float32Array(tile*tile);
+     values=new Float32Array(tile*tile*channels);
      const offset=(band*(width/tile)+col)*values.byteLength;
      const {bytesRead}=await file.read(values,0,values.byteLength,offset);
      if(bytesRead!==values.byteLength)throw Error('栅格数据不完整');
@@ -99,7 +99,7 @@ export function gridReader(file:FileHandle){
     }
     const end=Math.min(xs[i+1],(col+1)*tile);
     const first=(j%tile)*tile+x%tile;
-    line.set(values.subarray(first,first+end-x),x);
+    line.set(values.subarray(first*channels,(first+end-x)*channels),x*channels);
     x=end;
    }
   }

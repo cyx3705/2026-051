@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {streamPhotoFrames} from './film-frames.js';
 import {mkdir,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium,type Page} from 'playwright';
@@ -11,6 +12,7 @@ interface FilmOptions {
  music?:{file:string;start:number};
  metadata?:{comment:string};
  frameFormat?:'jpeg'|'png';
+ independentFrames?:boolean;
  prepare(page:Page):Promise<void>;
 }
 type Player=Window & {nomosRender:{renderAt(time:number):void|Promise<void>}};
@@ -39,8 +41,6 @@ export async function encodeVideo(options:FilmOptions,signal:AbortSignal,progres
  await mkdir(EXPORTS,{recursive:true});
  const output=join(EXPORTS,filename),tmp=output+'.part.mp4';
  try{
-  return await withVideoPage(options,signal,async page=>{
-   await prepare(page);
    signal.throwIfAborted();
    const format=options.frameFormat??'png';
    const encoder=spawn('ffmpeg',['-loglevel','error','-f','image2pipe','-framerate',String(fps),'-vcodec',format==='jpeg'?'mjpeg':'png','-i','-',
@@ -56,16 +56,27 @@ export async function encodeVideo(options:FilmOptions,signal:AbortSignal,progres
    signal.addEventListener('abort',stop);
    try{
     const count=Math.ceil(duration*fps);
-    for(let i=0;i<count;i++){
+    let completed=0;
+    async function write(bytes:Buffer){
      signal.throwIfAborted();
-     const frame=await page.evaluate(async ({time,format})=>{
-      await (window as unknown as Player).nomosRender.renderAt(time);
-      return document.querySelector<HTMLCanvasElement>('#renderSurface')!.toDataURL('image/'+format,.98).split(',')[1];
-     },{time:i/fps,format});
-     const bytes=Buffer.from(frame,'base64');
      await new Promise<void>((resolve,reject)=>encoder.stdin.write(bytes,e=>e?reject(e):resolve()));
-     if(i%Math.max(1,Math.floor(fps/4))===0)progress(i/count);
+     if(++completed%Math.max(1,Math.floor(fps/4))===0)progress(completed/count);
     }
+    if(options.independentFrames&&format==='jpeg')await streamPhotoFrames(options,signal,write,(active,render)=>withVideoPage(options,active,async page=>{
+     await prepare(page);
+     await render(page);
+    }));
+    else await withVideoPage(options,signal,async page=>{
+     await prepare(page);
+     for(let i=0;i<count;i++){
+      signal.throwIfAborted();
+      const frame=await page.evaluate(async ({time,format})=>{
+       await (window as unknown as Player).nomosRender.renderAt(time);
+       return document.querySelector<HTMLCanvasElement>('#renderSurface')!.toDataURL('image/'+format,.98).split(',')[1];
+      },{time:i/fps,format});
+      await write(Buffer.from(frame,'base64'));
+     }
+    });
     encoder.stdin.end();
     if((await done)[0]!==0)throw Error(details||'视频编码失败');
     signal.throwIfAborted();
@@ -75,7 +86,6 @@ export async function encodeVideo(options:FilmOptions,signal:AbortSignal,progres
     signal.removeEventListener('abort',stop);
     encoder.kill();await done.catch(()=>{});
    }
-  });
  }finally{
   await rm(tmp,{force:true});
  }

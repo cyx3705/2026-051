@@ -110,15 +110,25 @@ export async function resolvePhotoSubject({origin,country,historical,edits=[],cu
   return edit.level===0?{...edit,source:resolveCountry(edit.source),destination}:{...edit,destination};
  });
  const ownership=photoOwnership(photoEdits);
- const bases=entries.filter(([,base])=>(ownership.countries.get(base)??base)===id);
- const footprints=await Promise.all(bases.map(async ([key,base])=>{
-  if(historical)return historicalPhotoCountry(historical,base).polygons.flat();
-  const response=await fetch(`${origin}/_engine/regions/footprint/${key}`,{signal:fetchSignal});
-  if(!response.ok)throw Error(`${key} 行政外缘读取失败（HTTP ${response.status}）`);
-  return (await response.json() as {rings:Point[][]}).rings;
+ // A directory alias can share a base with the canonical code. Fetch that
+ // footprint once, or duplicate rings cancel in the even-odd selection mask.
+ const bases=new Map<string,string[]>();
+ for(const [key,base] of entries)if((ownership.countries.get(base)??base)===id){
+  const keys=bases.get(base)??[];
+  keys.push(key);bases.set(base,keys);
+ }
+ const footprints=await Promise.all([...bases].map(async ([base,keys])=>{
+  if(historical)return {iso:base,rings:historicalPhotoCountry(historical,base).polygons.flat()};
+  for(const iso of keys){
+   const response=await fetch(`${origin}/_engine/regions/footprint/${iso}`,{signal:fetchSignal});
+   if(response.status===404)continue;
+   if(!response.ok)throw Error(`${iso} 行政外缘读取失败（HTTP ${response.status}）`);
+   return {iso,rings:(await response.json() as {rings:Point[][]}).rings};
+  }
+  throw Error(`${keys.join('/')} 行政外缘读取失败（HTTP 404）`);
  }));
  const addedRings=ownership.regions.filter(edit=>edit.destination===id).flatMap(edit=>edit.geometry.flat());
- const rings=[...footprints.flat(),...addedRings];
+ const rings=[...footprints.flatMap(f=>f.rings),...addedRings];
  const bounds:Bounds=[Infinity,Infinity,-Infinity,-Infinity];
  for(const ring of rings)for(const [x,y] of ring){
   bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.min(bounds[1],y);
@@ -127,7 +137,7 @@ export async function resolvePhotoSubject({origin,country,historical,edits=[],cu
  if(!bounds.every(Number.isFinite)){
   throw Error(`${name} 尚无可拍照的领土`);
  }
- return {bounds,rings,id,name,photoEdits,baseRings:rings.length-addedRings.length};
+ return {bounds,rings,id,name,photoEdits,baseIsos:footprints.map(f=>f.iso),baseRings:rings.length-addedRings.length};
 }
 
 export async function renderCountryPhoto({

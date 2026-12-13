@@ -8,6 +8,17 @@ type Country={id:string;name:string;bounds:number[]};
 export type EconomyShare={iso:string;name:string;share:number|null;whole:boolean};
 type Change=GridChange&{bounds:number[]};
 
+export async function openEconomyField(signal:AbortSignal){
+ const dir=join(DATA,'经济场');
+ const meta=JSON.parse(await readFile(join(dir,'field.json'),{encoding:'utf8',signal}));
+ if(meta.id!=='economy'||meta.sampleSpacing!==step||meta.encoding!=='f32-le'||meta.channels?.join()!=='economy')throw Error('不支持的经济场');
+ const file=await open(join(dir,'tiles.bin'),'r');
+ try{
+  if((await file.stat()).size!==width*height*4)throw Error('经济场尺寸不符');
+  return file;
+ }catch(error){await file.close();throw error;}
+}
+
 // Read at most one band of native 256x256 f32 tiles at a time.
 export async function integrate(file:FileHandle,rows:Rows,base:boolean,changes:Change[],signal:AbortSignal){
  const mask=new Uint8Array(width);
@@ -91,13 +102,7 @@ export async function economyShares(country:string,edits:PhotoEdit[],signal:Abor
     if(base)result.push({iso,name,whole:true,share:1});
     continue;
    }
-   if(!file){
-    const dir=join(DATA,'经济场');
-    const meta=JSON.parse(await readFile(join(dir,'field.json'),'utf8'));
-    if(meta.id!=='economy'||meta.sampleSpacing!==step||meta.encoding!=='f32-le')throw Error('不支持的经济场');
-    file=await open(join(dir,'tiles.bin'),'r');
-    if((await file.stat()).size!==width*height*4)throw Error('经济场尺寸不符');
-   }
+   file??=await openEconomyField(signal);
    const portion=await integrate(file,rows,base,relevant,signal);
    if(portion)result.push({iso,name,...portion});
   }

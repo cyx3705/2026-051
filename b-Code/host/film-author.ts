@@ -3,11 +3,13 @@ import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import {parseCountryPhotoRequest,isCustomPhotoCountry} from '../contracts/country-photo.js';
-import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,authorNote,nextRound,minChars,lineLimit,fillRound,makeProfile,type FilmScript,type Round} from '../contracts/film-script.js';
+import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,authorNote,nextRound,minChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
 import {economyShares,type EconomyShare} from './film-economy.js';
 import {terrainShares} from './film-terrain.js';
 import {landscapeShares} from './film-landscape.js';
 import {riverStats} from './film-rivers.js';
+import {divisionStats} from './film-population.js';
+import {cityStats} from './film-cities.js';
 import {videoPath,filmTimeline,checkMarkerView,markerSeconds,type FilmMarkers,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 import {resolvePhotoSubject} from './country-photo.js';
@@ -21,8 +23,12 @@ const identifier=(id:unknown)=>{
 };
 const json=(data:unknown)=>({type:'text',text:JSON.stringify(data)});
 type Draft={name:string;country:string;edited:boolean;script:FilmScript;
+ referenceLayout?:string;
  setting?:string;notes?:Partial<Record<Round,string>>;cityLabels?:FilmCity[];
+ cityStats?:Awaited<ReturnType<typeof cityStats>>;cityWarning?:string;
  economyShares?:EconomyShare[];economyWarning?:string;
+ divisionStats?:Awaited<ReturnType<typeof divisionStats>>;divisionWarning?:string;
+ regionalEconomyWarning?:string;
  terrainShares?:Awaited<ReturnType<typeof terrainShares>>;terrainWarning?:string;
  landscapeShares?:Awaited<ReturnType<typeof landscapeShares>>;landscapeWarning?:string;
  maxFlow?:Awaited<ReturnType<typeof riverStats>>['maxFlow'];riverWarning?:string;riverFlowAttempted?:boolean;riverAutoFailed?:boolean;
@@ -32,6 +38,7 @@ const jobs=new Map<string,Job>();
 const busy=new Set<string>();
 export const filmBusy=()=>jobs.size>0;
 const folder=(id:string)=>join(root,identifier(id));
+const referenceLayout='landscape-then-borders-035';
 async function save(file:string,data:unknown){
  const tmp=file+'.'+randomUUID()+'.tmp';
  await writeFile(tmp,JSON.stringify(data));
@@ -84,6 +91,23 @@ async function load(file:string){
  catch{throw Error('找不到选区或草稿，请核对编号或重新开始');}
 }
 async function prepareCharts(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal){
+ if(!draft.cityStats&&!draft.cityWarning)try{
+  draft.cityStats=await cityStats(scene,signal);
+  if(!draft.cityStats)draft.cityWarning='选区内没有符合统计口径的城市样本。省略榜单，不据此推断境内没有城市。';
+ }catch(error){
+  signal.throwIfAborted();
+  console.warn('城市人口排名不可用',error);
+  draft.cityWarning='城市人口数据不可用，省略榜单和人口名次。请核实首都与著名城市后讲解。';
+ }
+ if(!draft.divisionWarning&&!draft.divisionStats?.economy&&!draft.regionalEconomyWarning)try{
+  draft.divisionStats=await divisionStats(scene,draft.country,signal);
+  if(!draft.divisionStats.economy)draft.regionalEconomyWarning='经济场缺失、积分为零或区划覆盖不足，省略经济榜和各项名次。';
+ }catch(error){
+  signal.throwIfAborted();
+  console.warn('一级行政区人口积分失败',error);
+  if(!draft.divisionStats)draft.divisionWarning='人口场或一级区划覆盖不足，省略人口图。请勿推测名次、人口或面积，改讲有依据的地方特色。';
+  draft.regionalEconomyWarning='人口场或一级区划不可用，省略经济榜和各项名次。';
+ }
  if(!draft.terrainShares&&!draft.terrainWarning)try{
   draft.terrainShares=await terrainShares(scene,signal);
  }catch(error){
@@ -139,10 +163,10 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(occupied||filmBusy())throw Error('已有任务，请稍后重试');
   return startJob(id,'preparing',async job=>{
    const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
-   const {id:subjectId,rings,photoEdits,name,baseRings}=await resolvePhotoSubject({...selection,origin:NOMOS_RENDER_URL,signal});
-   const scene:PhotoFilmScene={subjectId,rings,baseRings,photoEdits,displayQuality:Number(selection.displayQuality??1)};
+   const {id:subjectId,rings,photoEdits,name,baseRings,baseIsos}=await resolvePhotoSubject({...selection,origin:NOMOS_RENDER_URL,signal});
+   const scene:PhotoFilmScene={subjectId,rings,baseRings,baseIsos,photoEdits,displayQuality:Number(selection.displayQuality??1)};
    await save(join(dir,'scene.json'),scene);
-   const draft:Draft={country:selection.country,name,edited:!!photoEdits.length,setting,script:{lines:{}}};
+   const draft:Draft={country:selection.country,name,edited:!!photoEdits.length,setting,referenceLayout,script:{lines:{}}};
    await ensureRiverStats(draft,scene,signal);
    draft.cityLabels=await renderReferences(scene,dir,signal);
    await prepareCharts(draft,scene,signal);
@@ -182,14 +206,19 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(needsRiverCalc){scene=await load(join(dir,'scene.json'));await ensureRiverStats(draft,scene,AbortSignal.timeout(90000),action==='read');}
   const riverBackfilled=needsRiverCalc;
   // Older drafts retain the original selection. Reuse any existing chart data.
-  const needsCharts=(!draft.terrainShares&&!draft.terrainWarning)||(!draft.landscapeShares&&!draft.landscapeWarning);
-  if(needsCharts&&(action==='fill'||action==='export'||action==='read'||['terrain','landscape'].includes(nextRound(draft.script)))){
+  if(action==='read'&&(a.stage==='divisions'||a.stage==='economy')&&!draft.divisionStats?.economy){
+   delete draft.divisionWarning;delete draft.regionalEconomyWarning;
+  }
+  if(action==='read'&&a.stage==='cities'&&!draft.cityStats)delete draft.cityWarning;
+  const needsCharts=(!draft.cityStats&&!draft.cityWarning)||(!draft.divisionStats?.economy&&!draft.divisionWarning&&!draft.regionalEconomyWarning)||(!draft.terrainShares&&!draft.terrainWarning)||(!draft.landscapeShares&&!draft.landscapeWarning);
+  if(needsCharts){
    scene??=await load(join(dir,'scene.json'));
    await prepareCharts(draft,scene,AbortSignal.timeout(90000));
   }
   const musicFile=(token:string)=>join(dir,identifier(token)+'.audio');
   if(action==='fill'){
    draft.script=fillRound(draft.script,a);
+   if(a.cityNames!==undefined)draft.cityStats=renameCities(draft.cityStats,a.cityNames);
    const key=roundKey(a.stage);
    if(key==='water'&&(a.rivers!==undefined||a.riverSource!==undefined)){
     draft.riverAutoFailed=false;
@@ -223,6 +252,8 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    scene.profile=makeProfile(draft.name,draft.script,await flagImage(draft.script.flag));
    scene.profile.riverEstimated=draft.script.riverEstimated;
    scene.profile.maxFlow=draft.maxFlow;
+   scene.profile.divisionStats=draft.divisionStats;
+   scene.profile.cityStats=draft.cityStats;
    scene.profile.terrainShares=draft.terrainShares;
    scene.profile.landscapeShares=draft.landscapeShares;
    const music={file:musicFile(draft.music.clipId),start:draft.music.start};
@@ -234,13 +265,36 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
     await save(file,draft);
    });
   }else if(action!=='read'&&action!=='status')throw Error('未知操作');
-  if(action==='fill'||action==='select_music'||riverBackfilled)await save(file,draft);
-  if(action==='fill'||action==='select_music')await rm(errFile,{force:true});
   const pending=nextRound(draft.script);
   const key=action==='read'&&a.stage!==undefined?roundKey(a.stage):pending;
+  // The old reference JPEGs baked the province fill into the map. Rebuild the
+  // set once before returning an affected image, preserving the user's text.
+  if(key&&key!=='complete'&&draft.referenceLayout!==referenceLayout){
+   if(occupied||filmBusy())throw Error('旧稿参考图需要刷新，请等待当前出图或导出任务结束');
+   const response=startJob(id,'preparing',async job=>{
+    const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
+    if(action==='fill')await save(file,draft);
+    const snapshot=scene??await load(join(dir,'scene.json'));
+    draft.cityLabels=await renderReferences(snapshot,dir,signal);
+    draft.referenceLayout=referenceLayout;
+    await save(file,draft);
+    if(action==='fill'||!failure)await rm(errFile,{force:true});
+   });
+   response.content[0]=json({session:id,state:'preparing',stage:key,pollSeconds:5,next:'正在更新旧稿参考图，请用 status 等待完成后再用 read 读取 '+key});
+   return response;
+  }
+  if(action==='fill'||action==='select_music'||riverBackfilled||needsCharts)await save(file,draft);
+  if(action==='fill'||action==='select_music')await rm(errFile,{force:true});
   const state=pending?'writing':draft.output?'done':draft.music?'ready':'music';
+  const divisions=draft.divisionStats;
+  const divisionHint=key==='divisions'&&divisions
+   ?`按 ${divisions.year} 年人口场估算，面积最大的是${divisions.largest.name}，人口最多的是${divisions.top[0].name}。分别写清当地特色，产业和地名另行核实。`:'';
+  const economy=divisions?.economy;
+  const economyHint=key==='economy'&&economy
+   ?(economy.count>1?`经济场积分最高为${economy.top[0].name}，最低为${economy.weakest.name}。`:'仅有一个区，省略省际比较。')+
+    (economy.count>1&&economy.highestPerCapita?`按 ${divisions!.year} 年人口场计算，人均经济场积分最高为${economy.highestPerCapita.name}。`:''):'';
   const content:unknown[]=[json({session:id,state,...draft,rivers:draft.script.rivers,riverSource:draft.script.riverSource,maxFlow:draft.maxFlow,riverEstimated:draft.script.riverEstimated,riverWarning:draft.riverWarning,round:key?rounds.indexOf(key)+1:undefined,stage:key,
-   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited):undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
+   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited)+divisionHint+economyHint:undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
    minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,
    durationSec:pending?undefined:filmTimeline(draft.script.markers as FilmMarkers).duration,
    context:writingContext(draft.edited),

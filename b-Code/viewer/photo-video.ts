@@ -18,17 +18,22 @@ function surface(){
 }
 
 const margin=Math.round(28*w/1920);
-function panel(ctx:CanvasRenderingContext2D,width:number,height:number){
+export const photoHudPanel={x:margin,y:Math.round(26*w/1920),width:708,paint:panel};
+function panel(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,width:number,height:number){
  ctx.save();
  ctx.shadowColor='rgba(19,25,22,.36)';ctx.shadowBlur=24;ctx.shadowOffsetY=8;
- ctx.fillStyle='rgba(249,245,233,.98)';ctx.fillRect(0,0,width,height);
+ ctx.fillStyle='#f9f5e9';ctx.fillRect(0,0,width,height);
  ctx.restore();
  ctx.strokeStyle='#282d27';ctx.lineWidth=2;ctx.strokeRect(0,0,width,height);
  ctx.strokeStyle='#a9874c';ctx.lineWidth=1;ctx.strokeRect(6,6,width-12,height-12);
- ctx.fillStyle='#977137';
- for(const x of [14,width-14])for(const y of [14,height-14]){
-  ctx.fillRect(x-2,y-2,4,4);
+ const inset=10,arm=10;
+ ctx.strokeStyle='rgba(140,107,50,.85)';ctx.lineWidth=1.5;
+ ctx.beginPath();
+ for(const sx of [1,-1])for(const sy of [1,-1]){
+  const x=sx>0?inset:width-inset,y=sy>0?inset:height-inset;
+  ctx.moveTo(x,y+sy*arm);ctx.lineTo(x,y);ctx.lineTo(x+sx*arm,y);
  }
+ ctx.stroke();
  ctx.textBaseline='middle';
  ctx.textAlign='left';
 }
@@ -39,6 +44,12 @@ const shareColors={
  水域:'#427eae',湿生植被:'#56b4a8',裸地:'#957463',冰雪:'#a4c6df',
 };
 function chapterChart(p:CountryProfile,stage:Stage){
+ if(stage==='divisions'&&p.divisionStats?.top.length)return {population:p.divisionStats,title:'一级行政区人口',height:54+34*p.divisionStats.top.length};
+ if(stage==='cities'&&p.cityStats?.top.length)return {population:p.cityStats,title:'连续城区人口',height:54+34*p.cityStats.top.length};
+ if(stage==='economy'&&p.divisionStats?.economy?.top.length){
+  const {top}=p.divisionStats.economy;
+  return {economic:top,height:54+34*top.length};
+ }
  if(stage==='water'&&p.rivers?.length)return {rivers:p.rivers,maxFlow:p.maxFlow,estimated:p.riverEstimated===true,height:50+32*p.rivers.length+(p.maxFlow?24:0)};
  if(stage==='terrain'&&p.terrainShares)return {shares:p.terrainShares,height:264,title:'地形占比',source:'高度场估算'};
  if(stage==='landscape'&&p.landscapeShares)return {
@@ -47,6 +58,34 @@ function chapterChart(p:CountryProfile,stage:Stage){
  };
 }
 type Chart=NonNullable<ReturnType<typeof chapterChart>>;
+type RankBar={name:string;value:number;label:string};
+function drawRankBars(ctx:CanvasRenderingContext2D,title:string,source:string,top:RankBar[]){
+ ctx.fillStyle='#302d23';ctx.font=nomosFont(27,600);
+ ctx.fillText(title,64,38,316);
+ ctx.fillStyle='#765934';ctx.font=nomosFont(21);ctx.textAlign='right';
+ ctx.fillText(source,654,38,263);
+ ctx.font=nomosFont(25);
+ const start=114+Math.min(238,Math.max(...top.map(d=>ctx.measureText(d.name).width)));
+ const span=539-start;
+ top.forEach(({name,value,label},i)=>{
+  const y=77+i*34;
+  ctx.fillStyle='#765934';ctx.font=nomosFont(23);ctx.fillText(String(i+1),81,y);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(25);ctx.fillText(name,start-16,y,start-114);
+  ctx.fillStyle='#e4dfce';ctx.fillRect(start,y-10,span,20);
+  ctx.fillStyle=i?'#36756b':'#ab542c';
+  ctx.fillRect(start,y-10,span*value/top[0].value,20);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(26,600);ctx.fillText(label,654,y,105);
+ });
+ ctx.textAlign='left';
+}
+function drawPopulationChart(ctx:CanvasRenderingContext2D,title:string,{year,top}:{year:number;top:{name:string;population:number}[]}){
+ const unit=top[0].population>=100000?10000:1;
+ drawRankBars(ctx,title+'（'+(unit===1?'人':'万人')+'）','GHS-POP · '+year+' 年估算',top.map(({name,population})=>{
+  const value=population/unit;
+  const label=unit===1?String(Math.max(1,Math.round(value))):value<.1?'<0.1':String(Number(value.toFixed(1)));
+  return {name,value,label};
+ }));
+}
 function drawRiverChart(ctx:CanvasRenderingContext2D,rivers:CountryProfile['rivers'],chart:Extract<Chart,{rivers?:unknown}>){
  const international='#326e9a',domestic='#ad572d';
  ctx.fillStyle='#302d23';ctx.font=nomosFont(25,600);
@@ -78,7 +117,7 @@ function drawRiverChart(ctx:CanvasRenderingContext2D,rivers:CountryProfile['rive
  });
  ctx.textAlign='left';
 }
-function drawAreaChart(ctx:CanvasRenderingContext2D,chart:Chart){
+function drawAreaChart(ctx:CanvasRenderingContext2D,chart:Extract<Chart,{shares:unknown}>){
  const {shares,height,title,source,credits}=chart;
  const cx=180,cy=151,r=109;
  let angle=-Math.PI/2;
@@ -109,7 +148,7 @@ function drawAreaChart(ctx:CanvasRenderingContext2D,chart:Chart){
 
 // Fade each panel as a single image, keeping the flag, paper and text together.
 function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
- const width=708,pad=44,lineHeight=55;
+ const {width}=photoHudPanel,pad=44,lineHeight=55;
  const introSpacing=46;
  const introHeight=189+(p.introduction.length-1)*introSpacing+43;
  const chapterHeight=(stage:Stage,lines:string[])=>lines.length*lineHeight+68+(chapterChart(p,stage)?.height??0);
@@ -148,7 +187,7 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
  function title(stage:Exclude<Stage,'complete'>,y:number,alpha:number){
   ctx.save();ctx.globalAlpha=alpha;
   ctx.fillStyle='#302d23';ctx.font=nomosFont(52,600);
-  ctx.textAlign='center';ctx.fillText(layerNames[stage],111,y);
+  ctx.textAlign='center';ctx.fillText(layerNames[stage],width/2,y);
   ctx.restore();
  }
  function paragraph(stage:Stage,lines:string[],alpha:number,offset:number){
@@ -157,7 +196,10 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   ctx.translate(0,offset);
   const chart=chapterChart(p,stage);
   if(chart){
-   if('rivers' in chart)drawRiverChart(ctx,chart.rivers,chart);
+   if('population' in chart)drawPopulationChart(ctx,chart.title,chart.population);
+   else if('economic' in chart)drawRankBars(ctx,'一级行政区经济占比','经济场积分 · 全国占比',
+    chart.economic.map(({name,percent})=>({name,value:percent,label:percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%'})));
+   else if('rivers' in chart)drawRiverChart(ctx,chart.rivers,chart);
    else drawAreaChart(ctx,chart);
    ctx.fillStyle='#b49762';ctx.fillRect(64,chart.height+25,592,1);
    ctx.translate(0,chart.height);
@@ -178,8 +220,8 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   begin();
   let height=110;
   if(f.mode==='peel'&&f.stage!=='complete'){
-   panel(ctx,222,height);
-   ctx.beginPath();ctx.rect(12,10,198,height-20);ctx.clip();
+   panel(ctx,width,height);
+   ctx.beginPath();ctx.rect(12,10,width-24,height-20);ctx.clip();
    if(f.previous!=='complete')title(f.previous,57-64*f.textOpacity,f.previousOpacity);
    title(f.stage,57+64*(1-f.textOpacity),f.textOpacity);
   }else{
@@ -188,9 +230,8 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
    const oldHeight=before?chapterHeight(f.previous,before):height;
    const newHeight=after?chapterHeight(f.stage,after):oldHeight;
    height=oldHeight+(newHeight-oldHeight)*f.resize;
-   const span=before?width:222+(width-222)*f.resize;
-   panel(ctx,span,height);
-   ctx.beginPath();ctx.rect(12,10,span-24,height-20);ctx.clip();
+   panel(ctx,width,height);
+   ctx.beginPath();ctx.rect(12,10,width-24,height-20);ctx.clip();
    ctx.save();ctx.globalAlpha=before?1:f.resize;
    ctx.fillStyle='#a17d40';ctx.fillRect(34,38,4,height-76);
    ctx.restore();
@@ -449,7 +490,8 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   if(!drawNotes||!profile||!timeline||!shotAt)throw Error('缺少视频介绍');
   const frame=filmFrame(time,timeline);
   const shot=shotAt(time);
-  if(frame.focus&&(shot.camera!==camera||frame.focus.opacity>0)){
+  // Keep the thematic layer visible on the return after the last label fades.
+  if(frame.mode==='explain'&&(shot.camera!==camera||frame.focus?.opacity)){
    await renderFocus(frame,shot);
   }else if(shot.camera!==camera){
    await render(standard,shot);
@@ -467,7 +509,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
   drawNotes(ctx,frame);
   const {x,y,scale}=shot.camera;
   const ground=hudGroundScale(scale,mercatorToLonLat(x,y).lat);
-  drawMapHud(ctx,shot.camera,w,frame.hudTime,0,ground,profile.name,logo);
+  drawMapHud(ctx,shot.camera,w,frame.hudTime,0,ground,profile.name,logo,photoHudPanel);
  }
  return {renderAt,cityLabels,reference(stage:Stage){
   if(!stages.includes(stage)||stage==='blank')throw Error('无效的参考图层');

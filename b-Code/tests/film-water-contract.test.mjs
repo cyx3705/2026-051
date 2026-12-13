@@ -11,8 +11,8 @@ async function loadTs(relativePath){
 const {fillRound,nextRound}=await loadTs('../contracts/film-script.ts');
 const longLines=()=>Array(6).fill('河流排名按照最终选区的水系边界计算');
 const markers=[
- {name:'河口',detail:'主河流入附近海湾',lon:10,lat:20},
- {name:'上游河谷',detail:'支流在此汇入干流',lon:12,lat:22},
+ {name:'主河入海口',detail:'河流在这里注入海湾，河口两岸分布着大片湿地。',lon:10,lat:20},
+ {name:'上游河谷汇流处',detail:'支流在这里汇入干流，河道沿着山谷向南延伸。',lon:12,lat:22},
 ];
 const baseScript=()=>({nativeName:'测试国',flag:'de',lines:{
  complete:['这是一个位于河流与山地之间的测试国家。'.repeat(3)],
