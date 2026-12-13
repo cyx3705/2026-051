@@ -69,7 +69,7 @@
     },
     {
       "name": "NomosData 本地数据包 (2026-050-NomosData b-Data/)",
-      "purpose": "通过 NOMOS_DATA_DIR 或同级目录提供事件场、历史区域场、实测单帧高程与高程预测检查点"
+      "purpose": "提供历史区域与连续场数据；水文轮使用具名河线和 HydroRIVERS v1.0 候选关联，按最终选区重算境内长度与可用平均流量，缺失字段不推测"
     },
     {
       "name": "Node.js 24 + TypeScript 5.9 + esbuild + Playwright",
@@ -78,6 +78,10 @@
     {
       "name": "Python 3 + PyTorch CUDA",
       "purpose": "120 米前馈高程超分推理与模型训练"
+    },
+    {
+      "purpose": "自动水文排名与境内流量估算。长度/跨境属性按最终疆界取样估算；仅可用境内reach显示流量，空数据返回警告且不表示无河。",
+      "name": "NomosData named-rivers.geojson + HydroRIVERS v1.0"
     }
   ],
   "contextExclusions": [

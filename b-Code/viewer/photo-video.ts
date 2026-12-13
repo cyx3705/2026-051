@@ -4,7 +4,7 @@ import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图�
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
 import {photoMap} from './photo-map.js';
 import {photoOwnership} from '../contracts/country-photo.js';
-import {photoFilm,stages,filmLayers,layerNames,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
+import {photoFilm,stages,chapters,filmLayers,layerNames,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
 
 const {width:w,height:h}=photoFilm;
 // Match the viewer's settled exposure at each pose, independent of render order and speed.
@@ -33,15 +33,89 @@ function panel(ctx:CanvasRenderingContext2D,width:number,height:number){
  ctx.textAlign='left';
 }
 
+const shareColors={
+ 平原:'#438475',丘陵:'#d39d43',山地:'#a45238',高原:'#66648e',
+ 农田:'#d39d43',林地:'#377560',建设用地:'#a45238',草灌地:'#98a957',
+ 水域:'#427eae',湿生植被:'#56b4a8',裸地:'#957463',冰雪:'#a4c6df',
+};
+function chapterChart(p:CountryProfile,stage:Stage){
+ if(stage==='water'&&p.rivers?.length)return {rivers:p.rivers,maxFlow:p.maxFlow,estimated:p.riverEstimated===true,height:50+32*p.rivers.length+(p.maxFlow?24:0)};
+ if(stage==='terrain'&&p.terrainShares)return {shares:p.terrainShares,height:264,title:'地形占比',source:'高度场估算'};
+ if(stage==='landscape'&&p.landscapeShares)return {
+  shares:p.landscapeShares,height:340,title:'景观占比',source:'2024 遥感估算',
+  credits:['Sentinel-2 · CC BY 4.0','Impact Observatory','Microsoft · Esri'],
+ };
+}
+type Chart=NonNullable<ReturnType<typeof chapterChart>>;
+function drawRiverChart(ctx:CanvasRenderingContext2D,rivers:CountryProfile['rivers'],chart:Extract<Chart,{rivers?:unknown}>){
+ const international='#326e9a',domestic='#ad572d';
+ ctx.fillStyle='#302d23';ctx.font=nomosFont(25,600);
+ ctx.fillText(chart.estimated?'境内河长估算（公里）':'境内河长（公里）',64,38,278);
+ if(chart.maxFlow){
+  ctx.font=nomosFont(19);ctx.fillStyle='#765934';
+  const flow=Number(chart.maxFlow.flowCms.toPrecision(3));
+  ctx.fillText(`已匹配河段中年均流量最高 · ${chart.maxFlow.name} ${flow} m³/s（模型估算）`,64,66,590);
+ }
+ ctx.font=nomosFont(25);
+ for(const [i,label] of ['国际河流','国内河流'].entries()){
+  const x=370+i*135;
+  ctx.fillStyle=i?domestic:international;ctx.fillRect(x,29,17,17);
+  ctx.fillStyle='#272e29';ctx.fillText(label,x+23,38);
+ }
+ ctx.font=nomosFont(27);
+ const start=114+Math.min(226,Math.max(...rivers.map(r=>ctx.measureText(r.name).width)));
+ const span=548-start;
+ ctx.textAlign='right';
+ rivers.forEach(({name,km,international:crosses},i)=>{
+  const y=(chart.maxFlow?95:70)+i*32;
+  ctx.fillStyle='#765934';ctx.font=nomosFont(23);ctx.fillText(String(i+1),81,y);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(27);ctx.fillText(name,start-16,y,start-114);
+  ctx.fillStyle='#e4dfce';ctx.fillRect(start,y-9,span,18);
+  ctx.fillStyle=crosses?international:domestic;
+  ctx.fillRect(start,y-9,span*km/rivers[0].km,18);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(27,600);
+  ctx.fillText(km<.1?'<0.1':String(Math.round(km*10)/10),654,y,96);
+ });
+ ctx.textAlign='left';
+}
+function drawAreaChart(ctx:CanvasRenderingContext2D,chart:Chart){
+ const {shares,height,title,source,credits}=chart;
+ const cx=180,cy=151,r=109;
+ let angle=-Math.PI/2;
+ for(const {name,percent} of shares){
+  if(!percent)continue;
+  const end=angle+percent*Math.PI/50;
+  ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,r,angle,end);ctx.closePath();
+  ctx.fillStyle=shareColors[name];ctx.fill();
+  angle=end;
+ }
+ ctx.font=nomosFont(33,600);ctx.fillStyle='#302d23';ctx.fillText(title,338,60);
+ ctx.font=nomosFont(25);ctx.fillStyle='#765934';ctx.textAlign='right';ctx.fillText(source,650,60,165);
+ if(credits){
+  ctx.font=nomosFont(19);ctx.textAlign='center';
+  credits.forEach((s,i)=>ctx.fillText(s,cx,287+i*25,238));
+ }
+ const gap=Math.min(45,(height-95)/Math.max(1,shares.length-1));
+ const middle=(height+109)/2;
+ shares.forEach(({name,percent},i)=>{
+  const y=middle+(i-(shares.length-1)/2)*gap;
+  ctx.fillStyle=shareColors[name];ctx.fillRect(340,y-11,22,22);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(gap<40?29:32,percent===shares[0].percent?600:400);
+  ctx.textAlign='left';ctx.fillText(name,382,y);
+  ctx.textAlign='right';ctx.fillText(percent.toFixed(1)+'%',650,y);
+ });
+ ctx.textAlign='left';
+}
+
 // Fade each panel as a single image, keeping the flag, paper and text together.
 function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
  const width=708,pad=44,lineHeight=55;
  const introSpacing=46;
  const introHeight=189+(p.introduction.length-1)*introSpacing+43;
- const chapterHeight=(lines:string[])=>lines.length*lineHeight+68;
+ const chapterHeight=(stage:Stage,lines:string[])=>lines.length*lineHeight+68+(chapterChart(p,stage)?.height??0);
  const paper=document.createElement('canvas');
  paper.width=width+2*pad;
- paper.height=Math.max(introHeight,...Object.values(p.chapters).map(chapterHeight))+2*pad;
+ paper.height=Math.max(introHeight,...chapters.map(stage=>chapterHeight(stage,p.chapters[stage])))+2*pad;
  const ctx=paper.getContext('2d')!;
  function begin(){
   ctx.clearRect(0,0,paper.width,paper.height);
@@ -77,13 +151,21 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   ctx.textAlign='center';ctx.fillText(layerNames[stage],111,y);
   ctx.restore();
  }
- function paragraph(lines:string[],alpha:number,offset:number){
+ function paragraph(stage:Stage,lines:string[],alpha:number,offset:number){
   if(!alpha)return;
   ctx.save();ctx.globalAlpha=alpha;
+  ctx.translate(0,offset);
+  const chart=chapterChart(p,stage);
+  if(chart){
+   if('rivers' in chart)drawRiverChart(ctx,chart.rivers,chart);
+   else drawAreaChart(ctx,chart);
+   ctx.fillStyle='#b49762';ctx.fillRect(64,chart.height+25,592,1);
+   ctx.translate(0,chart.height);
+  }
   lines.forEach((line,i)=>{
    ctx.font=nomosFont(35,i===0?600:400);
    ctx.fillStyle=i===0?'#60441e':'#272e29';
-   ctx.fillText(line,64,64+i*lineHeight+offset,width-98);
+   ctx.fillText(line,64,64+i*lineHeight,width-98);
   });
   ctx.restore();
  }
@@ -103,8 +185,8 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   }else{
    const before=f.previous==='blank'||f.previous==='complete'?null:p.chapters[f.previous];
    const after=f.stage==='complete'||f.stage==='blank'?null:p.chapters[f.stage];
-   const oldHeight=before?chapterHeight(before):height;
-   const newHeight=after?chapterHeight(after):oldHeight;
+   const oldHeight=before?chapterHeight(f.previous,before):height;
+   const newHeight=after?chapterHeight(f.stage,after):oldHeight;
    height=oldHeight+(newHeight-oldHeight)*f.resize;
    const span=before?width:222+(width-222)*f.resize;
    panel(ctx,span,height);
@@ -112,9 +194,9 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
    ctx.save();ctx.globalAlpha=before?1:f.resize;
    ctx.fillStyle='#a17d40';ctx.fillRect(34,38,4,height-76);
    ctx.restore();
-   if(before)paragraph(before,f.previousOpacity,-14*(1-f.previousOpacity));
+   if(before)paragraph(f.previous,before,f.previousOpacity,-14*(1-f.previousOpacity));
    else title('blank',57-14*(1-f.previousOpacity),f.previousOpacity);
-   if(after)paragraph(after,f.textOpacity,14*(1-f.textOpacity));
+   if(after)paragraph(f.stage,after,f.textOpacity,14*(1-f.textOpacity));
   }
   place(out,h-margin-height+16*(1-f.noteOpacity),f.noteOpacity);
  };
@@ -145,6 +227,8 @@ function sweep(ctx:CanvasRenderingContext2D,outline:Path2D,from:number,to:number
  ctx.restore();
 }
 
+const markerHeight=164,markerGap=48;
+const markerNameFont=nomosFont(37,600),markerDetailFont=nomosFont(29);
 function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame>,globe:GlobeCamera,pose:GlobeFrame){
  const focus=f.focus;
  if(!focus?.point||!focus.opacity||f.stage==='complete')return;
@@ -152,33 +236,37 @@ function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame
  if(!target.visible)return;
  // A distant next stop can be outside the current zoom or under the caption cards.
  // Point towards it from the edge until the actual site comes into view.
- const p={x:Math.max(800,Math.min(w-40,target.x)),y:Math.max(202,Math.min(h-40,target.y))};
+ const top=-markerHeight-markerGap;
+ const p={x:Math.max(800,Math.min(w-40,target.x)),y:Math.max(36-top,Math.min(h-40,target.y))};
  const dx=target.x-p.x,dy=target.y-p.y;
  const angle=dx||dy?Math.atan2(dy,dx):undefined;
  const title=layerNames[focus.layer]+'  '+(focus.index+1)+' / '+focus.count;
+ const {name,detail}=focus.point;
  ctx.save();
- ctx.font=nomosFont(37,600);
- const width=Math.max(214,Math.ceil(ctx.measureText(focus.point.name).width)+58);
+ ctx.font=markerNameFont;
+ const nameWidth=ctx.measureText(name).width;
+ ctx.font=markerDetailFont;
+ const width=Math.min(720,Math.max(230,Math.ceil(Math.max(nameWidth,ctx.measureText(detail).width))+58));
  ctx.restore();
  const left=Math.min(62,w-40-width-p.x);
- const top=-166;
- return {p,title,width,name:focus.point.name,opacity:focus.opacity,left,top,angle};
+ return {p,title,width,name,detail,opacity:focus.opacity,left,top,angle};
 }
 function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<typeof markerLayout>>){
- const {p,title,width,name,opacity,left,top,angle}=marker;
+ const {p,title,width,name,detail,opacity,left,top,angle}=marker;
  ctx.save();
  ctx.globalAlpha=opacity;
  ctx.translate(p.x,p.y);
- ctx.font=nomosFont(37,600);
+ ctx.font=markerNameFont;
  ctx.shadowColor='rgba(10,18,14,.58)';ctx.shadowBlur=14;
  ctx.strokeStyle='#fff2c8';ctx.lineWidth=4;
- ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.max(left+18,Math.min(left+width-18,0)),top+96);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.max(left+18,Math.min(left+width-18,0)),top+markerHeight);ctx.stroke();
  ctx.fillStyle='#253b34';
- ctx.fillRect(left,top,width,118);
+ ctx.fillRect(left,top,width,markerHeight);
  ctx.shadowBlur=0;
- ctx.strokeStyle='#e5c481';ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,width-2,116);
+ ctx.strokeStyle='#e5c481';ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,width-2,markerHeight-2);
  ctx.textAlign='left';ctx.textBaseline='middle';
  ctx.fillStyle='#fff9e8';ctx.fillText(name,left+27,top+77,width-54);
+ ctx.font=markerDetailFont;ctx.fillStyle='#e2ece2';ctx.fillText(detail,left+27,top+126,width-54);
  ctx.font=nomosFont(24);ctx.fillStyle='#efd398';ctx.fillText(title,left+27,top+30);
  ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);
  ctx.fillStyle='#9b3925';ctx.fill();ctx.strokeStyle='#fff4d0';ctx.lineWidth=5;ctx.stroke();
@@ -351,7 +439,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal){
     // Leave room for the city's text on either side of its map anchor.
     const dx=p.x-marker.p.x,dy=p.y-marker.p.y;
     const nearPin=dy>=-94&&dy<52&&Math.abs(dx)<190;
-    const nearTitle=dy>=marker.top-32&&dy<marker.top+150&&dx>marker.left-165&&dx<marker.left+marker.width+165;
+    const nearTitle=dy>=marker.top-32&&dy<marker.top+markerHeight+32&&dx>marker.left-165&&dx<marker.left+marker.width+165;
     return nearPin||nearTitle?0:1;
    },
   });

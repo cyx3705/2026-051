@@ -24,9 +24,21 @@ export function filmLayers(stage:Stage){
   traffic:false,divides:false,events:false,terrainPrediction:false as const,
  };
 }
-export interface FilmMarker {name:string;lon:number;lat:number}
+export interface FilmCity {name:string;lon:number;lat:number}
+export interface FilmMarker extends FilmCity {detail:string}
 export type FilmMarkers=Record<Chapter,FilmMarker[]>;
+export type TerrainKind='平原'|'丘陵'|'山地'|'高原';
+export interface TerrainShare {name:TerrainKind;percent:number}
+export type LandscapeKind='水域'|'林地'|'湿生植被'|'农田'|'建设用地'|'裸地'|'冰雪'|'草灌地';
+export interface LandscapeShare {name:LandscapeKind;percent:number}
+export interface FilmRiver {name:string;km:number;international:boolean;riverId?:string;lon?:number;lat?:number;flowCms?:number}
+export interface FilmRiverFlow {name:string;lon:number;lat:number;flowCms:number}
 export interface CountryProfile {
+ rivers:FilmRiver[];
+ riverEstimated?:boolean;
+ maxFlow?:FilmRiverFlow;
+ terrainShares?:TerrainShare[];
+ landscapeShares?:LandscapeShare[];
  markers:FilmMarkers;
  name:string;
  nativeName:string;
@@ -36,7 +48,6 @@ export interface CountryProfile {
  introduction:string[];
  chapters:Record<Chapter,string[]>;
 }
-export type FilmCity=FilmMarker;
 export interface PhotoFilmScene {
  profile?:CountryProfile;
  photoEdits?:PhotoEdit[];

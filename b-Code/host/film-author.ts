@@ -5,6 +5,9 @@ import {createRequire} from 'node:module';
 import {parseCountryPhotoRequest,isCustomPhotoCountry} from '../contracts/country-photo.js';
 import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,authorNote,nextRound,minChars,lineLimit,fillRound,makeProfile,type FilmScript,type Round} from '../contracts/film-script.js';
 import {economyShares,type EconomyShare} from './film-economy.js';
+import {terrainShares} from './film-terrain.js';
+import {landscapeShares} from './film-landscape.js';
+import {riverStats} from './film-rivers.js';
 import {videoPath,filmTimeline,checkMarkerView,markerSeconds,type FilmMarkers,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 import {resolvePhotoSubject} from './country-photo.js';
@@ -20,6 +23,9 @@ const json=(data:unknown)=>({type:'text',text:JSON.stringify(data)});
 type Draft={name:string;country:string;edited:boolean;script:FilmScript;
  setting?:string;notes?:Partial<Record<Round,string>>;cityLabels?:FilmCity[];
  economyShares?:EconomyShare[];economyWarning?:string;
+ terrainShares?:Awaited<ReturnType<typeof terrainShares>>;terrainWarning?:string;
+ landscapeShares?:Awaited<ReturnType<typeof landscapeShares>>;landscapeWarning?:string;
+ maxFlow?:Awaited<ReturnType<typeof riverStats>>['maxFlow'];riverWarning?:string;riverFlowAttempted?:boolean;riverAutoFailed?:boolean;
  music?:{track:string;start:number;clipId:string};output?:string};
 type Job={state:'preparing'|'exporting';progress:number;abort:AbortController};
 const jobs=new Map<string,Job>();
@@ -31,9 +37,67 @@ async function save(file:string,data:unknown){
  await writeFile(tmp,JSON.stringify(data));
  await rename(tmp,file);
 }
+async function ensureRiverStats(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal,retryFailed=false){
+ if(draft.script.rivers!==undefined){
+  const missingSource=!draft.script.riverSource;
+  if(missingSource){
+   draft.script.riverSource='已保存的作者河长排名；原稿未记录资料来源。';
+   draft.riverWarning='旧稿已有手填河长排名，但未保存来源；请核对后再引用。';
+  }
+  if(draft.riverAutoFailed&&!retryFailed)return;
+  if((!draft.maxFlow&&!draft.riverFlowAttempted)||(draft.riverAutoFailed&&retryFailed)){
+   draft.riverFlowAttempted=true;
+   try{
+    const result=await riverStats(scene,signal);draft.maxFlow??=result.maxFlow;draft.riverAutoFailed=false;
+    if(draft.script.riverEstimated){draft.script.rivers=result.rivers;draft.script.riverSource=result.source;}
+    if(missingSource)draft.riverWarning='旧稿已有手填河长排名，但未保存来源；请核对后再引用。';
+    else if(result.rivers.length===0)draft.riverWarning='当前选区未得到具名河线样本；这不表示境内无河。';
+    else if(!draft.maxFlow)draft.riverWarning='没有可用的境内平均流量记录，未显示流量数值。';
+    else delete draft.riverWarning;
+   }catch(error){signal.throwIfAborted();draft.riverAutoFailed=true;console.warn('境内平均流量估算不可用',error);draft.riverWarning='NomosData 境内流量估算不可用；未生成流量结论。';}
+  }
+  return;
+ }
+ draft.riverFlowAttempted=true;
+ try{
+  const result=await riverStats(scene,signal);
+  draft.script.rivers=result.rivers;
+  draft.script.riverSource=result.source;
+  draft.script.riverEstimated=true;
+  draft.maxFlow=result.maxFlow;
+  draft.riverAutoFailed=false;
+  if(result.rivers.length===0)draft.riverWarning='当前选区未得到具名河线样本；这不表示境内无河。';
+  else if(!result.maxFlow)draft.riverWarning='没有可用的境内平均流量记录，未显示流量数值。';
+  else delete draft.riverWarning;
+ }catch(error){
+  signal.throwIfAborted();
+  console.warn('境内河流估算不可用',error);
+  draft.script.rivers=[];
+  draft.script.riverSource='NomosData 境内河流估算不可用；没有生成无河结论。';
+  draft.script.riverEstimated=true;
+  delete draft.maxFlow;draft.riverAutoFailed=true;
+  draft.riverWarning='NomosData 河流数据或最终疆界匹配不可用，当前未生成河流排名或流量结论。请勿据此声称境内无河。可稍后重试或用核实资料手动更正。';
+ }
+}
 async function load(file:string){
  try{return JSON.parse(await readFile(file,'utf8'));}
  catch{throw Error('找不到选区或草稿，请核对编号或重新开始');}
+}
+async function prepareCharts(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal){
+ if(!draft.terrainShares&&!draft.terrainWarning)try{
+  draft.terrainShares=await terrainShares(scene,signal);
+ }catch(error){
+  signal.throwIfAborted();
+  console.warn('地形占比计算失败',error);
+  draft.terrainWarning='高度场不可用或境内样本不足，本轮不绘制饼图。请勿推测各类地形占比。';
+ }
+ if(!draft.landscapeShares&&!draft.landscapeWarning)try{
+  draft.landscapeShares=await landscapeShares(scene,signal);
+ }catch(error){
+  signal.throwIfAborted();
+  console.warn('景观占比计算失败',error);
+  draft.landscapeWarning='景观分类源图不可用或境内样本不足，本轮不绘制饼图。请勿推测各类景观占比。';
+ }
 }
 async function flagImage(flag:FilmScript['flag']){
  if(typeof flag!=='string')return;
@@ -79,7 +143,9 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    const scene:PhotoFilmScene={subjectId,rings,baseRings,photoEdits,displayQuality:Number(selection.displayQuality??1)};
    await save(join(dir,'scene.json'),scene);
    const draft:Draft={country:selection.country,name,edited:!!photoEdits.length,setting,script:{lines:{}}};
+   await ensureRiverStats(draft,scene,signal);
    draft.cityLabels=await renderReferences(scene,dir,signal);
+   await prepareCharts(draft,scene,signal);
    if(draft.edited){
     try{
      draft.economyShares=await economyShares(subjectId,photoEdits,signal);
@@ -110,12 +176,28 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const failure=await readFile(errFile,'utf8').then(s=>JSON.parse(s).message).catch(()=>undefined);
   if(failure&&action==='status')throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
   const draft:Draft=await load(file);
+  const hadRiverData=draft.script.rivers!==undefined;
+  let scene:PhotoFilmScene|undefined;
+  const needsRiverCalc=!hadRiverData||(!draft.maxFlow&&!draft.riverFlowAttempted)||Boolean(draft.riverAutoFailed&&action==='read');
+  if(needsRiverCalc){scene=await load(join(dir,'scene.json'));await ensureRiverStats(draft,scene,AbortSignal.timeout(90000),action==='read');}
+  const riverBackfilled=needsRiverCalc;
+  // Older drafts retain the original selection. Reuse any existing chart data.
+  const needsCharts=(!draft.terrainShares&&!draft.terrainWarning)||(!draft.landscapeShares&&!draft.landscapeWarning);
+  if(needsCharts&&(action==='fill'||action==='export'||action==='read'||['terrain','landscape'].includes(nextRound(draft.script)))){
+   scene??=await load(join(dir,'scene.json'));
+   await prepareCharts(draft,scene,AbortSignal.timeout(90000));
+  }
   const musicFile=(token:string)=>join(dir,identifier(token)+'.audio');
   if(action==='fill'){
    draft.script=fillRound(draft.script,a);
    const key=roundKey(a.stage);
+   if(key==='water'&&(a.rivers!==undefined||a.riverSource!==undefined)){
+    draft.riverAutoFailed=false;
+    if(draft.maxFlow)delete draft.riverWarning;
+    else draft.riverWarning='河长排名已按手动来源更正，但境内可用平均流量记录缺失。';
+   }
    if(key!=='complete'){
-    const scene:PhotoFilmScene=await load(join(dir,'scene.json'));
+    scene??=await load(join(dir,'scene.json'));
     checkMarkerView(scene.rings,draft.script.markers![key]!);
    }
    const note=authorNote(a.notes);
@@ -124,7 +206,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    if(a.stage==='complete')await flagImage(draft.script.flag);
    delete draft.output;
   }else if(action==='select_music'){
-   if(nextRound(draft.script))throw Error('请先完成七轮文案和六层标注');
+   if(nextRound(draft.script))throw Error('请先完成七轮文案、六层标注和水文河长数据');
    const clipId=identifier(a.clipId);
    const r=await fetch(NOMOS_RENDER_URL+'/host/music/'+clipId,{redirect:'error',signal:AbortSignal.timeout(30000)});
    if(!r.ok||!r.headers.has('x-nomos-track'))throw Error('请先通过 nomos_music 试听，取得有效 clipId');
@@ -136,9 +218,13 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    await writeFile(musicFile(clipId),data);
    draft.music={track,start,clipId};delete draft.output;
   }else if(action==='export'){
-   if(!draft.music||nextRound(draft.script))throw Error('需要完成全部介绍、六层标注并试听选曲后才能导出');
-   const scene:PhotoFilmScene=await load(join(dir,'scene.json'));
+   if(!draft.music||nextRound(draft.script))throw Error('需要完成全部介绍、六层标注、水文河长数据并试听选曲后才能导出');
+   scene??=await load(join(dir,'scene.json'));
    scene.profile=makeProfile(draft.name,draft.script,await flagImage(draft.script.flag));
+   scene.profile.riverEstimated=draft.script.riverEstimated;
+   scene.profile.maxFlow=draft.maxFlow;
+   scene.profile.terrainShares=draft.terrainShares;
+   scene.profile.landscapeShares=draft.landscapeShares;
    const music={file:musicFile(draft.music.clipId),start:draft.music.start};
    const code=isCustomPhotoCountry(draft.country)?'CUS':draft.country;
    await rm(errFile,{force:true});
@@ -148,18 +234,18 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
     await save(file,draft);
    });
   }else if(action!=='read'&&action!=='status')throw Error('未知操作');
-  if(action==='fill'||action==='select_music'){
-   await save(file,draft);await rm(errFile,{force:true});
-  }
+  if(action==='fill'||action==='select_music'||riverBackfilled)await save(file,draft);
+  if(action==='fill'||action==='select_music')await rm(errFile,{force:true});
   const pending=nextRound(draft.script);
   const key=action==='read'&&a.stage!==undefined?roundKey(a.stage):pending;
   const state=pending?'writing':draft.output?'done':draft.music?'ready':'music';
-  const content:unknown[]=[json({session:id,state,...draft,round:key?rounds.indexOf(key)+1:undefined,stage:key,
+  const content:unknown[]=[json({session:id,state,...draft,rivers:draft.script.rivers,riverSource:draft.script.riverSource,maxFlow:draft.maxFlow,riverEstimated:draft.script.riverEstimated,riverWarning:draft.riverWarning,round:key?rounds.indexOf(key)+1:undefined,stage:key,
    title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited):undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
    minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,
    durationSec:pending?undefined:filmTimeline(draft.script.markers as FilmMarkers).duration,
    context:writingContext(draft.edited),
-   next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，六个讲解图层另传 markers，notes 留依据和设定。':state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
+   next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，六个讲解图层另传 markers（含小字解释 detail），notes 留依据和设定。'+
+    (pending==='water'?'河长和可用流量已自动按最终选区估算；无需手填。仅在核实后用 rivers 与 riverSource 更正。注意 riverWarning。已有正文和标注时可只更新图表。':'仅补标注时重传本层完整 markers 即可。'):state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
    download:draft.output?'/modes/country-photo/api'+videoPath+'/'+draft.output:undefined,
    file:draft.output?join(EXPORTS,draft.output):undefined})];
   if(key)content.push({type:'image',mimeType:'image/jpeg',data:(await readFile(join(dir,key+'.jpg'))).toString('base64')});

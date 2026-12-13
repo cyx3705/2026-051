@@ -9,6 +9,7 @@ interface FilmOptions {
  width:number;height:number;duration:number;fps:number;
  path:string;filename:string;
  music?:{file:string;start:number};
+ metadata?:{comment:string};
  frameFormat?:'jpeg'|'png';
  prepare(page:Page):Promise<void>;
 }
@@ -45,7 +46,8 @@ export async function encodeVideo(options:FilmOptions,signal:AbortSignal,progres
    const encoder=spawn('ffmpeg',['-loglevel','error','-f','image2pipe','-framerate',String(fps),'-vcodec',format==='jpeg'?'mjpeg':'png','-i','-',
      ...(music?['-stream_loop','-1','-ss',String(music.start),'-i',music.file,'-map','0:v','-map','1:a:0','-t',String(duration),
        '-af','afade=t=in:d=1.5,afade=t=out:st='+(duration-2)+':d=2','-c:a','aac','-b:a','192k']:['-an']),
-     '-c:v','libx264','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',tmp],{windowsHide:true});
+     '-c:v','libx264','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',
+     ...(options.metadata?['-metadata',`comment=${options.metadata.comment}`]:[]),tmp],{windowsHide:true});
    let details='';
    encoder.stderr.on('data',b=>details=(details+b).slice(-2000));
    encoder.stdin.on('error',()=>{});

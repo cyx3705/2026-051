@@ -17,10 +17,17 @@ const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
 const {photoFilm:format,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
 const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,authorNote}=await loadTs('../contracts/film-script.ts');
-const {gridRows,integrate}=await loadTs('../host/film-economy.ts');
+const {gridRows,selectionRows,areaPercentages}=await loadTs('../host/film-grid.ts');
+const {integrate}=await loadTs('../host/film-economy.ts');
+const {measureTerrain,terrainKind}=await loadTs('../host/film-terrain.ts');
+const {decodeLandscape,measureLandscape}=await loadTs('../host/film-landscape.ts');
 
-const points=[{name:'柏林',lon:13.4,lat:52.52},{name:'汉堡',lon:10,lat:53.55}];
+const points=[{name:'柏林',detail:'德国首都，也是一个联邦州',lon:13.4,lat:52.52},{name:'汉堡',detail:'易北河上的港口城市',lon:10,lat:53.55}];
 const markers=Object.fromEntries(chapters.map(stage=>[stage,points]));
+const riverData={
+ rivers:Array.from({length:8},(_,i)=>({name:'河流'+i,km:800-i*50,international:i%2===0})),
+ riverSource:'测试年鉴，境内河段含界河',
+};
 const timeline=filmTimeline(markers);
 const photoFilm={...format,duration:timeline.duration};
 const filmFrame=t=>frameAt(t,timeline);
@@ -31,7 +38,7 @@ function captions(stage,letter='字'){
 }
 
 test('NOMOS-STUDIO-PHOTO-025 requires distinct map positions and supports marker-only draft repairs',()=>{
- const script={nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)]))};
+ const script={nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),...riverData};
  assert.equal(nextRound(script),'terrain');
  assert.throws(()=>makeProfile('示例国',script),/terrain/);
  let draft=script;
@@ -51,6 +58,30 @@ test('NOMOS-STUDIO-PHOTO-025 requires distinct map positions and supports marker
  const rings=[[[653043,5986275],[1674432,5986275],[1674432,7373236],[653043,7373236]]];
  checkMarkerView(rings,points);
  assert.throws(()=>checkMarkerView(rings,[{name:'图外',lon:-90,lat:0}]),/参考图/);
+});
+
+test('NOMOS-STUDIO-PHOTO-030 requires a short explanation and repairs old markers without rewriting captions',()=>{
+ const schema=filmTool.inputSchema.properties.markers.items;
+ assert.ok(schema.required.includes('detail'));
+ assert.equal(schema.properties.detail.maxLength,22);
+ const script={nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers,...riverData};
+ for(const stage of chapters){
+  assert.match(writingHelp(stage,false),/小字解释 detail/);
+  const legacy=points.map(({detail,...p})=>p);
+  const draft={...script,markers:{...markers,[stage]:legacy}};
+  assert.equal(nextRound(draft),stage);
+  assert.throws(()=>makeProfile('示例国',draft),/还需填写/);
+  for(const detail of [undefined,'　','\u200b','……','汉堡','说明\n换行','字'.repeat(23)]){
+   assert.throws(()=>fillRound(draft,{stage,markers:[points[0],{...points[1],detail}]}),/标注.*detail/);
+  }
+  const detail='𠀀'.repeat(22);
+  const updated=fillRound(draft,{stage,markers:[points[0],{...points[1],detail}]});
+  assert.deepEqual(updated.lines,script.lines);
+  const profile=makeProfile('示例国',updated);
+  const tour=filmTimeline(profile.markers);
+  const cue=tour.cues.find(c=>c.points&&c.stage===stage);
+  assert.equal(frameAt(cue.start+12,tour).focus.point.detail,detail);
+ }
 });
 
 test('NOMOS-STUDIO-PHOTO-025 keeps four seconds of reading per marker, including extra stops',()=>{
@@ -162,7 +193,7 @@ test('NOMOS-STUDIO-PHOTO-024 enforces each caption minimum on creation, revision
    assert.ok(help.includes('至少 '+min+' 字'));
    assert.ok(help.includes('最多 '+maxLines+' 行'));
   }
-  const args={stage,markers:markers[stage],nativeName:'Demo',flag:'it',notes:'底稿'.repeat(60)};
+  const args={stage,markers:markers[stage],nativeName:'Demo',flag:'it',notes:'底稿'.repeat(60),...(stage==='water'?riverData:{})};
   const short=('𠀀'.repeat(min-2)+'　 。').match(/.{1,15}/gu);
   const rejectShort=()=>assert.throws(()=>fillRound(draft,{...args,lines:short}),/还差 1 字/);
   rejectShort();
@@ -192,6 +223,143 @@ test('NOMOS-STUDIO-PHOTO-022 grounds every chapter in the selected country and k
  assert.match(writingHelp('cities',true),/不套经济权重/);
  const script=fillRound({lines:{}},{stage:'complete',lines:captions('complete'),nativeName:'Demo',flag:'de',notes:'仅底稿'});
  assert.ok(!JSON.stringify(script).includes('仅底稿'));
+});
+
+test('NOMOS-STUDIO-PHOTO-032 ranks the eight longest domestic reaches, preserving flags and old captions',()=>{
+ const old={nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers};
+ assert.equal(nextRound(old),'water');
+ assert.throws(()=>makeProfile('示例国',old),/water/);
+ const stage='water',source=riverData.riverSource;
+ const reversed=[...riverData.rivers,{name:'短河',km:1,international:true}].reverse();
+ const draft=fillRound(old,{stage,rivers:reversed,riverSource:source});
+ assert.equal(nextRound(draft),undefined);
+ assert.deepEqual(draft.markers,old.markers);
+ assert.deepEqual(draft.lines,old.lines);
+ assert.equal(draft.riverSource,source);
+ const edited=fillRound(draft,{stage,markers:points.slice().reverse()});
+ const profile=makeProfile('示例国',edited);
+ assert.deepEqual(profile.rivers,riverData.rivers);
+ assert.ok(!('riverSource' in profile));
+ assert.deepEqual(fillRound(edited,{stage,lines:captions(stage,'河')}).rivers,profile.rivers);
+ const island=fillRound(old,{stage,rivers:[],riverSource:'无常年河流'});
+ assert.deepEqual(makeProfile('示例国',island).rivers,[]);
+ for(const invalid of [null,undefined,[riverData.rivers[0],riverData.rivers[0]],
+  ...[{name:' '},{km:0},{km:Infinity},{km:-1},{km:'100'},{international:'false'},{international:undefined}].map(r=>[{...riverData.rivers[0],...r}])]){
+  assert.throws(()=>fillRound(draft,{stage,rivers:invalid,riverSource:source}));
+ }
+ assert.throws(()=>fillRound(draft,{stage,rivers:[]}),/riverSource/);
+ assert.throws(()=>fillRound(draft,{stage:'landscape',...riverData}),/水文轮/);
+});
+
+test('NOMOS-STUDIO-PHOTO-032 separates discharge, rainfall, cultural names and within-border lengths',()=>{
+ for(const edited of [true,false]){
+  const help=writingHelp('water',edited);
+  for(const word of ['世界名河','母亲河','多年平均流量','多雨','少雨','年降水量','毫米','沿国界','境内河长前八','riverSource','international'])assert.ok(help.includes(word));
+ }
+ assert.deepEqual(filmTool.inputSchema.properties.rivers.items.required,['name','km','international']);
+ assert.match(writingHelp('water',true),/最终疆界/);
+});
+
+test('NOMOS-STUDIO-PHOTO-031 keeps the landscape round after water and requests verified sites',()=>{
+ assert.equal(chapters.indexOf('landscape'),chapters.indexOf('water')+1);
+ for(const edited of [true,false]){
+  const help=writingHelp('landscape',edited);
+  for(const word of ['气候带','亚热带','landscapeShares','特色景观','自然保护区','世界自然遗产','世界文化遗产','最终疆界','标注'])assert.ok(help.includes(word));
+ }
+ assert.doesNotMatch(writingHelp('water',false),/landscapeShares/);
+});
+
+test('NOMOS-STUDIO-PHOTO-031 decodes sparse source blocks without reading the TIFF header as pixels',()=>{
+ const data=Buffer.alloc(2048+16384);
+ data.writeUInt32LE(0x002a4949);
+ data.writeUInt32LE(8,4);
+ const tags=[[256,2048],[257,2048],[258,8],[259,1],[277,1],[322,128],[323,128],[324,256],[325,1280]];
+ data.writeUInt16LE(tags.length,8);
+ tags.forEach(([tag,value],i)=>{
+  const pos=10+i*12;
+  data.writeUInt16LE(tag,pos);
+  data.writeUInt16LE(tag===324?4:3,pos+2);
+  data.writeUInt32LE(tag>=324?256:1,pos+4);
+  data.writeUInt32LE(value,pos+8);
+ });
+ data.writeUInt32LE(2048,256+17*4);
+ data.writeUInt16LE(16384,1280+17*2);
+ data.fill(5,2048);
+ const pixels=decodeLandscape(data);
+ assert.equal(pixels[0],0);
+ assert.equal(pixels[128*2048+128],5);
+ assert.equal(pixels[255*2048+255],5);
+ assert.equal(pixels[256*2048+255],0);
+ assert.throws(()=>decodeLandscape(data.subarray(0,3000)),/不完整/);
+});
+
+test('NOMOS-STUDIO-PHOTO-031 weighs land cover by area across source tiles and excludes clouds',async()=>{
+ const signal=new AbortController().signal;
+ const sample=(rows,load)=>measureLandscape(new Map(rows),load,signal);
+ const calls=[];
+ const shares=await sample([[8192,[2043,2053]],[2730,[2043,2053]]],async(row,col)=>{
+  calls.push([row,col]);
+  return new Uint8Array(2048*2048).fill(row===1?2:5);
+ });
+ assert.deepEqual(calls,[[1,0],[1,1],[4,0],[4,1]]);
+ assert.deepEqual(shares,[{name:'农田',percent:66.7},{name:'林地',percent:33.3}]);
+ const pixels=new Uint8Array(2048*2048);
+ for(let i=0;i<40;i++)pixels[i]=[1,2,4,5,7,8,9,11][i%8];
+ pixels[40]=10;
+ const all=await sample([[8192,[0,42]]],async()=>pixels);
+ assert.equal(all.length,8);
+ assert.ok(all.every(s=>s.percent===12.5));
+ await assert.rejects(sample([[8192,[0,43]]],async()=>pixels),/样本不足/);
+ await assert.rejects(sample([[8192,[0,8]]],async()=>pixels),/样本不足/);
+ await assert.rejects(measureLandscape(new Map([[8192,[0,42]]]),async()=>pixels,AbortSignal.abort()),/abort/i);
+});
+
+test('NOMOS-STUDIO-PHOTO-029 keeps the terrain commentary aligned with the area chart',()=>{
+ for(const edited of [true,false]){
+  const help=writingHelp('terrain',edited);
+  for(const word of ['terrainShares','最大平原','最高峰','海拔','特色地貌','特有','标注','最终国界'])assert.ok(help.includes(word));
+ }
+ assert.equal(terrainKind(499,99),'平原');
+ assert.equal(terrainKind(500,99),'高原');
+ assert.equal(terrainKind(500,100),'丘陵');
+ assert.equal(terrainKind(50,300),'山地');
+ const shares=areaPercentages({平原:2,丘陵:1,山地:0,高原:4});
+ assert.deepEqual(shares.map(s=>s.name),['高原','平原','丘陵','山地']);
+ assert.deepEqual(shares.map(s=>s.percent),[57.1,28.6,14.3,0]);
+ const thirds=areaPercentages({平原:1,丘陵:1,山地:1,高原:0});
+ assert.equal(thirds.reduce((sum,s)=>sum+Math.round(s.percent*10),0),1000);
+});
+
+test('NOMOS-STUDIO-PHOTO-029 measures only final territory, respecting holes and ordered changes',()=>{
+ const point=(i,j)=>[6378137*Math.PI*(i/16384-1),6378137*Math.asinh(Math.tan((8192-j)*Math.PI/16384))];
+ const box=(l,r)=>[point(l,8192),point(r,8192),point(r,8193),point(l,8193),point(l,8192)];
+ const edit=(destination,...polygon)=>({level:1,destination,geometry:[polygon]});
+ const photoEdits=[edit('A',box(254,263),box(260,261)),edit('B',box(252,257)),edit('A',box(254,255))];
+ const rows=selectionRows({subjectId:'A',rings:[box(250,256),box(254,263)],baseRings:1,photoEdits});
+ assert.deepEqual(rows.get(8192),[250,252,254,255,257,260,261,263]);
+ assert.deepEqual(selectionRows({subjectId:'A',rings:[box(250,256)],baseRings:0,photoEdits}).get(8192),[254,255,257,260,261,263]);
+});
+
+test('NOMOS-STUDIO-PHOTO-029 weights by latitude and reads relief across tiles and the date line',async()=>{
+ const signal=new AbortController().signal;
+ const file={async read(values,_,bytes,offset){
+  const id=offset/bytes,band=Math.floor(id/128),col=id%128;
+  values.fill(band===10?900:0);
+  if(col===1||col===127)values.fill(350);
+  return {bytesRead:bytes};
+ }};
+ const sample=rows=>measureTerrain(file,new Map(rows),signal);
+ const weighted=await sample([[8192,[0,10]],[2730,[0,10]]]);
+ assert.deepEqual(weighted.map(s=>s.percent),[66.7,33.3,0,0]);
+ assert.deepEqual(weighted.slice(0,2).map(s=>s.name),['平原','高原']);
+ for(const xs of [[250,262],[0,6,32762,32768]]){
+  const edge=await sample([[8192,xs]]);
+  assert.deepEqual(edge[0],{name:'山地',percent:66.7});
+ }
+ await assert.rejects(sample([[8192,[0,8]]]),/样本不足/);
+ await assert.rejects(measureTerrain({async read(values,_,bytes){values.fill(NaN);return {bytesRead:bytes};}},
+  new Map([[8192,[0,10]]]),signal),/样本不足/);
+ await assert.rejects(measureTerrain(file,new Map([[8192,[0,10]]]),AbortSignal.abort()),/abort/i);
 });
 
 test('NOMOS-STUDIO-PHOTO-022 integrates final ownership across native tiles, holes and repeated edits',async()=>{
@@ -224,7 +392,7 @@ test('NOMOS-STUDIO-PHOTO-021 requests the full map first and one matching layer 
  for(const stage of rounds){
   assert.equal(nextRound(draft),stage);
   assert.throws(()=>makeProfile('示例国',draft),/还需填写/);
-  draft=fillRound(draft,{stage,markers:markers[stage],lines:captions(stage),nativeName:'Demo',flag:{stripes:['#884422','#ffffff'],vertical:true}});
+  draft=fillRound(draft,{stage,markers:markers[stage],lines:captions(stage),nativeName:'Demo',flag:{stripes:['#884422','#ffffff'],vertical:true},...(stage==='water'?riverData:{})});
  }
  assert.equal(nextRound(draft),undefined);
  const updated=fillRound(draft,{stage:'water',lines:captions('water','河')});

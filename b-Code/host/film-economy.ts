@@ -1,79 +1,32 @@
 import {open,readFile,type FileHandle} from 'node:fs/promises';
 import {join} from 'node:path';
 import {DATA,NOMOS_RENDER_URL} from '../src/paths.js';
-import {photoOwnership,type PhotoEdit,type PhotoPoint} from '../contracts/country-photo.js';
+import {photoOwnership,type PhotoEdit} from '../contracts/country-photo.js';
+import {width,height,step,rad,column,row,gridRows,gridReader,selectionRow,type Rows,type GridChange} from './film-grid.js';
 
-const width=32768,height=width/2,tile=256,step=360/width,radius=6378137;
-const rad=Math.PI/180;
-const column=(x:number)=>(x/radius/rad+180)/step;
-const row=(y:number)=>(90-Math.atan(Math.sinh(y/radius))/rad)/step;
-const mercatorY=(j:number)=>radius*Math.asinh(Math.tan((90-(j+.5)*step)*rad));
-const center=(v:number)=>Math.ceil(v-.5);
-type Rows=Map<number,number[]>;
 type Country={id:string;name:string;bounds:number[]};
 export type EconomyShare={iso:string;name:string;share:number|null;whole:boolean};
-
-// Pixel centres in the native geographic grid, intersections on the original Mercator segments.
-export function gridRows(rings:PhotoPoint[][]):Rows{
- const rows:Rows=new Map();
- for(const ring of rings){
-  let a=ring[ring.length-1];
-  for(const b of ring){
-   const [top,bottom]=a[1]>b[1]?[a,b]:[b,a];
-   a=b;
-   const end=Math.min(height,center(row(bottom[1])));
-   for(let j=Math.max(0,center(row(top[1])));j<end;j++){
-    const t=(mercatorY(j)-top[1])/(bottom[1]-top[1]);
-    const x=center(column(top[0]+(bottom[0]-top[0])*t));
-    if(!rows.has(j))rows.set(j,[]);
-    rows.get(j)!.push(Math.max(0,Math.min(width,x)));
-   }
-  }
- }
- for(const xs of rows.values())xs.sort((a,b)=>a-b);
- return rows;
-}
-
-type Change={include:boolean;rows:Rows;bounds:number[]};
-function selectionRow(j:number,base:boolean,changes:Change[],mask:Uint8Array){
- mask.fill(base?1:0);
- for(const change of changes){
-  const xs=change.rows.get(j);
-  if(xs)for(let i=0;i<xs.length;i+=2)mask.fill(change.include?1:0,xs[i],xs[i+1]);
- }
-}
+type Change=GridChange&{bounds:number[]};
 
 // Read at most one band of native 256x256 f32 tiles at a time.
 export async function integrate(file:FileHandle,rows:Rows,base:boolean,changes:Change[],signal:AbortSignal){
  const mask=new Uint8Array(width);
- const cache=new Map<number,Float32Array>();
- let total=0,part=0,inCells=0,outCells=0,band=-1;
+ const read=gridReader(file),line=new Float32Array(width);
+ let total=0,part=0,inCells=0,outCells=0;
  for(const j of [...rows.keys()].sort((a,b)=>a-b)){
   signal.throwIfAborted();
-  if(band!==Math.floor(j/tile)){cache.clear();band=Math.floor(j/tile);}
   selectionRow(j,base,changes,mask);
   // cos(latitude) is proportional to the exact spherical area of a cell in this grid.
   const weight=Math.cos((90-(j+.5)*step)*rad);
   const xs=rows.get(j)!;
+  await read(j,xs,line);
   for(let i=0;i<xs.length;i+=2){
-   for(let x=xs[i];x<xs[i+1];){
-    const col=Math.floor(x/tile);
-    let values=cache.get(col);
-    if(!values){
-     values=new Float32Array(tile*tile);
-     const offset=(band*(width/tile)+col)*values.byteLength;
-     const {bytesRead}=await file.read(values,0,values.byteLength,offset);
-     if(bytesRead!==values.byteLength)throw Error('经济场数据不完整');
-     cache.set(col,values);
-    }
-    const end=Math.min(xs[i+1],(col+1)*tile);
-    for(;x<end;x++){
-     const v=values[(j%tile)*tile+x%tile];
-     if(mask[x])inCells++;else outCells++;
-     if(!Number.isFinite(v))continue;
-     total+=v*weight;
-     if(mask[x])part+=v*weight;
-    }
+   for(let x=xs[i];x<xs[i+1];x++){
+    const v=line[x];
+    if(mask[x])inCells++;else outCells++;
+    if(!Number.isFinite(v))continue;
+    total+=v*weight;
+    if(mask[x])part+=v*weight;
    }
   }
  }
