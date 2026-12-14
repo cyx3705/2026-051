@@ -6,14 +6,16 @@ import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import {parseCountryPhotoRequest} from '../contracts/country-photo.js';
 import {filmPath,packageFilm} from './film-package.js';
-import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,authorNote,nextRound,minChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
+import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,divisionMarkerTopic,authorNote,nextRound,minChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
 import {economyShares,type EconomyShare} from './film-economy.js';
-import {terrainShares} from './film-terrain.js';
+import {terrainShares,rankArea} from './film-terrain.js';
+import {selectionRows} from './film-grid.js';
 import {landscapeShares} from './film-landscape.js';
 import {riverStats} from './film-rivers.js';
 import {parseDiplomacy,type Neighbor} from '../contracts/diplomacy.js';
 import {diplomaticAtlas} from './film-diplomacy.js';
-import {divisionStats} from './film-population.js';
+import {divisionStats,selectedPopulation} from './film-population.js';
+import {fieldGdp,gdpYear,rankGdp,verifiedGdp} from './film-gdp.js';
 import {editedSubject,prepareEthnicity,ethnicChart,usCensusArea,type EthnicTable,type Supplement} from './film-ethnicity.js';
 import {cityStats} from './film-cities.js';
 import {filmCamera,diplomaticBearing,diplomaticCamera,colorEthnicChart,videoPath,filmTimeline,checkMarkerView,markerSeconds,type FilmMarkers,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
@@ -37,9 +39,11 @@ type Draft={name:string;country:string;edited:boolean;script:FilmScript;
  referenceLayout?:string;
  setting?:string;notes?:Partial<Record<Round,string>>;cityLabels?:FilmCity[];
  cityStats?:Awaited<ReturnType<typeof cityStats>>;cityWarning?:string;
+ nationalGdp?:ReturnType<typeof rankGdp>;gdpSource?:string;gdpWarning?:string;gdpPopulation?:number;
  economyShares?:EconomyShare[];economyWarning?:string;
  divisionStats?:Awaited<ReturnType<typeof divisionStats>>;divisionWarning?:string;
  regionalEconomyWarning?:string;
+ nationalArea?:ReturnType<typeof rankArea>;areaWarning?:string;
  terrainShares?:Awaited<ReturnType<typeof terrainShares>>;terrainWarning?:string;
  landscapeShares?:Awaited<ReturnType<typeof landscapeShares>>;landscapeWarning?:string;
  maxFlow?:Awaited<ReturnType<typeof riverStats>>['maxFlow'];omitFlow?:boolean;riverWarning?:string;riverFlowAttempted?:boolean;riverAutoFailed?:boolean;
@@ -49,8 +53,8 @@ const jobs=new Map<string,Job>();
 const busy=new Set<string>();
 export const filmBusy=()=>jobs.size>0;
 const folder=(id:string)=>join(root,identifier(id));
-const referenceLayout='capitals-051';
-const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v5':referenceLayout;
+const referenceLayout='unpainted-059';
+const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v6':referenceLayout;
 async function prepareRegions(scene:PhotoFilmScene,draft:Draft,dir:string,signal:AbortSignal){
  draft.edited=editedSubject(scene);
  scene.diplomacyMap=(await diplomaticAtlas(scene,NOMOS_RENDER_URL,signal)).discover();
@@ -115,34 +119,68 @@ async function load(file:string){
  try{return JSON.parse(await readFile(file,'utf8'));}
  catch{throw Error('找不到选区或草稿，请核对编号或重新开始');}
 }
+async function prepareGdp(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal){
+ delete draft.gdpWarning;
+ try{
+  const stats=draft.divisionStats;
+  draft.gdpPopulation=stats?.year===gdpYear&&stats.population>0?stats.population:await selectedPopulation(scene,gdpYear,signal);
+  if(!(draft.gdpPopulation>0))throw Error('人口场没有有效人口，无法计算人均 GDP');
+  if(draft.edited&&!draft.economyShares?.length){
+   draft.economyShares=await economyShares(scene.subjectId,scene.photoEdits??[],signal);
+   draft.economyWarning='份额按来源地经济场积分分摊。整区计一次，边界和小岛有网格误差。空值不是零。';
+  }
+  const parts=draft.edited?draft.economyShares:[{iso:draft.country,name:draft.name,share:1,whole:true}];
+  const usd=fieldGdp(parts);
+  if(!usd)throw Error('缺少同年 GDP 或经济场分配权重');
+  draft.nationalGdp=rankGdp(usd,draft.gdpPopulation,draft.edited?undefined:draft.country);
+ }catch(error){
+  signal.throwIfAborted();
+  draft.gdpWarning=(error as Error).message+(draft.gdpPopulation>0?'。经济轮请核实最终选区 2025 年名义 GDP，填写 gdpUsd 和含年份、来源链接、算式的 notes。':'。请检查人口场并重读经济轮。');
+ }
+}
+function needsCityStats(draft:Draft){
+ return !draft.cityWarning&&!draft.cityStats?.worldCount;
+}
+function needsTerrainStats(draft:Draft){
+ return (!draft.nationalArea&&!draft.areaWarning)||(!draft.terrainShares&&!draft.terrainWarning);
+}
 function needsDivisionStats(draft:Draft){
  return !draft.divisionWarning&&(!draft.divisionStats?.areaTop?.length||(!draft.divisionStats.economy&&!draft.regionalEconomyWarning));
 }
 async function prepareCharts(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal){
- if(!draft.cityStats&&!draft.cityWarning)try{
-  draft.cityStats=await cityStats(scene,signal);
+ if(needsCityStats(draft))try{
+  draft.cityStats=await cityStats(scene,signal,draft.cityStats);
+  if(draft.cityStats&&!draft.cityStats.worldCount)draft.cityWarning='城市场与全球归属表版本不符，保留国内榜，省略世界名次。';
   if(!draft.cityStats)draft.cityWarning='选区内没有符合统计口径的城市样本。省略榜单，不据此推断境内没有城市。';
  }catch(error){
   signal.throwIfAborted();
   console.warn('城市人口排名不可用',error);
-  draft.cityWarning='城市人口数据不可用，省略榜单和人口名次。请核实首都与著名城市后讲解。';
+  draft.cityWarning=draft.cityStats?'暂时无法补算全球名次，保留原有国内榜。':'城市人口数据不可用，省略榜单和人口名次。请核实首都与著名城市后讲解。';
  }
  if(needsDivisionStats(draft))try{
   delete draft.regionalEconomyWarning;
   draft.divisionStats=await divisionStats(scene,draft.country,signal);
-  if(!draft.divisionStats.economy)draft.regionalEconomyWarning='经济场缺失、积分为零或区划覆盖不足，省略经济榜和各项名次。';
+  if(!draft.divisionStats.economy)draft.regionalEconomyWarning='经济场缺失、积分为零或区划覆盖不足，省略省级经济榜和省级名次。';
  }catch(error){
   signal.throwIfAborted();
   console.warn('一级行政区人口积分失败',error);
   if(!draft.divisionStats?.areaTop?.length)draft.divisionWarning=draft.divisionStats?.top?.length?'无法补算面积榜，省略面积名次与数值。人口榜沿用原稿。':'人口场或一级区划覆盖不足，省略面积榜和人口榜。请勿推测名次、人口或面积，改讲有依据的地方特色。';
-  if(!draft.divisionStats?.economy)draft.regionalEconomyWarning='人口场或一级区划不可用，省略经济榜和各项名次。';
+  if(!draft.divisionStats?.economy)draft.regionalEconomyWarning='人口场或一级区划不可用，省略省级经济榜和省级名次。';
  }
- if(!draft.terrainShares&&!draft.terrainWarning)try{
-  draft.terrainShares=await terrainShares(scene,signal);
- }catch(error){
-  signal.throwIfAborted();
-  console.warn('地形占比计算失败',error);
-  draft.terrainWarning='高度场不可用或境内样本不足，本轮不绘制饼图。请勿推测各类地形占比。';
+ if(!draft.nationalGdp&&!draft.gdpWarning)await prepareGdp(draft,scene,signal);
+ if(needsTerrainStats(draft)){
+  const rows=selectionRows(scene);
+  if(!draft.nationalArea){
+   draft.nationalArea=rankArea(rows,draft.edited?undefined:scene.subjectId);
+   if(!draft.nationalArea)draft.areaWarning='选区未覆盖有效网格，省略面积和名次，不能按零面积计算。';
+  }
+  if(!draft.terrainShares&&!draft.terrainWarning)try{
+   draft.terrainShares=await terrainShares(rows,signal);
+  }catch(error){
+   signal.throwIfAborted();
+   console.warn('地形占比计算失败',error);
+   draft.terrainWarning='高度场不可用或境内样本不足，本轮不绘制饼图。请勿推测各类地形占比。';
+  }
  }
  if(!draft.landscapeShares&&!draft.landscapeWarning)try{
   draft.landscapeShares=await landscapeShares(scene,signal);
@@ -204,16 +242,6 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    await ensureRiverStats(draft,scene,signal);
    draft.cityLabels=await renderReferences(scene,dir,signal);
    await prepareCharts(draft,scene,signal);
-   if(draft.edited){
-    try{
-     draft.economyShares=await economyShares(subjectId,photoEdits,signal);
-     draft.economyWarning='经济场是无量纲的相对强度。按原生网格中心归属和球面格面积加权，比例仅供估算。极小岛屿和边缘可能漏采，null 或空结果不表示零。统计地域不符、缺失或覆盖不足时不可报全国合计。';
-    }catch(error){
-     signal.throwIfAborted();
-     console.warn('经济场积分失败',error);
-     draft.economyWarning='经济场积分不可用，不得从截图推算金额。';
-    }
-   }
    await save(join(dir,'draft.json'),draft);
   });
  }
@@ -235,7 +263,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(failure&&action==='status')throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
   const draft:Draft=await load(file);
   const usa=!draft.edited&&usCensusArea(draft.country);
-  const needsCensusReview=usa&&draft.referenceLayout!=='us-tracts-2020-v1'&&draft.referenceLayout!=='us-tracts-2020-v2'&&draft.referenceLayout!=='us-tracts-2020-v3'&&draft.referenceLayout!=='us-tracts-2020-v4'&&draft.referenceLayout!==layoutFor(draft.country);
+  const needsCensusReview=usa&&!/^us-tracts-2020-v[1-6]$/.test(draft.referenceLayout??'');
   if(needsCensusReview){
    // Preserve old text and markers. Review the updated distribution before exporting.
    if(action!=='read'&&action!=='status')throw Error('请先 read 民族轮，按 2020 普查小区核对原稿');
@@ -259,8 +287,10 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(action==='read'&&(a.stage==='divisions'||a.stage==='population'||a.stage==='economy')&&(!draft.divisionStats?.areaTop?.length||!draft.divisionStats.economy)){
    delete draft.divisionWarning;delete draft.regionalEconomyWarning;
   }
-  if(action==='read'&&a.stage==='cities'&&!draft.cityStats)delete draft.cityWarning;
-  const needsCharts=(!draft.cityStats&&!draft.cityWarning)||needsDivisionStats(draft)||(!draft.terrainShares&&!draft.terrainWarning)||(!draft.landscapeShares&&!draft.landscapeWarning);
+  if(action==='read'&&a.stage==='cities'&&!draft.cityStats?.worldCount)delete draft.cityWarning;
+  if(action==='read'&&a.stage==='economy')delete draft.gdpWarning;
+  if(action==='read'&&a.stage==='terrain')delete draft.areaWarning;
+  const needsCharts=(!draft.nationalGdp&&!draft.gdpWarning)||needsCityStats(draft)||needsDivisionStats(draft)||needsTerrainStats(draft)||(!draft.landscapeShares&&!draft.landscapeWarning);
   if(needsCharts){
    scene??=await load(join(dir,'scene.json'));
    await prepareCharts(draft,scene,AbortSignal.timeout(90000));
@@ -286,6 +316,13 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
     }else checkMarkerView(scene.rings,points);
    }
    const note=authorNote(a.notes);
+   if(a.gdpUsd!==undefined){
+    if(key!=='economy'||draft.nationalGdp?.basis==='field')throw Error('仅在经济轮缺少自动折算依据时可补录 gdpUsd');
+    draft.nationalGdp=rankGdp(verifiedGdp(a.gdpUsd,note),draft.gdpPopulation,draft.edited?undefined:draft.country,'verified');
+    draft.gdpSource=note;
+    delete draft.gdpWarning;
+   }
+   if(key==='economy'&&!draft.nationalGdp)throw Error(draft.gdpWarning||'请先核实经济轮全国 GDP');
    if(key==='diplomacy'){
     const proof=note??(a.lines===undefined&&a.diplomacy===undefined?draft.notes?.diplomacy:undefined);
     draft.script.diplomacy=parseDiplomacy(a.diplomacy??draft.script.diplomacy,scene!.diplomacyMap!,draft.edited,proof??'');
@@ -307,6 +344,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    if(a.stage==='complete')await flagImage(draft.script.flag);
    delete draft.output;
   }else if(action==='select_music'){
+   if(!draft.nationalGdp)throw Error(draft.gdpWarning||'请先核实经济轮全国 GDP');
    if(nextRound(draft.script))throw Error('请先完成十轮文案、九层标注和水文河长数据');
    const clipId=identifier(a.clipId);
    const r=await fetch(NOMOS_RENDER_URL+'/host/music/'+clipId,{redirect:'error',signal:AbortSignal.timeout(30000)});
@@ -328,8 +366,11 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    scene.profile=makeProfile(draft.name,draft.script,await flagImage(draft.script.flag));
    scene.profile.riverEstimated=draft.script.riverEstimated;
    scene.profile.maxFlow=draft.omitFlow?undefined:draft.maxFlow;
+   if(!draft.nationalGdp)throw Error(draft.gdpWarning||'请先 read 经济轮并核实全国 GDP 指标');
+   scene.profile.nationalGdp=draft.nationalGdp;
    scene.profile.divisionStats=draft.divisionStats;
    scene.profile.cityStats=draft.cityStats;
+   scene.profile.nationalArea=draft.nationalArea;
    scene.profile.terrainShares=draft.terrainShares;
    scene.profile.landscapeShares=draft.landscapeShares;
    const music={file:musicFile(draft.music.clipId),start:draft.music.start,track:draft.music.track};
@@ -349,12 +390,13 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
     await save(file,draft);
    });
   }else if(action!=='read'&&action!=='status')throw Error('未知操作');
-  const incomplete=nextRound(draft.script);
+  const remaining=nextRound(draft.script);
+  const incomplete=!draft.nationalGdp&&(!remaining||rounds.indexOf(remaining)>rounds.indexOf('economy'))?'economy':remaining;
   const pending=action==='status'&&draft.output?undefined:incomplete;
   const key=action==='read'&&a.stage!==undefined?roundKey(a.stage):pending;
   // Replace the neutral reference after the author supplies ratings.
   const repaint=action==='fill'&&a.stage==='diplomacy'&&a.diplomacy!==undefined;
-  if(repaint||(key&&key!=='complete'&&draft.referenceLayout!==layoutFor(draft.country))){
+  if(repaint||(key&&draft.referenceLayout!==layoutFor(draft.country))){
    if(occupied||filmBusy())throw Error('参考图需要刷新，请等待当前出图或导出任务结束');
    const response=startJob(id,'preparing',async job=>{
     const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
@@ -392,11 +434,11 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   }):[];
   const content:unknown[]=[json({session:id,state,...draft,rivers:draft.script.rivers,riverSource:draft.script.riverSource,maxFlow:draft.maxFlow,riverEstimated:draft.script.riverEstimated,riverWarning:draft.riverWarning,round:key?rounds.indexOf(key)+1:undefined,stage:key,
    title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited,usa)+divisionHint+economyHint:undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
-   minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,
+   minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,markerTopic:key==='divisions'?divisionMarkerTopic(draft.edited):undefined,
    durationSec:incomplete?undefined:filmTimeline(draft.script.markers as FilmMarkers).duration,
    context:writingContext(draft.edited,draft.parent),
    next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，九个讲解图层另传 markers（含小字解释 detail），notes 留依据和设定。'+
-    (pending==='diplomacy'?'对照 neighbors 写邻国事件，按来源提交 diplomacy 与 notes。':pending==='ethnicity'&&usa?'美国普查小区地图和饼图自动生成，请核对范围，填写正文、标注与含官方链接的 notes。':pending==='ethnicity'?'本轮填写 ethnicity 与 notes。核实 ethnicAreas 与 ethnicTable 所代表的范围和分类。':pending==='water'?'河长和可用流量已自动按最终选区估算；无需手填。仅在核实后用 rivers 与 riverSource 更正。注意 riverWarning。已有正文和标注时可只更新图表。':'仅补标注时重传本层完整 markers 即可。'):state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
+    (pending==='divisions'?`区划轮每个标注都写${divisionMarkerTopic(draft.edited)}，按 help 选点。`:pending==='diplomacy'?'对照 neighbors 写邻国事件，按来源提交 diplomacy 与 notes。':pending==='ethnicity'&&usa?'美国普查小区地图和饼图自动生成，请核对范围，填写正文、标注与含官方链接的 notes。':pending==='ethnicity'?'本轮填写 ethnicity 与 notes。核实 ethnicAreas 与 ethnicTable 所代表的范围和分类。':pending==='water'?'河长和可用流量已自动按最终选区估算；无需手填。仅在核实后用 rivers 与 riverSource 更正。注意 riverWarning。已有正文和标注时可只更新图表。':'仅补标注时重传本层完整 markers 即可。'):state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
    download:draft.output?'/modes/country-photo/api'+videoPath+'/'+draft.output.split('/').map(encodeURIComponent).join('/'):undefined,
    file:filePath,coverPath,coverPath4x3})];
   if(key)content.push({type:'image',mimeType:'image/jpeg',data:(await readFile(join(dir,key+'.jpg'))).toString('base64')});

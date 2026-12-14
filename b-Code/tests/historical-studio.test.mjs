@@ -16,13 +16,13 @@ async function loadTs(relativePath){
 const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsAt,historicalTimelineEvents,parseHistoricalEventField,parseHistoricalProject,parseHistoricalTimeline}=await loadTs('../contracts/project.ts');
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
-const {photoFilm:format,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
-const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
-const {rankCities}=await loadTs('../host/film-cities.ts');
+const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
+const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
+const {rankCities,urbanOwners,preserveCityNames}=await loadTs('../host/film-cities.ts');
 const {photoWorkers,streamPhotoFrames}=await loadTs('../host/film-frames.ts');
 const {gridRows,selectionRows,areaPercentages}=await loadTs('../host/film-grid.ts');
 const {integrate}=await loadTs('../host/film-economy.ts');
-const {measureTerrain,terrainKind}=await loadTs('../host/film-terrain.ts');
+const {measureTerrain,terrainKind,rankArea}=await loadTs('../host/film-terrain.ts');
 const {decodeLandscape,measureLandscape}=await loadTs('../host/film-landscape.ts');
 
 test('NOMOS-STUDIO-PHOTO-051 keeps one capital after annexation, transfer, secession and undo',async()=>{
@@ -630,6 +630,39 @@ test('NOMOS-STUDIO-PHOTO-031 weighs land cover by area across source tiles and e
  await assert.rejects(measureLandscape(new Map([[8192,[0,42]]]),async()=>pixels,AbortSignal.abort()),/abort/i);
 });
 
+test('NOMOS-STUDIO-PHOTO-057 ranks the final spherical footprint and excludes the real subject from comparison',async()=>{
+ const {gridAreaKm2}=await loadTs('../host/film-grid.ts');
+ const rows=new Map([[8192,[1,10001]],[2048,[2,7,10,20]]]);
+ const equator=gridAreaKm2(new Map([[8192,[0,1]]]));
+ const polar=gridAreaKm2(new Map([[2048,[0,1]]]));
+ assert.ok(equator>1.49&&equator<1.50&&polar<equator*.4);
+ assert.equal(rankArea(new Map()),undefined);
+ const fictional=rankArea(rows);
+ assert.ok(Math.abs(fictional.areaKm2-(10000*equator+15*polar))<1e-8);
+ const {peers}=JSON.parse(await readFile(new URL('../host/area-peers.json',import.meta.url),'utf8'));
+ assert.equal(new Set(peers.map(p=>p.subjectId)).size,peers.length);
+ assert.ok(peers.length>=185&&!peers.some(p=>['XHI','XAK','ATA'].includes(p.iso)));
+ assert.equal(fictional.sample,peers.length+1);
+ assert.equal(fictional.rank,peers.filter(p=>p.areaKm2>fictional.areaKm2).length+1);
+ const closest=peers.find(p=>p.iso===fictional.comparison.iso);
+ const real=rankArea(rows,closest.subjectId);
+ assert.notEqual(real.comparison.iso,closest.iso);
+ assert.equal(real.sample,peers.length);
+ assert.equal(real.rank,fictional.rank-Number(closest.areaKm2>fictional.areaKm2));
+ assert.equal(rankArea(new Map([[8192,[0,32768]]])).rank<fictional.rank,true);
+ assert.match(writingHelp('terrain',true),/nationalArea.*最终选区/);
+});
+
+test('NOMOS-STUDIO-PHOTO-057 shows territory, world rank and comparison above the terrain pie',async()=>{
+ const {drawNationalArea}=await loadTs('../viewer/photo-video.ts');
+ const texts=[];
+ drawNationalArea({fillRect(){},fillText(...args){texts.push(args);}},
+  {areaKm2:70775.229,rank:118,sample:193,comparison:{name:'参照国',areaKm2:71200.13}});
+ assert.deepEqual(texts.filter(t=>t[2]===105).map(t=>t[0]),['70,775','第118名']);
+ assert.ok(texts.some(t=>t[0]==='面积约为参照国的99.4%'));
+ assert.ok(texts.every(([,x,y])=>x>0&&x<920&&y<178));
+});
+
 test('NOMOS-STUDIO-PHOTO-029 keeps the terrain commentary aligned with the area chart',()=>{
  for(const edited of [true,false]){
   const help=writingHelp('terrain',edited);
@@ -653,6 +686,7 @@ test('NOMOS-STUDIO-PHOTO-029 measures only final territory, respecting holes and
  const photoEdits=[edit('A',box(254,263),box(260,261)),edit('B',box(252,257)),edit('A',box(254,255))];
  const rows=selectionRows({subjectId:'A',rings:[box(250,256),box(254,263)],baseRings:1,photoEdits});
  assert.deepEqual(rows.get(8192),[250,252,254,255,257,260,261,263]);
+ assert.equal(rankArea(rows).areaKm2,rankArea(new Map([[8192,[0,8]]])).areaKm2);
  assert.deepEqual(selectionRows({subjectId:'A',rings:[box(250,256)],baseRings:0,photoEdits}).get(8192),[254,255,257,260,261,263]);
 });
 
@@ -697,6 +731,8 @@ test('NOMOS-STUDIO-PHOTO-022 integrates final ownership across native tiles, hol
  const b=await integrate(file,origin,true,[remove],signal);
  assert.ok(Math.abs(a.share-.7/(1+Math.tan(Math.PI/32768)))<1e-10);
  assert.ok(Math.abs(a.share+b.share-1)<1e-10);
+ const gap=await integrate({async read(values,_,bytes){values.fill(1);values[254]=NaN;return {bytesRead:bytes};}},origin,false,[add],signal);
+ assert.equal(gap.share,null);
  assert.equal(await integrate(file,origin,false,[add,remove],signal),undefined);
  assert.deepEqual(await integrate(file,origin,true,[remove,add],signal),{share:1,whole:true});
 });
@@ -755,7 +791,7 @@ test('NOMOS-STUDIO-PHOTO-017 fits the country on the shared globe throughout the
    const frame=globe.frame(width,height);
    for(const [mx,my] of points){
     const {x,y,visible}=globe.projectMercator(mx,my,frame);
-    assert.ok(visible&&x>822&&x<width*.96&&y>height*.04&&y<height*.96);
+    assert.ok(visible&&x>filmMapLeft&&x<width*.96&&y>height*.04&&y<height*.96);
    }
   }
  }
@@ -1039,6 +1075,7 @@ test('NOMOS-STUDIO-PHOTO-034 ranks population independently of area across tiles
  const result=await integrateDivisions(file,rows,units,2025,signal);
  assert.equal(result.top.length,8);
  assert.deepEqual(result.top.map(r=>r.id),['1','2','3','4','5','6','7','8']);
+ assert.ok(result.population>result.top.reduce((sum,row)=>sum+row.population,0),'GDP denominator includes areas outside the top eight');
  assert.equal(result.top[0].population,300,'population already counts people in high latitude cells');
  assert.equal(result.largest.id,'10','largest by area is outside the eight most populous');
  assert.equal(result.largest.population,.5);
@@ -1068,6 +1105,96 @@ test('NOMOS-STUDIO-PHOTO-034 ranks population independently of area across tiles
   const population=writingHelp('population',edited);
   for(const term of ['人口最多','人口密度','GHS-POP','divisionStats.top','top[0]','一级行政区','divisionWarning'])assert.ok(population.includes(term));
  }
+});
+
+test('NOMOS-STUDIO-PHOTO-055 allocates nominal GDP by source share and divides by the entire population field',async()=>{
+ const {rankGdp,fieldGdp,verifiedGdp}=await loadTs('../host/film-gdp.ts');
+ const part=(iso,share=1)=>({iso,share});
+ const total=fieldGdp([part('BEL'),part('LUX'),part('NLD')]);
+ const g=rankGdp(total,30070116.45605765);
+ assert.equal(g.year,2025);
+ assert.equal(Math.round(g.usd/1e9),2159);
+ assert.equal(Math.round(g.perCapitaUsd),71812);
+ assert.equal(g.comparison.iso,'BRA');
+ assert.ok(g.sample>=170&&g.perCapitaSample>=160);
+ assert.equal(g.rank,12);
+ const small=rankGdp(total,g.population/2);
+ assert.equal(small.perCapitaUsd,2*g.perCapitaUsd);
+ assert.ok(small.perCapitaRank<g.perCapitaRank);
+ assert.equal(small.rank,g.rank);
+ const de=fieldGdp([part('DEU')]);
+ const real=rankGdp(de,83195139,'DEU');
+ assert.notEqual(real.comparison.iso,'DEU');
+ assert.equal(real.sample,g.sample-1);
+ assert.equal(fieldGdp([part('DEU',.25),part('LUX')]),de*.25+fieldGdp([part('LUX')]));
+ assert.ok(fieldGdp([part('USA'),part('XAK'),part('XHI')])>fieldGdp([part('USA')]));
+ for(const bad of [[],[part('???')],[part('DEU'),part('DEU')],[part('DEU',null)],[part('DEU',1.1)]])assert.equal(fieldGdp(bad),undefined);
+ assert.throws(()=>rankGdp(total,0),/人口/);
+ assert.throws(()=>verifiedGdp(1,'无依据'),/链接/);
+ assert.throws(()=>verifiedGdp(-1,'2025 https://example.org'),/正数/);
+ assert.equal(verifiedGdp(100,'2025 https://example.org'),100);
+ assert.match(writingHelp('economy',true),/nationalGdp.*人口场积分.*排名.*comparison/);
+ assert.throws(()=>fillRound({lines:{cities:captions('cities')},markers},{stage:'cities',gdpUsd:10}),/仅用于经济轮/);
+ const old={lines:{economy:captions('economy')},markers};
+ assert.deepEqual(fillRound(old,{stage:'economy',gdpUsd:100}).lines,old.lines);
+});
+
+test('NOMOS-STUDIO-PHOTO-055 renders four large values, comparison and all eight province bars',async()=>{
+ const {drawNationalGdp}=await loadTs('../viewer/photo-video.ts');
+ const {rankGdp}=await loadTs('../host/film-gdp.ts');
+ const texts=[],bars=[];
+ let dy=0;
+ const ctx=new Proxy({
+  translate(_,y){dy+=y;},
+  fillText(value,x,y){texts.push([value,x,y+dy]);},
+  fillRect(x,y,w,h){if(this.fillStyle==='#36756b'||this.fillStyle==='#ab542c')bars.push({x,y:y+dy,w,h});}
+ }, {get:(target,key)=>target[key]??(()=>{})});
+ const g=rankGdp(2159391943451,30070116.45605765);
+ drawNationalGdp(ctx,g,Array.from({length:8},(_,i)=>({name:'省'+i,percent:20-i})));
+ assert.deepEqual(texts.filter(t=>t[2]===105).map(t=>t[0]),['2.16万亿','第'+g.rank+'名','71,812','第'+g.perCapitaRank+'名']);
+ assert.ok(texts.some(t=>t[0]==='总量约为巴西的94.7%'));
+ assert.equal(texts.filter(t=>/^省/.test(t[0])).length,8);
+ assert.ok(texts.every(([,x,y])=>x>0&&x<920&&y<432));
+ assert.equal(bars.length,8);
+ assert.ok(bars.every((b,i)=>b.w===bars[0].w&&b.y+b.h===bars[0].y+bars[0].h&&(!i||b.x>bars[i-1].x+b.w&&b.h<bars[i-1].h)));
+ assert.equal(texts.filter(([s])=>s.endsWith('%')&&!s.startsWith('总量')).length,8);
+});
+
+test('NOMOS-STUDIO-PHOTO-056 keeps long region names and small shares readable under vertical columns',async()=>{
+ const {drawNationalGdp}=await loadTs('../viewer/photo-video.ts');
+ const texts=[];
+ const ctx=new Proxy({fillText(...args){texts.push(args);}}, {get:(target,key)=>target[key]??(()=>{})});
+ const names=['荷兰','佛兰德斯','瓦隆','卢森堡','布鲁塞尔首都区'];
+ drawNationalGdp(ctx,undefined,names.map((name,i)=>({name,percent:[53,22,20,4.99,.01][i]})));
+ const first=texts.find(([s])=>s==='布鲁塞尔'),last=texts.find(([s])=>s==='首都区');
+ assert.ok(first&&last&&first[1]===last[1]&&first[2]<last[2]&&last[2]<254);
+ assert.ok(texts.some(([s,x,y])=>s==='<0.1%'&&x===first[1]&&y<first[2]));
+ assert.equal(new Set(texts.filter(([s])=>s.endsWith('%')).map(([,x])=>x)).size,5);
+});
+
+test('NOMOS-STUDIO-PHOTO-054 differentiates province events without changing the area ranking or population layer',()=>{
+ const real=writingHelp('divisions',false),fiction=writingHelp('divisions',true);
+ assert.equal(divisionMarkerTopic(true),'省份分离主义相关事件');
+ assert.equal(divisionMarkerTopic(false),'省份介绍');
+ assert.match(filmTool.inputSchema.properties.markers.description,/markerTopic/);
+ assert.match(fiction,/省份分离主义相关事件.*setting.*没有分离运动.*维持统一/);
+ assert.match(real,/省份介绍.*省会.*联网核实/);
+ assert.doesNotMatch(real,/分离主义|留邦/);
+ for(const help of [real,fiction]){
+  assert.match(help,/divisionStats\.areaTop/);
+  assert.match(help,/至少两个不同地点.*每个标注共 4 秒/);
+  assert.doesNotMatch(help,/按正文顺序标注各地的产业或特色地点/);
+ }
+ assert.doesNotMatch(writingHelp('population',true),/省份分离主义/);
+ const script={lines:{divisions:captions('divisions')},markers};
+ const events=[
+  {name:'瓦隆留邦谈判',detail:'联邦承诺增建货运线后，瓦隆工会转而支持留邦。',lon:5.53,lat:50.61},
+  {name:'佛兰德斯留邦集会',detail:'安特卫普码头工人集会，反对佛兰德斯脱离联邦。',lon:4.4,lat:51.22}
+ ];
+ const updated=fillRound(script,{stage:'divisions',markers:events});
+ assert.deepEqual(updated.markers.divisions,events);
+ assert.deepEqual(updated.lines,script.lines);
+ assert.equal(updated.markers.population,markers.population);
 });
 
 test('NOMOS-STUDIO-PHOTO-035 compares all provinces, normalizes before truncation and retains the population chart',async()=>{
@@ -1110,15 +1237,77 @@ test('NOMOS-STUDIO-PHOTO-035 adds province borders without paint over landscape 
  const active=stage=>Object.entries(filmLayers(stage)).filter(([,on])=>on).map(([layer])=>layer);
  assert.deepEqual(active('blank'),[]);
  assert.deepEqual(active('divisions'),['height','water','landscape','borders']);
- for(const chapter of chapters)assert.equal(filmLayers(chapter).regionFill,chapter==='diplomacy');
  assert.deepEqual(active('diplomacy'),['height','water','landscape','borders','regionFill']);
  const stack=['height','water','landscape','economy','cities'];
  for(const [i,stage] of ['terrain','water','landscape','economy','cities'].entries()){
   assert.deepEqual(active(stage),[...stack.slice(0,i+1),...(i>=3?['borders']:[])]);
  }
- assert.deepEqual(active('complete'),['height','water','landscape','cities','borders','regionFill']);
  for(const t of [3.92,4.31,80,91.5,98.99])assert.equal(filmLayers(filmFrame(t).stage).economy,true);
  assert.equal(filmLayers(filmFrame(100.3).stage).economy,false);
+});
+
+test('NOMOS-STUDIO-PHOTO-059 keeps political paint off throughout the film except for diplomatic ratings',()=>{
+ for(const stage of ['blank',...chapters,'complete']){
+  assert.equal(filmLayers(stage).regionFill,stage==='diplomacy',stage);
+ }
+ const complete=filmLayers('complete');
+ assert.ok(complete.height&&complete.water&&complete.landscape&&complete.cities&&complete.borders);
+ for(const stage of ['economy','cities','population','ethnicity']){
+  assert.ok(filmLayers(stage)[stage]&&filmLayers(stage).borders);
+ }
+});
+
+test('NOMOS-STUDIO-PHOTO-058 ranks the domestic three against every eligible world centre, including foreign ninth places',()=>{
+ const j=8192,w=32768;
+ const counts=[100000.25,90000,90000,80000,71000,70000,60000,58000,57000,...Array(9).fill(110000),100000.125,49999];
+ const field={year:2025,cells:counts.map((_,i)=>w*j+10+i*3),counts,names:[]};
+ const world=new Uint16Array(counts.length).fill(2);
+ const stats=rankCities(new Map([[j,[10,35]]]),field,world);
+ assert.equal(stats.top.length,8);
+ assert.equal(stats.worldCount,19);
+ assert.deepEqual(stats.top.map(c=>c.worldRank),[10,12,12,undefined,undefined,undefined,undefined,undefined]);
+ assert.ok(world.every(owner=>owner===2));
+ const names=stats.top.map((_,i)=>'城市'+i);
+ const old=renameCities(stats,names);
+ const backfill=preserveCityNames(stats,{year:2025,top:old.top.map(({worldRank,...rest})=>rest)});
+ assert.deepEqual(backfill,old);
+ assert.deepEqual(backfill.top.map(c=>c.name),names);
+ assert.match(writingHelp('cities',true),/worldRank.*worldCount/);
+});
+
+test('NOMOS-STUDIO-PHOTO-058 joins only cities with the same final owner, with no duplicate before and after a transfer',()=>{
+ const j=8192,w=32768,k=w*j;
+ const cells=new Uint32Array([k,k+100,k+101,k+102,k+200,k+w-1]);
+ const field={year:2025,cells,counts:[45000,60000,40000,45000,70000,45000],names:[]};
+ const point=(x,y)=>[6378137*Math.PI*(x/16384-1),6378137*Math.asinh(Math.tan((8192-y)*Math.PI/16384))];
+ const ring=[point(101,j),point(102,j),point(102,j+1),point(101,j+1),point(101,j)];
+ const base={A:[1,2,4,5],B:[2,3],C:[3,4],D:[0,1,5,6]};
+ const run=(photoEdits,intervals)=>{
+  const world=urbanOwners({subjectId:'A',photoEdits},cells,base);
+  return rankCities(new Map([[j,intervals]]),field,world);
+ };
+ const initial=run([],[100,101,200,201]);
+ assert.equal(initial.worldCount,3);
+ assert.deepEqual(initial.top.map(c=>c.worldRank),[2,3]);
+ const merged=run([{level:0,source:'B',destination:'C'}],[100,101,200,201]);
+ assert.equal(merged.worldCount,4);
+ assert.deepEqual(merged.top.map(c=>c.worldRank),[3,4]);
+ const shifted=run([{level:1,geometry:[[ring]],destination:'A'}],[100,102,200,201]);
+ assert.equal(shifted.worldCount,3);
+ assert.deepEqual(shifted.top.map(c=>[c.population,c.worldRank]),[[100000,1],[70000,3]]);
+});
+
+test('NOMOS-STUDIO-PHOTO-058 draws up to three world ranks above all domestic bars',async()=>{
+ const {drawCityChart}=await loadTs('../viewer/photo-video.ts');
+ for(const n of [1,2,8]){
+  const texts=[];
+  const ctx=new Proxy({measureText(){return {width:100};},fillText(s){texts.push(s);}}, {get:(t,k)=>t[k]??(()=>{})});
+  const top=Array.from({length:n},(_,i)=>({name:'城区'+i,population:1000000-i,worldRank:i+1}));
+  drawCityChart(ctx,{year:2025,worldCount:10000,top});
+  assert.equal(texts.filter(s=>s.startsWith('世界第')).length,Math.min(n,3));
+  assert.ok(top.every(c=>texts.includes(c.name)));
+  assert.ok(!texts.some(s=>s.includes('undefined')));
+ }
 });
 
 test('NOMOS-STUDIO-PHOTO-036 clips before merging contiguous urban cells and keeps only the domestic population',()=>{
@@ -1173,24 +1362,45 @@ test('NOMOS-STUDIO-PHOTO-039 aligns the expanded scale panel with the cards with
   return {rect,strokes,fills,texts};
  };
  const standard=draw(undefined),expanded=draw(undefined,panel);
- assert.equal(panel.width,708);
+ assert.equal(panel.width,920);
  assert.equal(expanded.rect.x,37);
  assert.equal(expanded.rect.width,panel.width);
- assert.deepEqual(expanded.strokes.slice(0,2),[[0,0,708,85],[6,6,696,73]]);
- assert.deepEqual(expanded.fills[0],['#f9f5e9',0,0,708,85]);
+ assert.deepEqual(expanded.strokes.slice(0,2),[[0,0,920,85],[6,6,908,73]]);
+ assert.deepEqual(expanded.fills[0],['#f9f5e9',0,0,920,85]);
  assert.equal(expanded.strokes.at(-1)[2],standard.strokes.at(-1)[2]);
  assert.ok(Math.abs(expanded.texts.at(-1)[1]-(expanded.rect.dateX+panel.x+panel.width)/2)<1e-6);
  assert.ok(draw(0,panel).rect.width<draw(1.4,panel).rect.width);
  for(const t of [2.21,3.5,6,7.5,44,photoFilm.duration-3.51]){
   const frame=filmFrame(t);
   assert.ok(frame.card>0);
-  assert.equal(draw(frame.hudTime,panel).rect.width,708);
+  assert.equal(draw(frame.hudTime,panel).rect.width,920);
+ }
+});
+
+test('NOMOS-STUDIO-PHOTO-053 spans the bilingual heading and history with a full-height 4:3 flag',async()=>{
+ const {drawCountryIntro,photoHudPanel:panel}=await loadTs('../viewer/photo-video.ts');
+ assert.ok(filmMapLeft>panel.x+panel.width);
+ for(const kind of ['image','horizontal','vertical']){
+  const images=[],fills=[],texts=[];
+  const ctx=new Proxy({
+   drawImage(_img,...args){images.push(args);},fillRect(...args){fills.push(args);},
+   fillText(...args){texts.push(args);},
+  },{get:(target,key)=>target[key]??(()=>{})});
+  const p={name:'低地联邦',nativeName:'Federatie der Lage Landen',introduction:['甲','乙','丙','丁'],
+   stripes:['navy','gold','white'],vertical:kind==='vertical'};
+  drawCountryIntro(ctx,p,kind==='image'?{}:undefined);
+  assert.deepEqual(fills[0],[0,0,920,320]);
+  if(kind==='image')assert.deepEqual(images,[[28,28,352,264]]);
+  else for(let i=0;i<3;i++)assert.deepEqual(fills[1+i],p.vertical?[28+i*352/3,28,352/3,264]:[28,28+i*88,352,88]);
+  assert.equal(texts.length,6);
+  for(const [,x,y,w] of texts)assert.ok(x>=408&&x+w<=892&&y>28&&y<292);
+  assert.ok(texts.at(-1)[2]>276);
  }
 });
 
 test('NOMOS-STUDIO-PHOTO-039 draws four mirrored gold corners inside the shared frame',async()=>{
  const {photoHudPanel:panel}=await loadTs('../viewer/photo-video.ts');
- for(const [w,h] of [[120,85],[708,85],[708,370],[708,848]]){
+ for(const [w,h] of [[120,85],[920,85],[920,320],[920,848]]){
   const paths=[],fills=[];
   const ctx=new Proxy({
    fillRect(...rect){fills.push(rect);},

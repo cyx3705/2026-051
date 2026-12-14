@@ -1,0 +1,1157 @@
+{
+ "width": 32768,
+ "peers": [
+  {
+   "iso": "RUS",
+   "subjectId": "Russia",
+   "name": "俄罗斯",
+   "areaKm2": 16838310.620139267
+  },
+  {
+   "iso": "CAN",
+   "subjectId": "Canada",
+   "name": "加拿大",
+   "areaKm2": 9917272.740362626
+  },
+  {
+   "iso": "CHN",
+   "subjectId": "China",
+   "name": "中华人民共和国",
+   "areaKm2": 9499973.474398294
+  },
+  {
+   "iso": "BRA",
+   "subjectId": "Brazil",
+   "name": "巴西",
+   "areaKm2": 8540170.580775408
+  },
+  {
+   "iso": "USA",
+   "subjectId": "United States of America",
+   "name": "美国",
+   "areaKm2": 7944421.434643126
+  },
+  {
+   "iso": "AUS",
+   "subjectId": "Australia",
+   "name": "澳大利亚",
+   "areaKm2": 7701765.755609067
+  },
+  {
+   "iso": "IND",
+   "subjectId": "India",
+   "name": "印度",
+   "areaKm2": 3081028.98783079
+  },
+  {
+   "iso": "ARG",
+   "subjectId": "Argentina",
+   "name": "阿根廷",
+   "areaKm2": 2778845.66731948
+  },
+  {
+   "iso": "KAZ",
+   "subjectId": "Kazakhstan",
+   "name": "哈萨克斯坦",
+   "areaKm2": 2719024.552644643
+  },
+  {
+   "iso": "COD",
+   "subjectId": "Democratic Republic of the Congo",
+   "name": "刚果民主共和国",
+   "areaKm2": 2340251.6955202753
+  },
+  {
+   "iso": "DZA",
+   "subjectId": "Algeria",
+   "name": "阿尔及利亚",
+   "areaKm2": 2313329.738239127
+  },
+  {
+   "iso": "MEX",
+   "subjectId": "Mexico",
+   "name": "墨西哥",
+   "areaKm2": 1956392.7146769562
+  },
+  {
+   "iso": "SAU",
+   "subjectId": "Saudi Arabia",
+   "name": "沙特阿拉伯",
+   "areaKm2": 1929114.2338088993
+  },
+  {
+   "iso": "IDN",
+   "subjectId": "Indonesia",
+   "name": "印度尼西亚",
+   "areaKm2": 1897428.439043416
+  },
+  {
+   "iso": "SDN",
+   "subjectId": "Sudan",
+   "name": "苏丹",
+   "areaKm2": 1860218.243159735
+  },
+  {
+   "iso": "IRN",
+   "subjectId": "Iran",
+   "name": "伊朗",
+   "areaKm2": 1624100.790739059
+  },
+  {
+   "iso": "LBY",
+   "subjectId": "Libya",
+   "name": "利比亚",
+   "areaKm2": 1615881.6590640424
+  },
+  {
+   "iso": "MNG",
+   "subjectId": "Mongolia",
+   "name": "蒙古国",
+   "areaKm2": 1561030.1919833387
+  },
+  {
+   "iso": "PER",
+   "subjectId": "Peru",
+   "name": "秘鲁",
+   "areaKm2": 1297360.6095360408
+  },
+  {
+   "iso": "TCD",
+   "subjectId": "Chad",
+   "name": "乍得",
+   "areaKm2": 1277390.511978926
+  },
+  {
+   "iso": "MLI",
+   "subjectId": "Mali",
+   "name": "马里",
+   "areaKm2": 1256607.5534413564
+  },
+  {
+   "iso": "AGO",
+   "subjectId": "Angola",
+   "name": "安哥拉",
+   "areaKm2": 1252443.23013449
+  },
+  {
+   "iso": "ZAF",
+   "subjectId": "South Africa",
+   "name": "南非",
+   "areaKm2": 1221590.958280192
+  },
+  {
+   "iso": "NER",
+   "subjectId": "Niger",
+   "name": "尼日尔",
+   "areaKm2": 1184763.5259116346
+  },
+  {
+   "iso": "COL",
+   "subjectId": "Colombia",
+   "name": "哥伦比亚",
+   "areaKm2": 1143209.389564946
+  },
+  {
+   "iso": "ETH",
+   "subjectId": "Ethiopia",
+   "name": "埃塞俄比亚",
+   "areaKm2": 1131494.8781106905
+  },
+  {
+   "iso": "BOL",
+   "subjectId": "Bolivia",
+   "name": "玻利维亚",
+   "areaKm2": 1087243.4872960108
+  },
+  {
+   "iso": "MRT",
+   "subjectId": "Mauritania",
+   "name": "毛里塔尼亚",
+   "areaKm2": 1041116.8365936441
+  },
+  {
+   "iso": "EGY",
+   "subjectId": "Egypt",
+   "name": "埃及",
+   "areaKm2": 1003030.157969291
+  },
+  {
+   "iso": "TZA",
+   "subjectId": "United Republic of Tanzania",
+   "name": "坦桑尼亚",
+   "areaKm2": 944666.6150666137
+  },
+  {
+   "iso": "VEN",
+   "subjectId": "Venezuela",
+   "name": "委内瑞拉",
+   "areaKm2": 916896.1301080202
+  },
+  {
+   "iso": "NGA",
+   "subjectId": "Nigeria",
+   "name": "尼日利亚",
+   "areaKm2": 914176.0445041589
+  },
+  {
+   "iso": "PAK",
+   "subjectId": "Pakistan",
+   "name": "巴基斯坦",
+   "areaKm2": 867830.8954500654
+  },
+  {
+   "iso": "NAM",
+   "subjectId": "Namibia",
+   "name": "纳米比亚",
+   "areaKm2": 825454.9703707158
+  },
+  {
+   "iso": "MOZ",
+   "subjectId": "Mozambique",
+   "name": "莫桑比克",
+   "areaKm2": 789559.3882050965
+  },
+  {
+   "iso": "TUR",
+   "subjectId": "Turkey",
+   "name": "土耳其",
+   "areaKm2": 779512.6819901263
+  },
+  {
+   "iso": "ZMB",
+   "subjectId": "Zambia",
+   "name": "赞比亚",
+   "areaKm2": 753406.4819897332
+  },
+  {
+   "iso": "CHL",
+   "subjectId": "Chile",
+   "name": "智利",
+   "areaKm2": 753046.7587491259
+  },
+  {
+   "iso": "MMR",
+   "subjectId": "Myanmar",
+   "name": "缅甸",
+   "areaKm2": 670837.6183024067
+  },
+  {
+   "iso": "AFG",
+   "subjectId": "Afghanistan",
+   "name": "阿富汗",
+   "areaKm2": 641989.4550109181
+  },
+  {
+   "iso": "SOM",
+   "subjectId": "Somalia",
+   "name": "索马里",
+   "areaKm2": 638414.3686340087
+  },
+  {
+   "iso": "SSD",
+   "subjectId": "South Sudan",
+   "name": "南苏丹",
+   "areaKm2": 632813.3600439035
+  },
+  {
+   "iso": "CAF",
+   "subjectId": "Central African Republic",
+   "name": "中非共和国",
+   "areaKm2": 621349.0602435163
+  },
+  {
+   "iso": "UKR",
+   "subjectId": "Ukraine",
+   "name": "乌克兰",
+   "areaKm2": 597045.3549549471
+  },
+  {
+   "iso": "MDG",
+   "subjectId": "Madagascar",
+   "name": "马达加斯加",
+   "areaKm2": 593440.5140647797
+  },
+  {
+   "iso": "KEN",
+   "subjectId": "Kenya",
+   "name": "肯尼亚",
+   "areaKm2": 587735.3346264951
+  },
+  {
+   "iso": "BWA",
+   "subjectId": "Botswana",
+   "name": "博茨瓦纳",
+   "areaKm2": 579971.1927297835
+  },
+  {
+   "iso": "FRA",
+   "subjectId": "France",
+   "name": "法国",
+   "areaKm2": 547737.577211526
+  },
+  {
+   "iso": "THA",
+   "subjectId": "Thailand",
+   "name": "泰国",
+   "areaKm2": 517038.6442050008
+  },
+  {
+   "iso": "ESP",
+   "subjectId": "Spain",
+   "name": "西班牙",
+   "areaKm2": 497978.27307045466
+  },
+  {
+   "iso": "TKM",
+   "subjectId": "Turkmenistan",
+   "name": "土库曼斯坦",
+   "areaKm2": 487714.7340285155
+  },
+  {
+   "iso": "CMR",
+   "subjectId": "Cameroon",
+   "name": "喀麦隆",
+   "areaKm2": 467410.75907957135
+  },
+  {
+   "iso": "PNG",
+   "subjectId": "Papua New Guinea",
+   "name": "巴布亚新几内亚",
+   "areaKm2": 464488.22051319643
+  },
+  {
+   "iso": "YEM",
+   "subjectId": "Yemen",
+   "name": "也门",
+   "areaKm2": 454512.8482099416
+  },
+  {
+   "iso": "SWE",
+   "subjectId": "Sweden",
+   "name": "瑞典",
+   "areaKm2": 447022.0076494385
+  },
+  {
+   "iso": "UZB",
+   "subjectId": "Uzbekistan",
+   "name": "乌兹别克斯坦",
+   "areaKm2": 446996.71314590354
+  },
+  {
+   "iso": "IRQ",
+   "subjectId": "Iraq",
+   "name": "伊拉克",
+   "areaKm2": 437483.5020813086
+  },
+  {
+   "iso": "MAR",
+   "subjectId": "Morocco",
+   "name": "摩洛哥",
+   "areaKm2": 410622.67516360315
+  },
+  {
+   "iso": "PRY",
+   "subjectId": "Paraguay",
+   "name": "巴拉圭",
+   "areaKm2": 400559.90626569645
+  },
+  {
+   "iso": "ZWE",
+   "subjectId": "Zimbabwe",
+   "name": "津巴布韦",
+   "areaKm2": 391885.22410839883
+  },
+  {
+   "iso": "JPN",
+   "subjectId": "Japan",
+   "name": "日本",
+   "areaKm2": 372807.7747229424
+  },
+  {
+   "iso": "DEU",
+   "subjectId": "Germany",
+   "name": "德国",
+   "areaKm2": 356366.04449716967
+  },
+  {
+   "iso": "COG",
+   "subjectId": "Republic of the Congo",
+   "name": "刚果共和国",
+   "areaKm2": 344142.7427271954
+  },
+  {
+   "iso": "FIN",
+   "subjectId": "Finland",
+   "name": "芬兰",
+   "areaKm2": 335611.2110560325
+  },
+  {
+   "iso": "MYS",
+   "subjectId": "Malaysia",
+   "name": "马来西亚",
+   "areaKm2": 331542.6071459871
+  },
+  {
+   "iso": "VNM",
+   "subjectId": "Vietnam",
+   "name": "越南",
+   "areaKm2": 329868.6737899218
+  },
+  {
+   "iso": "CIV",
+   "subjectId": "Ivory Coast",
+   "name": "科特迪瓦",
+   "areaKm2": 323005.84027033026
+  },
+  {
+   "iso": "NOR",
+   "subjectId": "Norway",
+   "name": "挪威",
+   "areaKm2": 320973.75922983716
+  },
+  {
+   "iso": "POL",
+   "subjectId": "Poland",
+   "name": "波兰",
+   "areaKm2": 310663.86660031177
+  },
+  {
+   "iso": "OMN",
+   "subjectId": "Oman",
+   "name": "阿曼",
+   "areaKm2": 309248.9228162303
+  },
+  {
+   "iso": "ITA",
+   "subjectId": "Italy",
+   "name": "意大利",
+   "areaKm2": 301013.2430697129
+  },
+  {
+   "iso": "PHL",
+   "subjectId": "Philippines",
+   "name": "菲律宾",
+   "areaKm2": 295676.9577553114
+  },
+  {
+   "iso": "BFA",
+   "subjectId": "Burkina Faso",
+   "name": "布基纳法索",
+   "areaKm2": 274456.53977934143
+  },
+  {
+   "iso": "NZL",
+   "subjectId": "New Zealand",
+   "name": "新西兰",
+   "areaKm2": 266984.48239426134
+  },
+  {
+   "iso": "GAB",
+   "subjectId": "Gabon",
+   "name": "加蓬",
+   "areaKm2": 264884.79935048654
+  },
+  {
+   "iso": "ECU",
+   "subjectId": "Ecuador",
+   "name": "厄瓜多尔",
+   "areaKm2": 249083.44451283925
+  },
+  {
+   "iso": "GIN",
+   "subjectId": "Guinea",
+   "name": "几内亚",
+   "areaKm2": 245975.29142842372
+  },
+  {
+   "iso": "GBR",
+   "subjectId": "United Kingdom",
+   "name": "英国",
+   "areaKm2": 243338.48279253687
+  },
+  {
+   "iso": "UGA",
+   "subjectId": "Uganda",
+   "name": "乌干达",
+   "areaKm2": 242543.42922602082
+  },
+  {
+   "iso": "GHA",
+   "subjectId": "Ghana",
+   "name": "加纳",
+   "areaKm2": 239908.58892523433
+  },
+  {
+   "iso": "ROU",
+   "subjectId": "Romania",
+   "name": "罗马尼亚",
+   "areaKm2": 237778.24335290687
+  },
+  {
+   "iso": "LAO",
+   "subjectId": "Laos",
+   "name": "老挝",
+   "areaKm2": 230390.02963938352
+  },
+  {
+   "iso": "GUY",
+   "subjectId": "Guyana",
+   "name": "圭亚那",
+   "areaKm2": 212074.97445416648
+  },
+  {
+   "iso": "BLR",
+   "subjectId": "Belarus",
+   "name": "白俄罗斯",
+   "areaKm2": 206746.2127777512
+  },
+  {
+   "iso": "KGZ",
+   "subjectId": "Kyrgyzstan",
+   "name": "吉尔吉斯斯坦",
+   "areaKm2": 198234.5864792027
+  },
+  {
+   "iso": "SEN",
+   "subjectId": "Senegal",
+   "name": "塞内加尔",
+   "areaKm2": 197196.91883998024
+  },
+  {
+   "iso": "SYR",
+   "subjectId": "Syria",
+   "name": "叙利亚",
+   "areaKm2": 186503.4574387035
+  },
+  {
+   "iso": "KHM",
+   "subjectId": "Cambodia",
+   "name": "柬埔寨",
+   "areaKm2": 182413.452445139
+  },
+  {
+   "iso": "URY",
+   "subjectId": "Uruguay",
+   "name": "乌拉圭",
+   "areaKm2": 178257.35035182364
+  },
+  {
+   "iso": "TUN",
+   "subjectId": "Tunisia",
+   "name": "突尼斯",
+   "areaKm2": 155312.0640704635
+  },
+  {
+   "iso": "NPL",
+   "subjectId": "Nepal",
+   "name": "尼泊尔",
+   "areaKm2": 147737.61980106204
+  },
+  {
+   "iso": "SUR",
+   "subjectId": "Suriname",
+   "name": "苏里南",
+   "areaKm2": 146151.02691391105
+  },
+  {
+   "iso": "BGD",
+   "subjectId": "Bangladesh",
+   "name": "孟加拉国",
+   "areaKm2": 142688.25388105414
+  },
+  {
+   "iso": "TJK",
+   "subjectId": "Tajikistan",
+   "name": "塔吉克斯坦",
+   "areaKm2": 141325.48423779156
+  },
+  {
+   "iso": "GRC",
+   "subjectId": "Greece",
+   "name": "希腊",
+   "areaKm2": 132118.55591019767
+  },
+  {
+   "iso": "NIC",
+   "subjectId": "Nicaragua",
+   "name": "尼加拉瓜",
+   "areaKm2": 129638.3953987812
+  },
+  {
+   "iso": "PRK",
+   "subjectId": "North Korea",
+   "name": "朝鲜民主主义人民共和国",
+   "areaKm2": 122869.36825084963
+  },
+  {
+   "iso": "ERI",
+   "subjectId": "Eritrea",
+   "name": "厄立特里亚",
+   "areaKm2": 120830.66266450092
+  },
+  {
+   "iso": "MWI",
+   "subjectId": "Malawi",
+   "name": "马拉维",
+   "areaKm2": 119126.87763533165
+  },
+  {
+   "iso": "BEN",
+   "subjectId": "Benin",
+   "name": "贝宁",
+   "areaKm2": 115687.58937038746
+  },
+  {
+   "iso": "HND",
+   "subjectId": "Honduras",
+   "name": "洪都拉斯",
+   "areaKm2": 112466.25181669956
+  },
+  {
+   "iso": "BGR",
+   "subjectId": "Bulgaria",
+   "name": "保加利亚",
+   "areaKm2": 110835.1782149117
+  },
+  {
+   "iso": "CUB",
+   "subjectId": "Cuba",
+   "name": "古巴",
+   "areaKm2": 110613.25199537152
+  },
+  {
+   "iso": "GTM",
+   "subjectId": "Guatemala",
+   "name": "危地马拉",
+   "areaKm2": 109314.71500704442
+  },
+  {
+   "iso": "ISL",
+   "subjectId": "Iceland",
+   "name": "冰岛",
+   "areaKm2": 102109.51481888983
+  },
+  {
+   "iso": "KOR",
+   "subjectId": "South Korea",
+   "name": "大韩民国",
+   "areaKm2": 101127.564355944
+  },
+  {
+   "iso": "LBR",
+   "subjectId": "Liberia",
+   "name": "利比里亚",
+   "areaKm2": 96452.75948712118
+  },
+  {
+   "iso": "HUN",
+   "subjectId": "Hungary",
+   "name": "匈牙利",
+   "areaKm2": 92796.88336711818
+  },
+  {
+   "iso": "JOR",
+   "subjectId": "Jordan",
+   "name": "约旦",
+   "areaKm2": 89237.60064433394
+  },
+  {
+   "iso": "PRT",
+   "subjectId": "Portugal",
+   "name": "葡萄牙",
+   "areaKm2": 88660.34196278773
+  },
+  {
+   "iso": "SRB",
+   "subjectId": "Republic of Serbia",
+   "name": "塞尔维亚",
+   "areaKm2": 88213.24212693225
+  },
+  {
+   "iso": "AZE",
+   "subjectId": "Azerbaijan",
+   "name": "阿塞拜疆",
+   "areaKm2": 85972.99246399404
+  },
+  {
+   "iso": "AUT",
+   "subjectId": "Austria",
+   "name": "奥地利",
+   "areaKm2": 83704.78763878117
+  },
+  {
+   "iso": "CZE",
+   "subjectId": "Czechia",
+   "name": "捷克",
+   "areaKm2": 78618.6950403925
+  },
+  {
+   "iso": "PAN",
+   "subjectId": "Panama",
+   "name": "巴拿马",
+   "areaKm2": 75443.05279786591
+  },
+  {
+   "iso": "SLE",
+   "subjectId": "Sierra Leone",
+   "name": "塞拉利昂",
+   "areaKm2": 72924.10685087915
+  },
+  {
+   "iso": "ARE",
+   "subjectId": "United Arab Emirates",
+   "name": "阿拉伯联合酋长国",
+   "areaKm2": 71200.13014504082
+  },
+  {
+   "iso": "IRL",
+   "subjectId": "Ireland",
+   "name": "爱尔兰",
+   "areaKm2": 69600.15127565482
+  },
+  {
+   "iso": "GEO",
+   "subjectId": "Georgia",
+   "name": "格鲁吉亚",
+   "areaKm2": 69564.25256870456
+  },
+  {
+   "iso": "LKA",
+   "subjectId": "Sri Lanka",
+   "name": "斯里兰卡",
+   "areaKm2": 66452.38100367086
+  },
+  {
+   "iso": "LTU",
+   "subjectId": "Lithuania",
+   "name": "立陶宛",
+   "areaKm2": 64520.981200131995
+  },
+  {
+   "iso": "LVA",
+   "subjectId": "Latvia",
+   "name": "拉脱维亚",
+   "areaKm2": 64261.547939355616
+  },
+  {
+   "iso": "TGO",
+   "subjectId": "Togo",
+   "name": "多哥",
+   "areaKm2": 57049.839277577
+  },
+  {
+   "iso": "HRV",
+   "subjectId": "Croatia",
+   "name": "克罗地亚",
+   "areaKm2": 56292.616111501884
+  },
+  {
+   "iso": "CRI",
+   "subjectId": "Costa Rica",
+   "name": "哥斯达黎加",
+   "areaKm2": 51347.43201055431
+  },
+  {
+   "iso": "BIH",
+   "subjectId": "Bosnia and Herzegovina",
+   "name": "波斯尼亚和黑塞哥维那",
+   "areaKm2": 51138.930095198135
+  },
+  {
+   "iso": "SVK",
+   "subjectId": "Slovakia",
+   "name": "斯洛伐克",
+   "areaKm2": 48860.38994165874
+  },
+  {
+   "iso": "DOM",
+   "subjectId": "Dominican Republic",
+   "name": "多米尼加",
+   "areaKm2": 48344.926249207485
+  },
+  {
+   "iso": "EST",
+   "subjectId": "Estonia",
+   "name": "爱沙尼亚",
+   "areaKm2": 45121.22547898673
+  },
+  {
+   "iso": "DNK",
+   "subjectId": "Denmark",
+   "name": "丹麦",
+   "areaKm2": 42920.65056915711
+  },
+  {
+   "iso": "CHE",
+   "subjectId": "Switzerland",
+   "name": "瑞士",
+   "areaKm2": 41170.81782424299
+  },
+  {
+   "iso": "BTN",
+   "subjectId": "Bhutan",
+   "name": "不丹",
+   "areaKm2": 37703.681701389825
+  },
+  {
+   "iso": "NLD",
+   "subjectId": "Netherlands",
+   "name": "荷兰",
+   "areaKm2": 37611.37612139648
+  },
+  {
+   "iso": "GNB",
+   "subjectId": "Guinea-Bissau",
+   "name": "几内亚比绍",
+   "areaKm2": 34863.33882671584
+  },
+  {
+   "iso": "MDA",
+   "subjectId": "Moldova",
+   "name": "摩尔多瓦",
+   "areaKm2": 33788.60409321571
+  },
+  {
+   "iso": "LSO",
+   "subjectId": "Lesotho",
+   "name": "莱索托",
+   "areaKm2": 30601.62039531045
+  },
+  {
+   "iso": "BEL",
+   "subjectId": "Belgium",
+   "name": "比利时",
+   "areaKm2": 30577.20004921166
+  },
+  {
+   "iso": "ARM",
+   "subjectId": "Armenia",
+   "name": "亚美尼亚",
+   "areaKm2": 29695.162098634264
+  },
+  {
+   "iso": "ALB",
+   "subjectId": "Albania",
+   "name": "阿尔巴尼亚",
+   "areaKm2": 28746.371823309117
+  },
+  {
+   "iso": "ISR",
+   "subjectId": "Israel",
+   "name": "以色列",
+   "areaKm2": 28194.146245939966
+  },
+  {
+   "iso": "SLB",
+   "subjectId": "Solomon Islands",
+   "name": "所罗门群岛",
+   "areaKm2": 28158.016071902075
+  },
+  {
+   "iso": "GNQ",
+   "subjectId": "Equatorial Guinea",
+   "name": "赤道几内亚",
+   "areaKm2": 27064.089627609093
+  },
+  {
+   "iso": "HTI",
+   "subjectId": "Haiti",
+   "name": "海地",
+   "areaKm2": 27040.446899795294
+  },
+  {
+   "iso": "BDI",
+   "subjectId": "Burundi",
+   "name": "布隆迪",
+   "areaKm2": 26906.228525664683
+  },
+  {
+   "iso": "RWA",
+   "subjectId": "Rwanda",
+   "name": "卢旺达",
+   "areaKm2": 25396.002707573924
+  },
+  {
+   "iso": "MKD",
+   "subjectId": "North Macedonia",
+   "name": "北马其顿",
+   "areaKm2": 25392.507262392595
+  },
+  {
+   "iso": "BLZ",
+   "subjectId": "Belize",
+   "name": "伯利兹",
+   "areaKm2": 22414.167637540122
+  },
+  {
+   "iso": "DJI",
+   "subjectId": "Djibouti",
+   "name": "吉布提",
+   "areaKm2": 21772.46085634509
+  },
+  {
+   "iso": "SLV",
+   "subjectId": "El Salvador",
+   "name": "萨尔瓦多",
+   "areaKm2": 20808.48927886918
+  },
+  {
+   "iso": "SVN",
+   "subjectId": "Slovenia",
+   "name": "斯洛文尼亚",
+   "areaKm2": 20216.814084934354
+  },
+  {
+   "iso": "FJI",
+   "subjectId": "Fiji",
+   "name": "斐济",
+   "areaKm2": 18784.348924451035
+  },
+  {
+   "iso": "SWZ",
+   "subjectId": "eSwatini",
+   "name": "斯威士兰",
+   "areaKm2": 17373.62301164055
+  },
+  {
+   "iso": "KWT",
+   "subjectId": "Kuwait",
+   "name": "科威特",
+   "areaKm2": 17332.452651548374
+  },
+  {
+   "iso": "TLS",
+   "subjectId": "East Timor",
+   "name": "东帝汶",
+   "areaKm2": 14943.183836623795
+  },
+  {
+   "iso": "MNE",
+   "subjectId": "Montenegro",
+   "name": "黑山",
+   "areaKm2": 13850.02798526953
+  },
+  {
+   "iso": "VUT",
+   "subjectId": "Vanuatu",
+   "name": "瓦努阿图",
+   "areaKm2": 12206.903024842222
+  },
+  {
+   "iso": "BHS",
+   "subjectId": "The Bahamas",
+   "name": "巴哈马",
+   "areaKm2": 11967.7555864595
+  },
+  {
+   "iso": "QAT",
+   "subjectId": "Qatar",
+   "name": "卡塔尔",
+   "areaKm2": 11591.013352422298
+  },
+  {
+   "iso": "GMB",
+   "subjectId": "Gambia",
+   "name": "冈比亚",
+   "areaKm2": 11325.739633304522
+  },
+  {
+   "iso": "JAM",
+   "subjectId": "Jamaica",
+   "name": "牙买加",
+   "areaKm2": 11008.312071312439
+  },
+  {
+   "iso": "LBN",
+   "subjectId": "Lebanon",
+   "name": "黎巴嫩",
+   "areaKm2": 10175.347304229292
+  },
+  {
+   "iso": "CYP",
+   "subjectId": "Cyprus",
+   "name": "塞浦路斯",
+   "areaKm2": 9252.139167064503
+  },
+  {
+   "iso": "BRN",
+   "subjectId": "Brunei",
+   "name": "文莱",
+   "areaKm2": 5897.297825026997
+  },
+  {
+   "iso": "TTO",
+   "subjectId": "Trinidad and Tobago",
+   "name": "特立尼达和多巴哥",
+   "areaKm2": 5165.571446053784
+  },
+  {
+   "iso": "CPV",
+   "subjectId": "Cabo Verde",
+   "name": "佛得角",
+   "areaKm2": 4084.81830191747
+  },
+  {
+   "iso": "WSM",
+   "subjectId": "Samoa",
+   "name": "萨摩亚",
+   "areaKm2": 2839.8423674450023
+  },
+  {
+   "iso": "LUX",
+   "subjectId": "Luxembourg",
+   "name": "卢森堡",
+   "areaKm2": 2586.6530269162445
+  },
+  {
+   "iso": "MUS",
+   "subjectId": "Mauritius",
+   "name": "毛里求斯",
+   "areaKm2": 1879.9732201471547
+  },
+  {
+   "iso": "COM",
+   "subjectId": "Comoros",
+   "name": "科摩罗",
+   "areaKm2": 1639.945479810813
+  },
+  {
+   "iso": "KIR",
+   "subjectId": "Kiribati",
+   "name": "基里巴斯",
+   "areaKm2": 1078.0189928792286
+  },
+  {
+   "iso": "STP",
+   "subjectId": "São Tomé and Principe",
+   "name": "圣多美和普林西比",
+   "areaKm2": 995.3454266907754
+  },
+  {
+   "iso": "SGP",
+   "subjectId": "Singapore",
+   "name": "新加坡",
+   "areaKm2": 775.8154102654186
+  },
+  {
+   "iso": "BHR",
+   "subjectId": "Bahrain",
+   "name": "巴林",
+   "areaKm2": 765.5496280987693
+  },
+  {
+   "iso": "DMA",
+   "subjectId": "Dominica",
+   "name": "多米尼克",
+   "areaKm2": 760.986363622713
+  },
+  {
+   "iso": "TON",
+   "subjectId": "Tonga",
+   "name": "汤加",
+   "areaKm2": 690.1368729209925
+  },
+  {
+   "iso": "FSM",
+   "subjectId": "Federated States of Micronesia",
+   "name": "密克罗尼西亚联邦",
+   "areaKm2": 667.7671083472788
+  },
+  {
+   "iso": "LCA",
+   "subjectId": "Saint Lucia",
+   "name": "圣卢西亚",
+   "areaKm2": 608.4431081033086
+  },
+  {
+   "iso": "AND",
+   "subjectId": "Andorra",
+   "name": "安道尔",
+   "areaKm2": 467.2832960669028
+  },
+  {
+   "iso": "PLW",
+   "subjectId": "Palau",
+   "name": "帕劳",
+   "areaKm2": 461.7000348270239
+  },
+  {
+   "iso": "ATG",
+   "subjectId": "Antigua and Barbuda",
+   "name": "安提瓜和巴布达",
+   "areaKm2": 461.6580552465297
+  },
+  {
+   "iso": "SYC",
+   "subjectId": "Seychelles",
+   "name": "塞舌尔",
+   "areaKm2": 445.8285329878123
+  },
+  {
+   "iso": "BRB",
+   "subjectId": "Barbados",
+   "name": "巴巴多斯",
+   "areaKm2": 438.83790533486996
+  },
+  {
+   "iso": "VCT",
+   "subjectId": "Saint Vincent and the Grenadines",
+   "name": "圣文森特和格林纳丁斯",
+   "areaKm2": 389.3733680528309
+  },
+  {
+   "iso": "GRD",
+   "subjectId": "Grenada",
+   "name": "格林纳达",
+   "areaKm2": 353.0567301027928
+  },
+  {
+   "iso": "MLT",
+   "subjectId": "Malta",
+   "name": "马耳他",
+   "areaKm2": 319.0581320760515
+  },
+  {
+   "iso": "KNA",
+   "subjectId": "Saint Kitts and Nevis",
+   "name": "圣基茨和尼维斯",
+   "areaKm2": 263.6397308664116
+  },
+  {
+   "iso": "MDV",
+   "subjectId": "Maldives",
+   "name": "马尔代夫",
+   "areaKm2": 169.6578985894823
+  },
+  {
+   "iso": "LIE",
+   "subjectId": "Liechtenstein",
+   "name": "列支敦士登",
+   "areaKm2": 162.4200932377935
+  },
+  {
+   "iso": "MHL",
+   "subjectId": "Marshall Islands",
+   "name": "马绍尔群岛",
+   "areaKm2": 104.75570453308605
+  },
+  {
+   "iso": "SMR",
+   "subjectId": "San Marino",
+   "name": "圣马力诺",
+   "areaKm2": 61.254685410029495
+  },
+  {
+   "iso": "TUV",
+   "subjectId": "Tuvalu",
+   "name": "图瓦卢",
+   "areaKm2": 20.721487331196677
+  },
+  {
+   "iso": "NRU",
+   "subjectId": "Nauru",
+   "name": "瑙鲁",
+   "areaKm2": 19.39997871042577
+  }
+ ]
+}

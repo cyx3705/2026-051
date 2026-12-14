@@ -6,7 +6,7 @@ import {ethnicMapCredit} from './film-package.js';
 import {encodeVideo,withVideoPage} from './encode-video.js';
 
 type Player=Window & {nomosRender:{load(scene:PhotoFilmScene,only?:'diplomacy'):Promise<FilmCity[]>;reference(stage:string):string}};
-const view={...photoFilm,path:'/?render=1&mode=country-photo&video=1'};
+const view={...photoFilm,photoGraphics:true,path:'/?render=1&mode=country-photo&video=1'};
 export function renderReferences(scene:PhotoFilmScene,dir:string,signal:AbortSignal,only?:'diplomacy'){
  return withVideoPage(view,signal,async page=>{
   const cityLabels=await page.evaluate(({scene,only})=>(window as unknown as Player).nomosRender.load(scene,only),{scene,only});
@@ -31,7 +31,10 @@ export async function exportFilm(scene:PhotoFilmScene,outputDir:string,filename:
  const ethnicMetadata=scene.profile?.ethnicity
   ?[scene.profile.ethnicity.source,scene.profile.ethnicity.censusScope?scene.profile.ethnicity.reason:undefined,ethnicMapCredit].filter(Boolean).join('\n')
   :undefined;
- const comment=[populationMetadata,urbanMetadata,flowMetadata,ethnicMetadata].filter(Boolean).join('\n');
+ const gdp=scene.profile?.nationalGdp;
+ if(!gdp)throw Error('单国成片缺少全国 GDP 指标，请先读取经济轮');
+ const gdpMetadata=`Nominal GDP estimates in current US dollars, ${gdp.year}. World Bank WDI (NY.GDP.MKTP.CD and SP.POP.TOTL), CC BY 4.0, https://data.worldbank.org/indicator/NY.GDP.MKTP.CD. Population denominators from GHS-POP. Nomos estimates, GDP rank ${gdp.rank}/${gdp.sample}, per-capita rank ${gdp.perCapitaRank}/${gdp.perCapitaSample}.`;
+ const comment=[populationMetadata,urbanMetadata,flowMetadata,ethnicMetadata,gdpMetadata].filter(Boolean).join('\n');
  await encodeVideo({...view,duration:timeline.duration,outputDir,filename,music,frameFormat:'jpeg',independentFrames:true,
   ...(comment?{metadata:{comment}}:{}),
   prepare:async page=>{await page.evaluate(data=>(window as unknown as Player).nomosRender.load(data),scene);},

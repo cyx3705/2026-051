@@ -23,7 +23,7 @@ export async function openEconomyField(signal:AbortSignal){
 export async function integrate(file:FileHandle,rows:Rows,base:boolean,changes:Change[],signal:AbortSignal){
  const mask=new Uint8Array(width);
  const read=gridReader(file),line=new Float32Array(width);
- let total=0,part=0,inCells=0,outCells=0;
+ let total=0,part=0,inCells=0,outCells=0,missing=false;
  for(const j of [...rows.keys()].sort((a,b)=>a-b)){
   signal.throwIfAborted();
   selectionRow(j,base,changes,mask);
@@ -35,14 +35,14 @@ export async function integrate(file:FileHandle,rows:Rows,base:boolean,changes:C
    for(let x=xs[i];x<xs[i+1];x++){
     const v=line[x];
     if(mask[x])inCells++;else outCells++;
-    if(!Number.isFinite(v))continue;
+    if(!Number.isFinite(v)||v<0){missing=true;continue;}
     total+=v*weight;
     if(mask[x])part+=v*weight;
    }
   }
  }
  if(!inCells)return;
- return {whole:!outCells,share:!outCells?1:total>0&&part>0?part/total:null};
+ return {whole:!outCells,share:!outCells?1:!missing&&total>0&&part>0?part/total:null};
 }
 
 async function get(path:string,signal:AbortSignal){

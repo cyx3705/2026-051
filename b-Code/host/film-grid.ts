@@ -31,6 +31,44 @@ export function gridRows(rings:PhotoPoint[][]):Rows{
  return rows;
 }
 
+// Use the same spherical area for the whole footprint and the province breakdown.
+export function cellAreaKm2(j:number){
+ const north=(90-j*step)*rad;
+ return 6371.0088**2*step*rad*(Math.sin(north)-Math.sin(north-step*rad));
+}
+export function gridAreaKm2(rows:Rows){
+ let total=0;
+ for(const [j,xs] of [...rows].sort((a,b)=>a[0]-b[0])){
+  let cells=0;
+  for(let i=0;i<xs.length;i+=2)cells+=xs[i+1]-xs[i];
+  total+=cells*cellAreaKm2(j);
+ }
+ return total;
+}
+
+// Sparse fields store cell IDs in row-major order. Convert the footprint into
+// half-open index ranges without materialising a worldwide raster.
+export function sparseRanges(cells:Uint32Array,rows:Rows){
+ function lowerBound(id:number){
+  let lo=0,hi=cells.length;
+  while(lo<hi){
+   const mid=(lo+hi)>>>1;
+   if(cells[mid]<id)lo=mid+1;else hi=mid;
+  }
+  return lo;
+ }
+ const ranges:number[]=[];
+ for(const [j,xs] of [...rows].sort((a,b)=>a[0]-b[0])){
+  for(let i=0;i<xs.length;i+=2){
+   const start=lowerBound(j*width+xs[i]),end=lowerBound(j*width+xs[i+1]);
+   if(start===end)continue;
+   if(start===ranges.at(-1))ranges[ranges.length-1]=end;
+   else ranges.push(start,end);
+  }
+ }
+ return ranges;
+}
+
 export type GridChange={include:boolean;rows:Rows};
 export function selectionRow(j:number,base:boolean,changes:GridChange[],mask:Uint8Array){
  mask.fill(base?1:0);

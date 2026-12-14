@@ -7,8 +7,10 @@ import {GlobeCamera,DEG,RAD,SOLAR_DECLINATION,mercatorToLonLat,lonLatToMercator,
 
 export const videoPath='/country-photo/video';
 export const photoFilm={width:2560,height:1440,fps:60};
+export const filmColumn={x:37,width:920};
+export const filmMapLeft=filmColumn.x+filmColumn.width+25;
 
-// Add province borders over the landscape. Only the bookends use political colours.
+// Keep ordinary footage unpainted. Diplomacy uses the relationship palette.
 export const chapters=['terrain','water','landscape','divisions','population','ethnicity','economy','cities','diplomacy'] as const;
 export const stages=['blank',...chapters,'complete'] as const;
 export type Stage=typeof stages[number];
@@ -22,12 +24,15 @@ export function filmLayers(stage:Stage){
  return {
   height:visible('terrain'),water:visible('water'),landscape:visible('landscape'),
   economy:stage==='economy'||stage==='cities',cities:stage==='cities'||stage==='complete',
-  borders:visible('divisions'),population:stage==='population',ethnicity:stage==='ethnicity',regionFill:stage==='complete'||stage==='diplomacy',
+  borders:visible('divisions'),population:stage==='population',ethnicity:stage==='ethnicity',regionFill:stage==='diplomacy',
   traffic:false,divides:false,events:false,terrainPrediction:false as const,
  };
 }
 export interface FilmCity {name:string;lon:number;lat:number}
-export interface CityStats {year:number;top:(FilmCity & {population:number})[]}
+export interface CityStats {
+ year:number;worldCount?:number;
+ top:(FilmCity & {population:number;worldRank?:number})[];
+}
 export interface FilmMarker extends FilmCity {detail:string}
 export type FilmMarkers=Record<Chapter,FilmMarker[]>;
 export type TerrainKind='平原'|'丘陵'|'山地'|'高原';
@@ -46,7 +51,17 @@ export interface EconomyRanking {
  highestPerCapita?:RegionalEconomy;
  coverage:number;count:number;
 }
+export interface NationalArea {
+ areaKm2:number;rank:number;sample:number;
+ comparison:{iso:string;name:string;areaKm2:number};
+}
+export interface NationalGdp {
+ year:number;usd:number;population:number;perCapitaUsd:number;
+ rank:number;perCapitaRank:number;sample:number;perCapitaSample:number;
+ comparison:{iso:string;name:string;usd:number};basis:'field'|'verified';
+}
 export interface DivisionStats {
+ population?:number;
  year:number;top:DivisionTotal[];areaTop:DivisionTotal[];largest:DivisionTotal;areaCoverage:number;populationCoverage:number;
  economy?:EconomyRanking;
 }
@@ -67,6 +82,8 @@ export interface CountryProfile {
  ethnicity?:EthnicChart;
  cityStats?:CityStats;
  divisionStats?:DivisionStats;
+ nationalGdp?:NationalGdp;
+ nationalArea?:NationalArea;
  rivers:FilmRiver[];
  riverEstimated?:boolean;
  maxFlow?:FilmRiverFlow;
@@ -175,13 +192,13 @@ export function filmSunLongitude(border:Point[]){
 }
 export function filmCamera(rings:Point[][]):Camera{
  const {width,height}=photoFilm;
- const fit=fitDeclarationOutlines(rings.flat(),{width:width*.66,height,globe:true},0,true);
+ const fit=fitDeclarationOutlines(rings.flat(),{width:width-filmMapLeft-96,height,globe:true},0,true);
  if(!fit)throw Error('当前国土无法完整纳入球面镜头');
  // Move the aim point west on the globe, keeping the subject to the right of the card.
  const globe=new GlobeCamera();
  globe.pitch=0;
  globe.syncFromMercator(fit);
- const center=globe.unproject(width*.36,height/2,globe.frame(width,height));
+ const center=globe.unproject((width-filmMapLeft)/2+24,height/2,globe.frame(width,height));
  if(!center.hit)throw Error('球面镜头无法对准该国');
  return {x:center.x,y:center.y,scale:fit.scale};
 }
@@ -270,7 +287,7 @@ function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,fram
   }
   // Give more room to widely separated sites; don't zoom in and out for nearby stops.
   const scale=base.scale/(1.68-.32*Math.min(1,span));
-  return {x:p.x+dx-width*.1*scale,y:p.y+dy,scale};
+  return {x:p.x+dx-filmMapLeft*.4*scale,y:p.y+dy,scale};
  });
  // Move immediately from rest with one ease-in/out curve for pan and zoom.
  // Shorter pans settle sooner. Zero endpoint velocities keep adjacent events continuous.

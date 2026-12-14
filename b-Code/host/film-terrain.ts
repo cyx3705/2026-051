@@ -1,8 +1,20 @@
 import {open,readFile,type FileHandle} from 'node:fs/promises';
 import {join} from 'node:path';
 import {DATA} from '../src/paths.js';
-import type {PhotoFilmScene,TerrainKind} from '../contracts/photo-video.js';
-import {width,height,rad,step,radius,gridReader,selectionRows,areaPercentages,type Rows} from './film-grid.js';
+import catalog from './area-peers.json' with {type:'json'};
+import type {NationalArea,TerrainKind} from '../contracts/photo-video.js';
+import {width,height,rad,step,radius,gridReader,gridAreaKm2,areaPercentages,type Rows} from './film-grid.js';
+
+// The area uses the complete selection, even where elevation samples are missing.
+export function rankArea(rows:Rows,ownSubjectId?:string):NationalArea|undefined{
+ if(catalog.width!==width)throw Error('面积参照表与网格精度不一致，请重新生成参照表');
+ const areaKm2=gridAreaKm2(rows);
+ if(!(areaKm2>0&&Number.isFinite(areaKm2)))return;
+ const peers=catalog.peers.filter(p=>p.subjectId!==ownSubjectId);
+ const closest=peers.reduce((a,b)=>Math.abs(a.areaKm2-areaKm2)<=Math.abs(b.areaKm2-areaKm2)?a:b);
+ return {areaKm2,rank:1+peers.filter(p=>p.areaKm2>areaKm2).length,sample:peers.length+1,
+  comparison:{iso:closest.iso,name:closest.name,areaKm2:closest.areaKm2}};
+}
 
 // A descriptive classification for the film, not a national landform inventory.
 export function terrainKind(elevation:number,relief:number):TerrainKind{
@@ -50,13 +62,13 @@ export async function measureTerrain(file:FileHandle,rows:Rows,signal:AbortSigna
  return areaPercentages(areas);
 }
 
-export async function terrainShares(scene:PhotoFilmScene,signal:AbortSignal){
+export async function terrainShares(rows:Rows,signal:AbortSignal){
  const dir=join(DATA,'高度场');
  const meta=JSON.parse(await readFile(join(dir,'field.json'),'utf8'));
  if(meta.id!=='height'||meta.sampleSpacing!==step||meta.encoding!=='f32-le'||meta.units?.[0]!=='m')throw Error('不支持的高度场');
  const file=await open(join(dir,'tiles.bin'),'r');
  try{
   if((await file.stat()).size!==width*height*4)throw Error('高度场尺寸不符');
-  return await measureTerrain(file,selectionRows(scene),signal);
+  return await measureTerrain(file,rows,signal);
  }finally{await file.close();}
 }

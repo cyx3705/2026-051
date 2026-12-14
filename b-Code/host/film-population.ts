@@ -4,11 +4,10 @@ import {DATA} from '../src/paths.js';
 import {photoOwnership} from '../contracts/country-photo.js';
 import type {DivisionStats,DivisionTotal,EconomyRanking,PhotoFilmScene} from '../contracts/photo-video.js';
 import {openEconomyField} from './film-economy.js';
-import {selectionRows,gridReader,width,height,step,tile,rad,type Rows} from './film-grid.js';
+import {selectionRows,gridReader,width,height,step,tile,cellAreaKm2,type Rows} from './film-grid.js';
 
 type Unit=Pick<DivisionTotal,'id'|'iso'|'name'>;
 type Catalog=(Unit|null)[];
-const earthKm=6371.0088;
 
 // Percentages use the entire selection, including cells without a known ADM1.
 // The per-capita index is relative to the national average (100), never money.
@@ -55,8 +54,7 @@ export async function integrateDivisions(file:FileHandle,rows:Rows,units:Catalog
    console.warn('省级经济场读取失败',error);
    readEconomy=undefined;
   }
-  const north=(90-j*step)*rad;
-  const cellArea=earthKm**2*step*rad*(Math.sin(north)-Math.sin(north-step*rad));
+  const cellArea=cellAreaKm2(j);
   for(let i=0;i<xs.length;i+=2){
    area+=(xs[i+1]-xs[i])*cellArea;
    for(let x=xs[i];x<xs[i+1];x++){
@@ -88,7 +86,25 @@ export async function integrateDivisions(file:FileHandle,rows:Rows,units:Catalog
  const areaTop=totals.sort((a,b)=>b.areaKm2-a.areaKm2||a.id.localeCompare(b.id)).slice(0,8);
  const top=totals.filter(p=>p.population>0).sort((a,b)=>b.population-a.population||a.id.localeCompare(b.id)).slice(0,8);
  const economy=readEconomy?rankEconomy(sums,values,national,population):undefined;
- return {year,top,areaTop,largest:areaTop[0],areaCoverage:Math.min(1,mapped/area),populationCoverage:Math.min(1,assigned/population),economy};
+ return {year,population,top,areaTop,largest:areaTop[0],areaCoverage:Math.min(1,mapped/area),populationCoverage:Math.min(1,assigned/population),economy};
+}
+
+// Tiny selections can have a valid population sum without enough ADM1 coverage for bars.
+export async function selectedPopulation(scene:PhotoFilmScene,year:number,signal:AbortSignal){
+ const dir=join(DATA,'人口场');
+ const meta=JSON.parse(await readFile(join(dir,'field.json'),{encoding:'utf8',signal}));
+ if(meta.year!==year||meta.sampleSpacing!==step||meta.channels?.join()!=='population,admin1'||meta.encoding!=='f32-le')throw Error('人口场年份或格式不符');
+ const file=await open(join(dir,'tiles.bin'),'r');
+ try{
+  const read=gridReader(file,2),line=new Float32Array(width*2);
+  let total=0;
+  for(const [j,xs] of [...selectionRows(scene)].sort((a,b)=>a[0]-b[0])){
+   signal.throwIfAborted();
+   await read(j,xs,line);
+   for(let i=0;i<xs.length;i+=2)for(let x=xs[i];x<xs[i+1];x++)if(line[x*2]>0)total+=line[x*2];
+  }
+  return total;
+ }finally{await file.close();}
 }
 
 export async function divisionStats(scene:PhotoFilmScene,country:string,signal:AbortSignal){

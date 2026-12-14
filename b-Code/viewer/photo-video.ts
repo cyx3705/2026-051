@@ -8,7 +8,7 @@ import {drawDiplomaticChart,drawNeighbors} from './diplomacy.js';
 import {photoMap} from './photo-map.js';
 import {loadPhotoCities,applyPhotoCities} from './photo-capitals.js';
 import {photoOwnership} from '../contracts/country-photo.js';
-import {colorEthnicChart,selectContext,photoFilm,stages,chapters,filmLayers,layerNames,diplomaticBearing,diplomaticCamera,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
+import {colorEthnicChart,selectContext,photoFilm,filmColumn,filmMapLeft,stages,chapters,filmLayers,layerNames,diplomaticBearing,diplomaticCamera,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type CityStats,type RegionalEconomy,type Stage} from '../contracts/photo-video.js';
 
 const {width:w,height:h}=photoFilm;
 // Match the viewer's settled exposure at each pose, independent of render order and speed.
@@ -21,8 +21,9 @@ function surface(){
  return canvas.getContext('2d')!;
 }
 
-const margin=Math.round(28*w/1920);
-export const photoHudPanel={x:margin,y:Math.round(26*w/1920),width:708,paint:panel};
+const {x:margin,width:panelWidth}=filmColumn;
+const chartRight=panelWidth-56;
+export const photoHudPanel={...filmColumn,y:Math.round(26*w/1920),paint:panel};
 function panel(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,width:number,height:number){
  ctx.save();
  ctx.shadowColor='rgba(19,25,22,.36)';ctx.shadowBlur=24;ctx.shadowOffsetY=8;
@@ -76,7 +77,7 @@ function drawEthnicity(ctx:CanvasRenderingContext2D,scene:PhotoFilmScene,globe:G
   const {x,y,visible}=globe.projectLonLat(lon*DEG,lat*DEG,pose);
   if(!visible||!ctx.isPointInPath(outline,x,y,'evenodd'))continue;
   const width=Math.min(336,ctx.measureText(name).width),half=width/2+14;
-  if(x-half<(scene.profile?770:0)||x+half>w||y<26||y>h-26)continue;
+  if(x-half<(scene.profile?filmMapLeft:0)||x+half>w||y<26||y>h-26)continue;
   if(shown.some(other=>other.name===name&&Math.hypot(x-other.x,y-other.y)<420))continue;
   if(boxes.some(([l,t,r,b])=>x+half>l&&x-half<r&&y+25>t&&y-25<b))continue;
   boxes.push([x-half,y-25,x+half,y+25]);
@@ -100,13 +101,22 @@ function chapterChart(p:CountryProfile,stage:Stage){
   return {area,height:54+34*area.length};
  }
  if(stage==='population'&&p.divisionStats?.top.length)return {population:p.divisionStats,title:'一级行政区人口',height:54+34*p.divisionStats.top.length};
- if(stage==='cities'&&p.cityStats?.top.length)return {population:p.cityStats,title:'连续城区人口',height:54+34*p.cityStats.top.length};
- if(stage==='economy'&&p.divisionStats?.economy?.top.length){
-  const {top}=p.divisionStats.economy;
-  return {economic:top,height:54+34*top.length};
+ if(stage==='cities'&&p.cityStats?.top.length){
+  const height=54+34*p.cityStats.top.length+(p.cityStats.worldCount?cityRankHeight:0);
+  return {cities:p.cityStats,height};
+ }
+ if(stage==='economy'){
+  const regions=p.divisionStats?.economy?.top??[];
+  if(p.nationalGdp||regions.length){
+   const height=(p.nationalGdp?178:0)+(regions.length?economyChartHeight:0);
+   return {gdp:p.nationalGdp,regions,height};
+  }
  }
  if(stage==='water'&&p.rivers?.length)return {rivers:p.rivers,maxFlow:p.maxFlow,estimated:p.riverEstimated===true,height:50+32*p.rivers.length+(p.maxFlow?24:0)};
- if(stage==='terrain'&&p.terrainShares)return {shares:p.terrainShares,height:264,title:'地形占比',source:'高度场估算'};
+ if(stage==='terrain'&&(p.nationalArea||p.terrainShares?.length)){
+  const height=(p.nationalArea?178:0)+(p.terrainShares?.length?264:0);
+  return {nationalArea:p.nationalArea,shares:p.terrainShares??[],height,title:'地形占比',source:'高度场估算'};
+ }
  if(stage==='landscape'&&p.landscapeShares)return {
   shares:p.landscapeShares,height:340,title:'景观占比',source:'2024 遥感估算',
   credits:['Sentinel-2 · CC BY 4.0','Impact Observatory','Microsoft · Esri'],
@@ -115,27 +125,122 @@ function chapterChart(p:CountryProfile,stage:Stage){
 type Chart=NonNullable<ReturnType<typeof chapterChart>>;
 type RankBar={name:string;value:number;label:string};
 function drawRankBars(ctx:CanvasRenderingContext2D,title:string,source:string,top:RankBar[]){
- ctx.fillStyle='#302d23';ctx.font=nomosFont(27,600);
- ctx.fillText(title,64,38,316);
- ctx.fillStyle='#765934';ctx.font=nomosFont(21);ctx.textAlign='right';
- ctx.fillText(source,654,38,263);
- ctx.font=nomosFont(25);
- const start=114+Math.min(238,Math.max(...top.map(d=>ctx.measureText(d.name).width)));
- const span=539-start;
+ ctx.fillStyle='#302d23';ctx.font=nomosFont(32,600);
+ ctx.fillText(title,64,38,434);
+ ctx.fillStyle='#765934';ctx.font=nomosFont(25);ctx.textAlign='right';
+ ctx.fillText(source,chartRight,38,345);
+ ctx.font=nomosFont(28);
+ const start=114+Math.min(320,Math.max(...top.map(d=>ctx.measureText(d.name).width)));
+ const span=chartRight-148-start;
  top.forEach(({name,value,label},i)=>{
   const y=77+i*34;
   ctx.fillStyle='#765934';ctx.font=nomosFont(23);ctx.fillText(String(i+1),81,y);
-  ctx.fillStyle='#272e29';ctx.font=nomosFont(25);ctx.fillText(name,start-16,y,start-114);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(28);ctx.fillText(name,start-16,y,start-114);
   ctx.fillStyle='#e4dfce';ctx.fillRect(start,y-10,span,20);
   ctx.fillStyle=i?'#36756b':'#ab542c';
   ctx.fillRect(start,y-10,span*value/top[0].value,20);
-  ctx.fillStyle='#272e29';ctx.font=nomosFont(26,600);ctx.fillText(label,654,y,105);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(28,600);ctx.fillText(label,chartRight,y,136);
  });
  ctx.textAlign='left';
 }
-function drawPopulationChart(ctx:CanvasRenderingContext2D,title:string,{year,top}:{year:number;top:{name:string;population:number}[]}){
+function gdpAmount(usd:number){
+ const [unit,label]=usd>=1e12?[1e12,'万亿']:usd>=1e8?[1e8,'亿']:[1e4,'万'];
+ return Number((usd/unit).toPrecision(usd>=1e12?3:4)).toLocaleString('en-US',{maximumFractionDigits:4})+label;
+}
+const economyChartHeight=254;
+function drawEconomyColumns(ctx:CanvasRenderingContext2D,regions:RegionalEconomy[]){
+ const span=chartRight-64,slot=span/regions.length,barWidth=Math.min(98,slot*.65);
+ const labels=regions.map(({name})=>{
+  const chars=Array.from(name.trim());
+  if(chars.length*30<=slot-8)return [name];
+  const cut=Math.ceil(chars.length/2);
+  return [chars.slice(0,cut).join(''),chars.slice(cut).join('')];
+ });
+ const base=economyChartHeight-(labels.some(lines=>lines.length>1)?62:29);
+ ctx.fillStyle='#302d23';ctx.font=nomosFont(32,600);ctx.textAlign='left';
+ ctx.fillText('一级行政区经济占比',64,40);
+ ctx.textAlign='right';ctx.font=nomosFont(25);ctx.fillStyle='#765934';
+ ctx.fillText('经济场积分 · 全国占比',chartRight,40);
+ ctx.fillStyle='#b49762';ctx.fillRect(64,base,span,1);
+ ctx.textAlign='center';
+ regions.forEach(({percent},i)=>{
+  const x=64+slot*(i+.5);
+  const height=percent>0?Math.max(1,(base-105)*percent/regions[0].percent):0;
+  const top=base-height;
+  ctx.fillStyle=i?'#36756b':'#ab542c';
+  ctx.fillRect(x-barWidth/2,top,barWidth,height);
+  ctx.fillStyle=i?'#184b42':'#8b401f';ctx.font=nomosFont(34,600);
+  ctx.fillText(percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%',x,top-23,slot-6);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(31);
+  labels[i].forEach((line,j)=>ctx.fillText(line,x,base+27+33*j,slot-8));
+ });
+}
+export function drawNationalGdp(ctx:CanvasRenderingContext2D,g:CountryProfile['nationalGdp'],regions:RegionalEconomy[]){
+ ctx.save();
+ if(g){
+  drawGdpSummary(ctx,g);
+  if(regions.length){
+   ctx.fillStyle='#b49762';ctx.fillRect(64,190,chartRight-64,1);
+   ctx.translate(0,178);
+  }
+ }
+ if(regions.length)drawEconomyColumns(ctx,regions);
+ ctx.restore();
+}
+function drawGdpSummary(ctx:CanvasRenderingContext2D,g:NonNullable<CountryProfile['nationalGdp']>){
+ drawMetrics(ctx,[
+  ['GDP 总量',gdpAmount(g.usd),64,305],
+  ['总量排名','第'+g.rank+'名',305,468],
+  ['人均 GDP',Math.round(g.perCapitaUsd).toLocaleString('en-US'),468,690],
+  ['人均排名','第'+g.perCapitaRank+'名',690,chartRight],
+ ],'总量',g.usd/g.comparison.usd,g.comparison.name,g.year+' 现价美元 · 全球排名估算');
+}
+export function drawNationalArea(ctx:CanvasRenderingContext2D,a:NonNullable<CountryProfile['nationalArea']>){
+ const area=a.areaKm2<1?'<1':Math.round(a.areaKm2).toLocaleString('en-US');
+ drawMetrics(ctx,[
+  ['领土面积（平方公里）',area,64,540],
+  ['世界面积排名','第'+a.rank+'名',540,chartRight],
+ ],'面积',a.areaKm2/a.comparison.areaKm2,a.comparison.name,'地图估算 · 共 '+a.sample+' 个样本');
+}
+function drawMetrics(ctx:CanvasRenderingContext2D,values:[string,string,number,number][],subject:string,ratio:number,peer:string,note:string){
+ ctx.textAlign='center';
+ for(const [label,value,left,right] of values){
+  const mid=(left+right)/2;
+  if(left>64){ctx.fillStyle='#b4976288';ctx.fillRect(left,38,1,87);}
+  ctx.fillStyle='#684719';ctx.font=nomosFont(30,600);ctx.fillText(label,mid,53,right-left-12);
+  ctx.fillStyle='#184b42';ctx.font=nomosFont(53,600);ctx.fillText(value,mid,105,right-left-27);
+ }
+ ctx.textAlign='left';ctx.fillStyle='#683f17';ctx.font=nomosFont(32,600);
+ const amount=ratio<=1.2?Number((ratio*100).toPrecision(3))+'%':Number(ratio.toFixed(2))+'倍';
+ const comparison=subject+'约为'+peer+'的'+amount;
+ ctx.fillText(comparison,64,163,425);
+ ctx.textAlign='right';ctx.fillStyle='#765934';ctx.font=nomosFont(25);
+ ctx.fillText(note,chartRight,163,365);
+}
+const cityRankHeight=116;
+export function drawCityChart(ctx:CanvasRenderingContext2D,stats:CityStats){
+ ctx.save();
+ if(stats.worldCount){
+  const cities=stats.top.slice(0,3),slot=(chartRight-64)/cities.length;
+  ctx.textAlign='center';
+  cities.forEach(({name,worldRank},i)=>{
+   const center=64+(i+.5)*slot;
+   if(i){ctx.fillStyle='#b4976288';ctx.fillRect(64+i*slot,36,1,76);}
+   ctx.fillStyle='#684719';ctx.font=nomosFont(32,600);
+   ctx.fillText(name,center,49,slot-16);
+   ctx.fillStyle='#184b42';ctx.font=nomosFont(43,600);
+   ctx.fillText('世界第'+worldRank+'名',center,96,slot-20);
+  });
+  ctx.fillStyle='#b49762';ctx.fillRect(64,130,chartRight-64,1);
+  ctx.textAlign='left';ctx.translate(0,cityRankHeight);
+ }
+ drawPopulationChart(ctx,'连续城区人口',stats,stats.worldCount);
+ ctx.restore();
+}
+function drawPopulationChart(ctx:CanvasRenderingContext2D,title:string,{year,top}:{year:number;top:{name:string;population:number}[]},worldCount?:number){
  const unit=top[0].population>=100000?10000:1;
- drawRankBars(ctx,title+'（'+(unit===1?'人':'万人')+'）','GHS-POP · '+year+' 年估算',top.map(({name,population})=>{
+ const source=worldCount?year+' 估算 · 全球 '+worldCount.toLocaleString('en-US')+' 个城区':'GHS-POP · '+year+' 年估算';
+ drawRankBars(ctx,title+'（'+(unit===1?'人':'万人')+'）',source,top.map(({name,population})=>{
   const value=population/unit;
   const label=unit===1?String(Math.max(1,Math.round(value))):value<.1?'<0.1':String(Number(value.toFixed(1)));
   return {name,value,label};
@@ -143,22 +248,22 @@ function drawPopulationChart(ctx:CanvasRenderingContext2D,title:string,{year,top
 }
 function drawRiverChart(ctx:CanvasRenderingContext2D,rivers:CountryProfile['rivers'],chart:Extract<Chart,{rivers?:unknown}>){
  const international='#326e9a',domestic='#ad572d';
- ctx.fillStyle='#302d23';ctx.font=nomosFont(25,600);
- ctx.fillText(chart.estimated?'境内河长估算（公里）':'境内河长（公里）',64,38,278);
+ ctx.fillStyle='#302d23';ctx.font=nomosFont(31,600);
+ ctx.fillText(chart.estimated?'境内河长估算（公里）':'境内河长（公里）',64,38,456);
  if(chart.maxFlow){
-  ctx.font=nomosFont(19);ctx.fillStyle='#765934';
+  ctx.font=nomosFont(22);ctx.fillStyle='#765934';
   const flow=Number(chart.maxFlow.flowCms.toPrecision(3));
-  ctx.fillText(`已匹配河段中年均流量最高 · ${chart.maxFlow.name} ${flow} m³/s（模型估算）`,64,66,590);
+  ctx.fillText(`已匹配河段中年均流量最高 · ${chart.maxFlow.name} ${flow} m³/s（模型估算）`,64,66,chartRight-64);
  }
  ctx.font=nomosFont(25);
  for(const [i,label] of ['国际河流','国内河流'].entries()){
-  const x=370+i*135;
+  const x=chartRight-298+i*164;
   ctx.fillStyle=i?domestic:international;ctx.fillRect(x,29,17,17);
   ctx.fillStyle='#272e29';ctx.fillText(label,x+23,38);
  }
  ctx.font=nomosFont(27);
- const start=114+Math.min(226,Math.max(...rivers.map(r=>ctx.measureText(r.name).width)));
- const span=548-start;
+ const start=114+Math.min(320,Math.max(...rivers.map(r=>ctx.measureText(r.name).width)));
+ const span=chartRight-138-start;
  ctx.textAlign='right';
  rivers.forEach(({name,km,international:crosses},i)=>{
   const y=(chart.maxFlow?95:70)+i*32;
@@ -168,13 +273,22 @@ function drawRiverChart(ctx:CanvasRenderingContext2D,rivers:CountryProfile['rive
   ctx.fillStyle=crosses?international:domestic;
   ctx.fillRect(start,y-9,span*km/rivers[0].km,18);
   ctx.fillStyle='#272e29';ctx.font=nomosFont(27,600);
-  ctx.fillText(km<.1?'<0.1':String(Math.round(km*10)/10),654,y,96);
+  ctx.fillText(km<.1?'<0.1':String(Math.round(km*10)/10),chartRight,y,125);
  });
  ctx.textAlign='left';
 }
 function drawAreaChart(ctx:CanvasRenderingContext2D,chart:Extract<Chart,{shares:unknown}>){
- const {shares,height,title,source,credits}=chart;
- const cx=180,cy=151,r=109;
+ const {shares,title,source,credits}=chart;
+ const summary='nationalArea' in chart&&chart.nationalArea;
+ const height=chart.height-(summary?178:0);
+ if(summary){
+  drawNationalArea(ctx,summary);
+  ctx.textAlign='left';
+  if(!shares.length)return;
+  ctx.fillStyle='#b49762';ctx.fillRect(64,190,chartRight-64,1);
+  ctx.translate(0,178);
+ }
+ const cx=219,cy=151,r=115;
  let angle=-Math.PI/2;
  const color=(name:string,i:number)=>'ethnic' in chart?('color' in shares[i]&&shares[i].color)||ethnicPalette[i]:shareColors[name as keyof typeof shareColors];
  for(const [i,{name,percent}] of shares.entries()){
@@ -184,30 +298,58 @@ function drawAreaChart(ctx:CanvasRenderingContext2D,chart:Extract<Chart,{shares:
   ctx.fillStyle=color(name,i);ctx.fill();
   angle=end;
  }
- ctx.font=nomosFont(33,600);ctx.fillStyle='#302d23';ctx.fillText(title,338,60);
- ctx.font=nomosFont(25);ctx.fillStyle='#765934';ctx.textAlign='right';ctx.fillText(source,650,60,165);
+ ctx.font=nomosFont(38,600);ctx.fillStyle='#302d23';ctx.fillText(title,395,57,212);
+ ctx.font=nomosFont(26);ctx.fillStyle='#765934';ctx.textAlign='right';ctx.fillText(source,chartRight,57,242);
  if(credits){
-  ctx.font=nomosFont(19);ctx.textAlign='center';
-  credits.forEach((s,i)=>ctx.fillText(s,cx,287+i*25,238));
+  ctx.font=nomosFont(21);ctx.textAlign='center';
+  credits.forEach((s,i)=>ctx.fillText(s,cx,287+i*25,308));
  }
  const gap=Math.min(45,(height-95)/Math.max(1,shares.length-1));
  const middle=(height+109)/2;
  shares.forEach(({name,percent},i)=>{
   const y=middle+(i-(shares.length-1)/2)*gap;
-  ctx.fillStyle=color(name,i);ctx.fillRect(340,y-11,22,22);
-  ctx.fillStyle='#272e29';ctx.font=nomosFont(gap<40?29:32,percent===shares[0].percent?600:400);
-  ctx.textAlign='left';ctx.fillText(name,378,y,153);
-  ctx.textAlign='right';ctx.fillText(percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%',650,y,115);
+  ctx.fillStyle=color(name,i);ctx.fillRect(397,y-12,24,24);
+  ctx.fillStyle='#272e29';ctx.font=nomosFont(gap<40?30:35,percent===shares[0].percent?600:400);
+  ctx.textAlign='left';ctx.fillText(name,441,y,276);
+  ctx.textAlign='right';ctx.fillText(percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%',chartRight,y,138);
  });
  ctx.textAlign='left';
 }
 
+const introHeight=320;
+export function drawCountryIntro(ctx:CanvasRenderingContext2D,p:CountryProfile,flag?:HTMLImageElement){
+ const width=panelWidth;
+ panel(ctx,width,introHeight);
+ const inset=28,fh=introHeight-2*inset,fw=fh*4/3;
+ const textX=fw+2*inset,textWidth=width-inset-textX;
+ if(flag)ctx.drawImage(flag,inset,inset,fw,fh);
+ else{
+  const stripe=(p.vertical?fw:fh)/p.stripes.length;
+  p.stripes.forEach((ink,i)=>{
+   ctx.fillStyle=ink;
+   if(p.vertical)ctx.fillRect(inset+i*stripe,inset,stripe,fh);
+   else ctx.fillRect(inset,inset+i*stripe,fw,stripe);
+  });
+ }
+ ctx.strokeStyle='#48372655';ctx.lineWidth=1;ctx.strokeRect(inset+.5,inset+.5,fw-1,fh-1);
+ ctx.fillStyle='#222a25';ctx.font=nomosFont(50,600);ctx.fillText(p.name,textX,56,textWidth);
+ ctx.fillStyle='#765934';ctx.font=nomosFont(29);ctx.fillText(p.nativeName,textX,102,textWidth);
+ ctx.fillStyle='#b49762';ctx.fillRect(textX,129,textWidth,1);
+ const spacing=p.introduction.length<4?46:39;
+ const first=220-(p.introduction.length-1)*spacing/2;
+ ctx.fillStyle='#32372e';ctx.font=nomosFont(29);
+ p.introduction.forEach((line,i)=>ctx.fillText(line,textX,first+i*spacing,textWidth));
+}
+
 // Fade each panel as a single image, keeping the flag, paper and text together.
 function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
- const {width}=photoHudPanel,pad=44,lineHeight=55;
- const introSpacing=46;
- const introHeight=189+(p.introduction.length-1)*introSpacing+43;
- const chapterHeight=(stage:Stage,lines:string[])=>lines.length*lineHeight+68+(chapterChart(p,stage)?.height??0);
+ const {width}=photoHudPanel,pad=44;
+ const lineHeight=(stage:Stage)=>(
+  (stage==='economy'&&p.nationalGdp&&p.divisionStats?.economy?.top.length)||
+  (stage==='cities'&&p.cityStats?.worldCount)||
+  (stage==='terrain'&&p.nationalArea&&p.terrainShares?.length)
+ )?49:55;
+ const chapterHeight=(stage:Stage,lines:string[])=>lines.length*lineHeight(stage)+68+(chapterChart(p,stage)?.height??0);
  const paper=document.createElement('canvas');
  paper.width=width+2*pad;
  paper.height=Math.max(introHeight,...chapters.map(stage=>chapterHeight(stage,p.chapters[stage])))+2*pad;
@@ -222,24 +364,6 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   out.drawImage(paper,margin-pad,y-pad);
   out.restore();
  }
- function country(){
-  panel(ctx,width,introHeight);
-  if(flag)ctx.drawImage(flag,56,32,128,96);
-  else{
-   const stripe=(p.vertical?160:96)/p.stripes.length;
-   p.stripes.forEach((ink,i)=>{
-    ctx.fillStyle=ink;
-    if(p.vertical)ctx.fillRect(40+i*stripe,32,stripe,96);
-    else ctx.fillRect(40,32+i*stripe,160,stripe);
-   });
-  }
-  ctx.strokeStyle='#48372655';ctx.strokeRect(flag?56:40,32,flag?128:160,96);
-  ctx.fillStyle='#222a25';ctx.font=nomosFont(50,600);ctx.fillText(p.name,232,57,436);
-  ctx.fillStyle='#765934';ctx.font=nomosFont(31);ctx.fillText(p.nativeName,234,111,436);
-  ctx.fillStyle='#b49762';ctx.fillRect(40,151,width-80,1);
-  ctx.fillStyle='#32372e';ctx.font=nomosFont(34);
-  p.introduction.forEach((line,i)=>ctx.fillText(line,40,189+i*introSpacing,width-80));
- }
  function title(stage:Exclude<Stage,'complete'>,y:number,alpha:number){
   ctx.save();ctx.globalAlpha=alpha;
   ctx.fillStyle='#302d23';ctx.font=nomosFont(52,600);
@@ -252,27 +376,27 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   ctx.translate(0,offset);
   const chart=chapterChart(p,stage);
   if(chart){
-   if('population' in chart)drawPopulationChart(ctx,chart.title,chart.population);
+   if('gdp' in chart)drawNationalGdp(ctx,chart.gdp,chart.regions);
+   else if('cities' in chart)drawCityChart(ctx,chart.cities);
+   else if('population' in chart)drawPopulationChart(ctx,chart.title,chart.population);
    else if('diplomacy' in chart)drawDiplomaticChart(ctx,chart.diplomacy);
    else if('area' in chart)drawRankBars(ctx,'一级行政区面积（平方公里）','境内网格估算',
     chart.area.map(({name,areaKm2})=>({name,value:areaKm2,label:areaKm2<1?'<1':String(Math.round(areaKm2))})));
-   else if('economic' in chart)drawRankBars(ctx,'一级行政区经济占比','经济场积分 · 全国占比',
-    chart.economic.map(({name,percent})=>({name,value:percent,label:percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%'})));
    else if('rivers' in chart)drawRiverChart(ctx,chart.rivers,chart);
-   else drawAreaChart(ctx,chart);
-   ctx.fillStyle='#b49762';ctx.fillRect(64,chart.height+25,592,1);
+   else {ctx.save();drawAreaChart(ctx,chart);ctx.restore();}
+   ctx.fillStyle='#b49762';ctx.fillRect(64,chart.height+25,chartRight-64,1);
    ctx.translate(0,chart.height);
   }
   lines.forEach((line,i)=>{
-   ctx.font=nomosFont(35,i===0?600:400);
+   ctx.font=nomosFont(41,i===0?600:400);
    ctx.fillStyle=i===0?'#60441e':'#272e29';
-   ctx.fillText(line,64,64+i*lineHeight,width-98);
+   ctx.fillText(line,64,64+i*lineHeight(stage),chartRight-64);
   });
   ctx.restore();
  }
  return (out:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame>)=>{
   if(f.card){
-   begin();country();
+   begin();drawCountryIntro(ctx,p,flag);
    place(out,145-20*(1-f.card),f.card);
   }
   if(!f.noteOpacity)return;
@@ -337,7 +461,7 @@ function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame
  // A distant next stop can be outside the current zoom or under the caption cards.
  // Point towards it from the edge until the actual site comes into view.
  const top=-markerHeight-markerGap;
- const p={x:Math.max(800,Math.min(w-40,target.x)),y:Math.max(36-top,Math.min(h-40,target.y))};
+ const p={x:Math.max(filmMapLeft+30,Math.min(w-40,target.x)),y:Math.max(36-top,Math.min(h-40,target.y))};
  const dx=target.x-p.x,dy=target.y-p.y;
  const angle=dx||dy?Math.atan2(dy,dx):undefined;
  const title=layerNames[focus.layer]+'  '+(focus.index+1)+' / '+focus.count;
@@ -458,10 +582,14 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  const regional=diplomaticCamera(scene,camera);
  const relations=profile?.diplomacy??scene.diplomacyReference;
  const palette=scene.diplomacyMap&&diplomaticPalette(scene.diplomacyMap,scene.subjectId!,relations);
- async function render(layers:ReturnType<typeof filmLayers>,shot=settled,diplomatic=false){
+ async function render(layers:ReturnType<typeof filmLayers>,shot=settled){
   signal.throwIfAborted();
+  const diplomatic=layers.regionFill;
   const removeMeter=map.prepareFrame(frame=>{
    if(frame.globeFrame)meterShot(frame.globeFrame);
+   // Core also runs its fill pass for ownership edits when regionFill is off.
+   // Keep the edited owners for border lines, but skip that pass in normal shots.
+   frame.externalTerritories=!diplomatic;
    if(diplomatic)Object.assign(frame,{countryOverrides:palette});
   });
   // Bearing lives on the globe itself, outside renderFrame's view settings.
@@ -485,7 +613,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    reference:()=>target.canvas.toDataURL('image/jpeg',.95).split(',')[1]};
  }
 
- // Capture the standard political map, without a country highlight or custom ink.
+ // Keep the same unpainted backdrop through the intro, focus shots and outro.
  const standard=filmLayers('complete');
  const output=await render(standard);
  const complete=surface();complete.drawImage(output,0,0);
@@ -523,7 +651,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
 
  const layers={} as Record<Stage,HTMLCanvasElement>;
  async function diplomaticFrame(target:CanvasRenderingContext2D,shot:typeof settled,marker?:Pin){
-  const source=await render(filmLayers('diplomacy'),shot,true);
+  const source=await render(filmLayers('diplomacy'),shot);
   if(source!==target.canvas)target.drawImage(source,0,0);
   if(scene.diplomacyMap){
    projection.bearing=shot.bearing*DEG;
@@ -567,7 +695,6 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  }
  const domestic=surface();
  if(profile)await diplomaticFrame(domestic,settled);
- const plain=snapshot(await render({...standard,regionFill:false,cities:false}),true);
  const ctx=output.getContext('2d')!;
  const drawNotes=profile?noteRenderer(profile,flag):undefined;
  const timeline=profile?filmTimeline(profile.markers):undefined;
@@ -623,11 +750,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   }else{
    ctx.drawImage(layers[frame.previous],0,0);
    const reverse=frame.mode!=='peel';
-   const swapping=frame.previous==='complete'||frame.stage==='complete';
-   const lead=swapping ? .12 : 0;
-   const progress=frame.blend*(1+lead);
-   if(swapping)sweep(ctx,outline,from,to,plain,progress,reverse);
-   sweep(ctx,outline,from,to,layers[frame.stage],progress-lead,reverse);
+   sweep(ctx,outline,from,to,layers[frame.stage],frame.blend,reverse);
   }
   drawNotes(ctx,frame);
   const hudCamera=shot.camera;

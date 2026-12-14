@@ -8,7 +8,7 @@ import {generateFilmCovers} from './film-cover.js';
 export const ethnicMapCredit='GeoEPR 2023 · Vogt et al. · https://icr.ethz.ch/data/epr/geoepr/beta.html · HEG 2020 · Müller-Crepon & Girardin · https://icr.ethz.ch/data/heg/ · simplified and rasterized · CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/';
 const library=join(ROOT,'z-单国介绍');
 const safeName=(name:string)=>name.replace(/[^\p{L}\p{N}_·-]+/gu,'_').slice(0,48)||'国家';
-type PackageDraft={name:string;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string};
+type PackageDraft={cityStats?:import('../contracts/photo-video.js').CityStats;nationalArea?:import('../contracts/photo-video.js').NationalArea;nationalGdp?:import('../contracts/photo-video.js').NationalGdp;gdpSource?:string;name:string;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string};
 export function filmPath(output:string,root=library){
  if(/^country-[A-Z]{3}-[a-f0-9-]{36}\.mp4$/.test(output))return join(EXPORTS,output);
  if(!/^([\p{L}\p{N}_·-]{1,48})-\d{8}-\d{6}-[0-9a-f]{12}\/\1-成片\.mp4$/u.test(output))return;
@@ -34,6 +34,22 @@ export async function packageFilm(draft:PackageDraft,dir:string,music:{file:stri
    await copyFile(join(dir,key+'.jpg'),join(refs,label+'.jpg'));
    text.push('',label,...draft.script.lines[key]??[]);
    if(key!=='complete')for(const m of draft.script.markers?.[key]??[])text.push(m.name+'  '+m.detail+'  ('+m.lon+', '+m.lat+')');
+   if(key==='cities'&&draft.cityStats?.worldCount){
+    const {year,worldCount,top}=draft.cityStats;
+    text.push(`${year} 年连续城区人口世界排名估算（全球 ${worldCount} 个城区，至少 5 万人）`,
+     ...top.slice(0,3).map(city=>`${city.name}  约 ${Math.round(city.population)} 人  世界第 ${city.worldRank} 名`));
+   }
+   if(key==='terrain'&&draft.nationalArea){
+    const a=draft.nationalArea;
+    text.push(`最终选区面积约 ${Math.round(a.areaKm2)} 平方公里，按地图网格球面面积估算，排名 ${a.rank}/${a.sample}。面积最接近${a.comparison.name}。`);
+   }
+   if(key==='economy'&&draft.nationalGdp){
+    const g=draft.nationalGdp;
+    text.push(`${g.year} 年名义 GDP 约 ${Math.round(g.usd)} 美元，估算排名 ${g.rank}/${g.sample}。人口场积分约 ${Math.round(g.population)} 人，人均 GDP 约 ${Math.round(g.perCapitaUsd)} 美元，估算排名 ${g.perCapitaRank}/${g.perCapitaSample}。`,
+     `总量最接近${g.comparison.name}，约为其 ${(100*g.usd/g.comparison.usd).toFixed(1)}%。`,
+     '世界银行 WDI 现价美元与人口覆盖检查，按经济场分摊，以 GHS-POP 人口场积分计算人均。https://data.worldbank.org/indicator/NY.GDP.MKTP.CD');
+    if(draft.gdpSource&&draft.gdpSource!==draft.notes?.economy)text.push('GDP 补录依据  '+draft.gdpSource);
+   }
    if(key==='diplomacy'&&draft.script.diplomacy){
     const {basis,metric,year,source,ratings}=draft.script.diplomacy;
     text.push('各国对本国的评价  '+[basis,metric,year,source].filter(Boolean).join('  '),

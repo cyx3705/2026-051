@@ -3,7 +3,9 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {DATA} from '../src/paths.js';
 import type {CityStats,PhotoFilmScene} from '../contracts/photo-video.js';
-import {selectionRows,step,width,height,type Rows} from './film-grid.js';
+import {photoOwnership} from '../contracts/country-photo.js';
+import urban from './urban-owners.json' with {type:'json'};
+import {selectionRows,gridRows,sparseRanges,step,width,height,type Rows} from './film-grid.js';
 
 type Anchor=[cell:number,name:string,lon:number,lat:number,labelWeight:number];
 type UrbanField={year:number;cells:Uint32Array;counts:Float32Array;names:Anchor[]};
@@ -19,37 +21,65 @@ function contains(rows:Rows,cell:number){
  return false;
 }
 
-// Clip first. A removed corridor can split an urban centre, while an added
-// corridor can join two formerly separate cities across an old state border.
-export function rankCities(rows:Rows,{year,cells,counts,names}:UrbanField):CityStats|undefined{
- const populationByCell=new Map<number,number>();
- for(let i=0;i<cells.length;i++){
-  if(!contains(rows,cells[i]))continue;
-  if(!Number.isFinite(counts[i])||counts[i]<0)throw Error('城区人口无效');
-  populationByCell.set(cells[i],counts[i]);
+// 0 means outside the map. Reserve 1 for the exact selection, including any
+// newly painted corridor. Resolve all other countries before joining cells.
+export function urbanOwners(scene:PhotoFilmScene,cells:Uint32Array,base:Record<string,number[]>){
+ const out=new Uint16Array(cells.length),keys=new Map<string,number>();
+ const {countries,regions}=photoOwnership(scene.photoEdits??[]);
+ function paint(id:string,ranges:number[]){
+  if(!keys.has(id))keys.set(id,keys.size+2);
+  const owner=id===scene.subjectId?0:keys.get(id)!;
+  for(let i=0;i<ranges.length;i+=2)out.fill(owner,ranges[i],ranges[i+1]);
  }
- const remaining=new Set(populationByCell.keys()),anchors=new Map<number,number>();
+ for(const [id,ranges] of Object.entries(base))paint(countries.get(id)??id,ranges);
+ for(const edit of regions)for(const polygon of edit.geometry)paint(edit.destination,sparseRanges(cells,gridRows(polygon)));
+ return out;
+}
+
+// A single traversal gives both the domestic list and the full global sample.
+// Adjacent cells must share their final owner, including across the date line.
+export function rankCities(rows:Rows,{year,cells,counts,names}:UrbanField,world?:Uint16Array):CityStats|undefined{
+ const owners=world?.slice()??new Uint16Array(cells.length);
+ const remaining=new Map<number,number>(),anchors=new Map<number,number>();
+ for(let i=0;i<cells.length;i++){
+  if(contains(rows,cells[i]))owners[i]=1;
+  if(!owners[i])continue;
+  if(!Number.isFinite(counts[i])||counts[i]<0)throw Error('城区人口无效');
+  remaining.set(cells[i],i);
+ }
  names.forEach(([cell,,lon,lat],i)=>{
-  if(remaining.has(cell)&&!anchors.has(cell)&&contains(rows,Math.floor((90-lat)/step)*width+Math.floor((lon+180)/step)))anchors.set(cell,i);
+  const index=remaining.get(cell);
+  if(index!==undefined&&owners[index]===1&&!anchors.has(cell)&&contains(rows,Math.floor((90-lat)/step)*width+Math.floor((lon+180)/step)))anchors.set(cell,i);
  });
- const ranked:CityStats['top']=[];
+ const ranked:CityStats['top']=[],populations:number[]=[];
  const queue:number[]=[];
- function visit(id:number){if(remaining.delete(id))queue.push(id);}
- for(const first of remaining){
-  let population=0,peak=first;
+ function visit(cell:number,owner:number){
+  const index=remaining.get(cell);
+  if(index!==undefined&&owners[index]===owner){
+   remaining.delete(cell);
+   queue.push(index);
+  }
+ }
+ for(const [first,start] of remaining){
+  const owner=owners[start];
+  let population=0,peak=first,peakCount=counts[start];
   const labels:number[]=[];
-  visit(first);
+  visit(first,owner);
   while(queue.length){
-   const cell=queue.pop()!,x=cell%width;
-   population+=populationByCell.get(cell)!;
-   if(populationByCell.get(cell)!>populationByCell.get(peak)!)peak=cell;
-   const label=anchors.get(cell);
-   if(label!==undefined)labels.push(label);
-   visit(cell-width);visit(cell+width);
-   visit(x===0?cell+width-1:cell-1);
-   visit(x===width-1?cell-width+1:cell+1);
+   const index=queue.pop()!,cell=cells[index],x=cell%width;
+   population+=counts[index];
+   if(owner===1){
+    if(counts[index]>peakCount){peakCount=counts[index];peak=cell;}
+    const label=anchors.get(cell);
+    if(label!==undefined)labels.push(label);
+   }
+   visit(cell-width,owner);visit(cell+width,owner);
+   visit(x===0?cell+width-1:cell-1,owner);
+   visit(x===width-1?cell-width+1:cell+1,owner);
   }
   if(population<50000)continue;
+  populations.push(population);
+  if(owner!==1)continue;
   labels.sort((a,b)=>a-b);
   const point=names[labels[0]];
   const lon=point?.[2]??((peak%width+.5)*step-180),lat=point?.[3]??(90-(Math.floor(peak/width)+.5)*step);
@@ -61,10 +91,23 @@ export function rankCities(rows:Rows,{year,cells,counts,names}:UrbanField):CityS
   ranked.push({name,lon,lat,population});
  }
  ranked.sort((a,b)=>b.population-a.population||a.lon-b.lon||a.lat-b.lat);
- if(ranked.length)return {year,top:ranked.slice(0,8)};
+ if(!ranked.length)return;
+ const top=ranked.slice(0,8);
+ if(!world)return {year,top};
+ for(const city of top.slice(0,3))city.worldRank=1+populations.filter(n=>n>city.population).length;
+ return {year,top,worldCount:populations.length};
 }
 
-export async function cityStats(scene:PhotoFilmScene,signal:AbortSignal){
+export function preserveCityNames(stats:CityStats,previous?:CityStats){
+ if(previous?.year!==stats.year)return stats;
+ for(const city of stats.top){
+  const old=previous.top.find(c=>c.lon===city.lon&&c.lat===city.lat&&c.population===city.population);
+  if(old?.name)city.name=old.name;
+ }
+ return stats;
+}
+
+export async function cityStats(scene:PhotoFilmScene,signal:AbortSignal,previous?:CityStats){
  const prefix=join(DATA,'城市场','urban-2025');
  const [meta,raw]=await Promise.all([readFile(prefix+'.json',{encoding:'utf8',signal}),readFile(prefix+'.bin',{signal})]);
  const info=JSON.parse(meta);
@@ -72,5 +115,7 @@ export async function cityStats(scene:PhotoFilmScene,signal:AbortSignal){
    info.count*8!==raw.length||!Array.isArray(info.names)||createHash('sha256').update(raw).digest('hex')!==info.sha256)throw Error('城市场格式或校验值不符');
  const cells=new Uint32Array(raw.buffer,raw.byteOffset,info.count);
  const counts=new Float32Array(raw.buffer,raw.byteOffset+4*info.count,info.count);
- return rankCities(selectionRows(scene),{year:info.year,cells,counts,names:info.names});
+ const world=urban.sha256===info.sha256?urbanOwners(scene,cells,urban.owners):undefined;
+ const stats=rankCities(selectionRows(scene),{year:info.year,cells,counts,names:info.names},world);
+ if(stats)return preserveCityNames(stats,previous);
 }

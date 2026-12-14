@@ -14,13 +14,18 @@ interface FilmOptions {
  metadata?:{comment:string};
  frameFormat?:'jpeg'|'png';
  independentFrames?:boolean;
+ photoGraphics?:boolean;
  prepare(page:Page):Promise<void>;
 }
 type Player=Window & {nomosRender:{renderAt(time:number):void|Promise<void>}};
 
-export async function withVideoPage<T>({width,height,path}:Pick<FilmOptions,'width'|'height'|'path'>,signal:AbortSignal,work:(page:Page)=>Promise<T>){
+export async function withVideoPage<T>({width,height,path,photoGraphics}:Pick<FilmOptions,'width'|'height'|'path'|'photoGraphics'>,signal:AbortSignal,work:(page:Page)=>Promise<T>){
  signal.throwIfAborted();
- const browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--ignore-gpu-blocklist']});
+ // Match the Windows photo renderer for the masked country and its reference frames.
+ const args=['--enable-webgl','--ignore-gpu-blocklist'];
+ const browser=await chromium.launch(photoGraphics&&process.platform==='win32'
+  ?{headless:true,args:[...args,'--use-gl=angle','--use-angle=vulkan']}
+  :{channel:'chromium',args});
  const close=()=>void browser.close();
  signal.addEventListener('abort',close);
  try{
