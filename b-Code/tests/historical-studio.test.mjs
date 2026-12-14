@@ -25,6 +25,64 @@ const {integrate}=await loadTs('../host/film-economy.ts');
 const {measureTerrain,terrainKind}=await loadTs('../host/film-terrain.ts');
 const {decodeLandscape,measureLandscape}=await loadTs('../host/film-landscape.ts');
 
+test('NOMOS-STUDIO-PHOTO-051 keeps one capital after annexation, transfer, secession and undo',async()=>{
+ const {photoMap}=await loadTs('../viewer/photo-map.ts');
+ const {photoCapitals}=await loadTs('../contracts/photo-capitals.ts');
+ const cities=[
+  {owner:'A',name:'A1',capital:true,provincial:true,population:50,x:1,y:0},
+  {owner:'B',name:'B1',capital:true,population:10,x:2,y:0},
+  {owner:'A',name:'A2',population:4,x:3,y:0},
+  {owner:'A',name:'A3',minor:true,pop:99,x:4,y:0},
+  {owner:'A',name:'A4',minor:true,pop:100,x:5,y:0},
+  {owner:'A',name:'A5',population:5,x:6,y:0}
+ ].map(Object.freeze);
+ const merge=photoMap([{level:0,source:'A',destination:'B'}]).ownerAt;
+ const annexed=photoCapitals(cities,merge);
+ assert.deepEqual(annexed.rows.filter(c=>c.capital).map(c=>c.name),['B1']);
+ assert.deepEqual(annexed.rows.find(c=>c.name==='A1'),{...cities[0],capital:false,provincial:false});
+ assert.equal(photoCapitals(cities,merge,{country:'B',x:3,y:0}).seats.get('B').name,'A2');
+ assert.throws(()=>photoCapitals(cities,merge,{country:'B',x:50000,y:0}),/指定首都/);
+ const strip=(lo,hi,destination)=>({level:1,destination,geometry:[[[[lo,-1],[hi,-1],[hi,1],[lo,1],[lo,-1]]]]});
+ const split=photoMap([strip(0,1.5,'B'),strip(3.5,5.5,'C'),strip(7,8,'D')]).ownerAt;
+ const {seats,rows,promoted}=photoCapitals(cities,split);
+ assert.equal(seats.get('A').name,'A5');
+ assert.equal(seats.get('C').name,'A4');
+ assert.equal(seats.has('D'),false);
+ assert.deepEqual(promoted,[cities[4]]);
+ assert.equal(rows.filter(c=>c.capital&&!c.minor).length,3);
+ assert.equal(photoCapitals(cities,photoMap([strip(0,1.5,'B')]).ownerAt).seats.get('A').name,'A5');
+ assert.equal(photoCapitals(cities).seats.get('A').name,'A1');
+ const union=photoMap(['A','B'].map(source=>({level:0,source,destination:'C'}))).ownerAt;
+ assert.equal(photoCapitals(cities,union).seats.get('C').name,'A1');
+});
+
+test('NOMOS-STUDIO-PHOTO-051 reads small towns and disambiguates offshore capitals',async()=>{
+ const {coastalOwner}=await loadTs('../contracts/photo-capitals.ts');
+ const {readTowns,photoCityCatalog}=await loadTs('../host/photo-capitals.ts');
+ assert.equal(coastalOwner(0,0,x=>x>1500?'Island':undefined),'Island');
+ assert.equal(coastalOwner(0,0,x=>x>80?'A':x< -1500?'B':undefined),'');
+ assert.equal(coastalOwner(0,0,()=>undefined),'');
+ assert.throws(()=>photoCityCatalog('1900-02-30'),/日期/);
+ const bytes=Buffer.alloc(29);
+ bytes.write('NMCT');bytes.writeUInt32LE(1,4);bytes.writeUInt32LE(1,8);
+ bytes.writeUInt32LE(350,20);bytes[25]=3;bytes.write('港',26);
+ const [town]=readTowns(bytes);
+ assert.deepEqual([town.name,town.pop,town.minor],['港',350,true]);
+ assert.throws(()=>readTowns(bytes.subarray(0,-1)),/不完整/);
+});
+
+test('NOMOS-STUDIO-PHOTO-052 embeds the Lowlands lion flag in the film and cover input',async()=>{
+ const {flagImage}=await loadTs('../host/film-author.ts');
+ const data={stage:'complete',nativeName:'Federatie der Lage Landen',lines:captions('complete'),flag:'lowlands-lion'};
+ const draft=fillRound({lines:{}},data);
+ assert.equal(draft.flag,'lowlands-lion');
+ const png=Buffer.from((await flagImage(draft.flag)).split(',')[1],'base64');
+ assert.equal(png.toString('ascii',1,4),'PNG');
+ assert.equal(png.readUInt32BE(16)*3,png.readUInt32BE(20)*4);
+ assert.throws(()=>fillRound({lines:{}},{...data,flag:'../lowlands-lion'}),/flag/);
+ await assert.rejects(flagImage('../lowlands-lion'),/国旗/);
+});
+
 const points=[{name:'柏林国会大厦',detail:'德国联邦议院在施普雷河畔的国会大厦里开会。',lon:13.4,lat:52.52},{name:'易北河上的汉堡港',detail:'远洋货轮沿易北河驶入港区，货物再转运至内陆。',lon:10,lat:53.55}];
 const markers=Object.fromEntries(chapters.map(stage=>[stage,points]));
 const {ethnicChart,summarize,selectRegions,editedSubject,censusChart,usCensusArea,contextLabels}=await loadTs('../host/film-ethnicity.ts');
@@ -428,7 +486,7 @@ test('NOMOS-STUDIO-PHOTO-042 separates overseas footprints while retaining their
  assert.match(writingContext(false,island.parent),/NLD.*行政中心/);
 });
 
-test('NOMOS-STUDIO-PHOTO-041 isolates each film, its sources and its completed download',async()=>{
+test('NOMOS-STUDIO-PHOTO-041 NOMOS-STUDIO-PHOTO-050 packages both covers with each completed video',async()=>{
  const {filmPath,packageFilm}=await loadTs('../host/film-package.ts');
  const base=await mkdtemp(join(tmpdir(),'nomos-bundle-'));
  try{
@@ -437,16 +495,31 @@ test('NOMOS-STUDIO-PHOTO-041 isolates each film, its sources and its completed d
   const music={file:join(base,'test.audio'),track:'曲目.mp3',start:0};
   await writeFile(music.file,'music');
   for(const stage of rounds)await writeFile(join(base,stage+'.jpg'),stage);
-  const save=encode=>packageFilm(draft,base,music,{rings:[]},signal,encode,library);
+  // Use a tiny opaque test map. The snapshot is intentionally wider than the safe crop.
+  await writeFile(join(base,'complete.jpg'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'));
+  const scene={profile:{name:'低地联合国',nativeName:'Demo',stripes:['#18355b','#f5c44b','#b43138'],vertical:true},
+   rings:[[[0,0],[3000000,0],[3000000,500000],[0,500000]]]};
+  const save=encode=>packageFilm(draft,base,music,scene,signal,encode,library);
   const render=(dir,name)=>writeFile(join(dir,name),'video');
   const output=await save(render);
+  scene.profile.name='一个有很长名字的架空联邦';
   assert.notEqual(await save(render),output);
   const file=filmPath(output,library);
   assert.equal(await readFile(file,'utf8'),'video');
+  for(const [name,width] of [['cover.jpg',1920],['cover-4x3.jpg',1440]]){
+   const jpeg=await readFile(join(file,'..',name));
+   assert.equal(jpeg.readUInt16BE(),0xffd8);
+   const sof=jpeg.indexOf(Buffer.from([0xff,0xc0]));
+   assert.ok(sof>0);
+   assert.equal(jpeg.readUInt16BE(sof+5),1080);
+   assert.equal(jpeg.readUInt16BE(sof+7),width);
+  }
   assert.equal((await readdir(join(file,'..','参考图'))).length,10);
   assert.equal(await readFile(join(file,'..','配乐.mp3'),'utf8'),'music');
   assert.equal(JSON.parse(await readFile(join(file,'..','draft.json'),'utf8')).output,output);
   await assert.rejects(save(async()=>{throw Error('cancelled')}),/cancelled/);
+  await writeFile(join(base,'complete.jpg'),'bad image');
+  await assert.rejects(save(render));
   assert.equal((await readdir(library)).length,2);
   assert.ok(filmPath('country-DEU-4fe3bcdd-0f89-43d6-8aac-e19a672ff407.mp4'));
   for(const bad of ['../'+output,output.replace('/','\\'),output.replace('成片.mp4','draft.json')])assert.equal(filmPath(bad),undefined);

@@ -1,4 +1,6 @@
 import {randomUUID} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import {coverFiles} from './film-cover.js';
 import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
@@ -15,7 +17,7 @@ import {divisionStats} from './film-population.js';
 import {editedSubject,prepareEthnicity,ethnicChart,usCensusArea,type EthnicTable,type Supplement} from './film-ethnicity.js';
 import {cityStats} from './film-cities.js';
 import {filmCamera,diplomaticBearing,diplomaticCamera,colorEthnicChart,videoPath,filmTimeline,checkMarkerView,markerSeconds,type FilmMarkers,type FilmCity,type PhotoFilmScene} from '../contracts/photo-video.js';
-import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
+import {CODE,EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 import {resolvePhotoSubject} from './country-photo.js';
 import {renderReferences,exportFilm} from './export-photo-video.js';
 
@@ -47,8 +49,8 @@ const jobs=new Map<string,Job>();
 const busy=new Set<string>();
 export const filmBusy=()=>jobs.size>0;
 const folder=(id:string)=>join(root,identifier(id));
-const referenceLayout='diplomacy-047';
-const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v4':referenceLayout;
+const referenceLayout='capitals-051';
+const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v5':referenceLayout;
 async function prepareRegions(scene:PhotoFilmScene,draft:Draft,dir:string,signal:AbortSignal){
  draft.edited=editedSubject(scene);
  scene.diplomacyMap=(await diplomaticAtlas(scene,NOMOS_RENDER_URL,signal)).discover();
@@ -150,8 +152,9 @@ async function prepareCharts(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal
   draft.landscapeWarning='景观分类源图不可用或境内样本不足，本轮不绘制饼图。请勿推测各类景观占比。';
  }
 }
-async function flagImage(flag:FilmScript['flag']){
+export async function flagImage(flag:FilmScript['flag']){
  if(typeof flag!=='string')return;
+ if(flag==='lowlands-lion')return 'data:image/png;base64,'+(await readFile(join(CODE,'modes','country-photo','lowlands-lion.png'))).toString('base64');
  if(!/^[a-z]{2}$/.test(flag))throw Error('国旗编号无效');
  try{
   const file=require.resolve('flag-icons/flags/4x3/'+flag+'.svg');
@@ -185,13 +188,16 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const selection=parseCountryPhotoRequest(input);
   if(selection.date)throw Error('暂不支持历史日期');
   const setting=authorNote(a.setting);
+  const capital=a.capital as PhotoFilmScene['capital'];
+  if(capital!==undefined&&(!capital||!Number.isFinite(capital.lon)||!Number.isFinite(capital.lat)||
+    Math.abs(capital.lon)>180||Math.abs(capital.lat)>85))throw Error('请用经纬度指定首都位置');
   const id=randomUUID(),dir=folder(id);
   await mkdir(dir,{recursive:true});
   if(occupied||filmBusy())throw Error('已有任务，请稍后重试');
   return startJob(id,'preparing',async job=>{
    const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
    const {id:subjectId,rings,photoEdits,name,baseRings,baseIsos,parent}=await resolvePhotoSubject({...selection,origin:NOMOS_RENDER_URL,signal});
-   const scene:PhotoFilmScene={subjectId,rings,baseRings,baseIsos,photoEdits,
+   const scene:PhotoFilmScene={subjectId,capital,rings,baseRings,baseIsos,photoEdits,
     customNames:Object.fromEntries((selection.customCountries??[]).map(c=>[c.id,c.name])),displayQuality:Number(selection.displayQuality??1)};
    const draft:Draft={country:selection.country,name,parent,edited:false,setting,referenceLayout:layoutFor(selection.country),script:{lines:{}}};
    await prepareRegions(scene,draft,dir,signal);
@@ -229,7 +235,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(failure&&action==='status')throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
   const draft:Draft=await load(file);
   const usa=!draft.edited&&usCensusArea(draft.country);
-  const needsCensusReview=usa&&draft.referenceLayout!=='us-tracts-2020-v1'&&draft.referenceLayout!=='us-tracts-2020-v2'&&draft.referenceLayout!=='us-tracts-2020-v3'&&draft.referenceLayout!==layoutFor(draft.country);
+  const needsCensusReview=usa&&draft.referenceLayout!=='us-tracts-2020-v1'&&draft.referenceLayout!=='us-tracts-2020-v2'&&draft.referenceLayout!=='us-tracts-2020-v3'&&draft.referenceLayout!=='us-tracts-2020-v4'&&draft.referenceLayout!==layoutFor(draft.country);
   if(needsCensusReview){
    // Preserve old text and markers. Review the updated distribution before exporting.
    if(action!=='read'&&action!=='status')throw Error('请先 read 民族轮，按 2020 普查小区核对原稿');
@@ -379,6 +385,11 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const economyHint=key==='economy'&&economy
    ?(economy.count>1?`经济场积分最高为${economy.top[0].name}，最低为${economy.weakest.name}。`:'仅有一个区，省略省际比较。')+
     (economy.count>1&&economy.highestPerCapita?`按 ${divisions!.year} 年人口场计算，人均经济场积分最高为${economy.highestPerCapita.name}。`:''):'';
+  const filePath=draft.output?filmPath(draft.output):undefined;
+  const [coverPath,coverPath4x3]=filePath&&draft.output?.includes('/')?coverFiles.map(name=>{
+   const path=join(filePath,'..',name);
+   return existsSync(path)?path:undefined;
+  }):[];
   const content:unknown[]=[json({session:id,state,...draft,rivers:draft.script.rivers,riverSource:draft.script.riverSource,maxFlow:draft.maxFlow,riverEstimated:draft.script.riverEstimated,riverWarning:draft.riverWarning,round:key?rounds.indexOf(key)+1:undefined,stage:key,
    title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited,usa)+divisionHint+economyHint:undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
    minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,
@@ -387,7 +398,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，九个讲解图层另传 markers（含小字解释 detail），notes 留依据和设定。'+
     (pending==='diplomacy'?'对照 neighbors 写邻国事件，按来源提交 diplomacy 与 notes。':pending==='ethnicity'&&usa?'美国普查小区地图和饼图自动生成，请核对范围，填写正文、标注与含官方链接的 notes。':pending==='ethnicity'?'本轮填写 ethnicity 与 notes。核实 ethnicAreas 与 ethnicTable 所代表的范围和分类。':pending==='water'?'河长和可用流量已自动按最终选区估算；无需手填。仅在核实后用 rivers 与 riverSource 更正。注意 riverWarning。已有正文和标注时可只更新图表。':'仅补标注时重传本层完整 markers 即可。'):state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
    download:draft.output?'/modes/country-photo/api'+videoPath+'/'+draft.output.split('/').map(encodeURIComponent).join('/'):undefined,
-   file:draft.output?filmPath(draft.output):undefined})];
+   file:filePath,coverPath,coverPath4x3})];
   if(key)content.push({type:'image',mimeType:'image/jpeg',data:(await readFile(join(dir,key+'.jpg'))).toString('base64')});
   return {content};
  }finally{busy.delete(id);}

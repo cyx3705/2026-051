@@ -6,6 +6,7 @@ import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js
 import {diplomaticPalette} from '../contracts/diplomacy.js';
 import {drawDiplomaticChart,drawNeighbors} from './diplomacy.js';
 import {photoMap} from './photo-map.js';
+import {loadPhotoCities,applyPhotoCities} from './photo-capitals.js';
 import {photoOwnership} from '../contracts/country-photo.js';
 import {colorEthnicChart,selectContext,photoFilm,stages,chapters,filmLayers,layerNames,diplomaticBearing,diplomaticCamera,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type Stage} from '../contracts/photo-video.js';
 
@@ -640,10 +641,13 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  }};
 }
 
-export function photoFilmRenderer(map:NomosMap,signal:AbortSignal){
+export function photoFilmRenderer(map:NomosMap,signal:AbortSignal,apiBase:string){
  let draw:Awaited<ReturnType<typeof prepare>>|undefined;
  return {
-  async load(scene:PhotoFilmScene,only?:'diplomacy'){draw=await prepare(map,scene,signal,only);return draw.cityLabels;},
+  async load(scene:PhotoFilmScene,only?:'diplomacy'){
+   applyPhotoCities(map,await loadPhotoCities(map,apiBase,null,signal),scene.photoEdits,scene.subjectId,scene.capital);
+   draw=await prepare(map,scene,signal,only);return draw.cityLabels;
+  },
   renderAt(time:number){
    if(!draw)throw Error('请先加载国家视频');
    return draw.renderAt(time);

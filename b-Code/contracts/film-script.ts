@@ -17,7 +17,7 @@ export interface FilmScript {
 }
 // The reference frames keep the surrounding countries and their labels visible.
 export const roundHelp:Record<Round,string>={
- complete:'左上角常驻简介写国家形成与版图演变。按时间顺序选两三个关键转折，交代原先的局面、发生的事件和结果，讲清怎样形成今天的国家和图中版图。点明关键年代，结合具体地区或边界说明独立、统一、分治或条约带来的变化。边界长期稳定时讲清其沿革，别硬编领土变动。避免罗列年代、地理位置和邻国。另填 nativeName 和 flag，真实国旗用 ISO 两字母代码，自拟旗用横纹或竖纹色值。',
+ complete:'左上角常驻简介写国家形成与版图演变。按时间顺序选两三个关键转折，交代原先的局面、发生的事件和结果，讲清怎样形成今天的国家和图中版图。点明关键年代，结合具体地区或边界说明独立、统一、分治或条约带来的变化。边界长期稳定时讲清其沿革，别硬编领土变动。避免罗列年代、地理位置和邻国。另填 nativeName 和 flag，真实国旗用 ISO 两字母代码，低地联邦用 lowlands-lion 金狮双波旗，其他自拟旗用横纹或竖纹色值。',
  terrain:'先说哪类地形面积占比最高、约占多少。只用 terrainShares（按最终疆界从高度场估算，percent 已是百分数，按面积降序），显示并列就说并列，缺数据时只讲地势。饼图自动绘制，正文无需罗列四项。再沿地图讲清最大平原的名称与位置、最高峰的名称与海拔（米），以及一处有名字的特色地貌（如盆地）和它的成因或影响。按正文顺序优先标注这些地点。按最终国界查证地名、排名和峰高，在 notes 记录依据。只有确属本国独有才能称“特有”。没有平原或山峰时改讲主要地形或最高点，无法核实排名时不要写“最大”“最高”。',
  water:'点名国内著名河流和流经本国的世界名河，讲清流向、沿岸城市或汇流地点。指出境内多年平均流量最大的河流，核实有“母亲河”之称的河流及文化缘由。尊重当地称呼，无公认称谓时不要硬套。正文对比全国多雨、少雨地区，分别给出同一气候期的代表性年降水量（毫米）。标注与讲解对应的河段。无常年河流时讲季节性水系或淡水来源。缺依据就省略相应断言。',
  landscape:'开头交代主要气候带（如热带、亚热带、温带、寒带），跨带时简述地域差异。再讲一两种主要景观及分布。面积比例只用 landscapeShares（2024 年卫星分类估算，按面积降序，percent 已是百分数），用“约”，无需罗列整个饼图。没有数据就省略比例。选一处具名特色景观，讲清它有何不同。结合当地自然保护区或国家公园说明保护对象，再介绍有代表性的世界自然遗产、世界文化遗产或自然与文化双遗产。优先标注上述地点。按最终疆界查证气候带、保护地名称和范围，按联合国教科文组织名录核实遗产类别，跨境项目只讲境内部分，依据记入 notes。缺少相应项目时改讲可核实的当地景观，不得编造名录身份或凭图色推断气候。',
@@ -192,11 +192,11 @@ export function fillRound(script:FilmScript,args:Record<string,unknown>):FilmScr
   if(args.markers!==undefined)throw Error('国家简介无需标注，请为九个讲解图层选点');
   next.nativeName=checkText(args.nativeName??script.nativeName,48);
   const flag=(args.flag??script.flag) as Flag;
-  if(typeof flag==='string'&&/^[a-z]{2}$/i.test(flag))next.flag=flag.toLowerCase();
+  if(typeof flag==='string'&&(flag==='lowlands-lion'||/^[a-z]{2}$/i.test(flag)))next.flag=flag.toLowerCase();
   else if(flag&&typeof flag==='object'&&Array.isArray(flag.stripes)&&flag.stripes.length>0&&flag.stripes.length<=8&&
    flag.stripes.every(s=>typeof s==='string'&&/^#[0-9a-f]{6}$/i.test(s))&&(flag.vertical===undefined||typeof flag.vertical==='boolean')){
    next.flag={stripes:flag.stripes,vertical:flag.vertical===true};
-  }else throw Error('flag 需为两字母国旗代码，或含 1 至 8 个 #RRGGBB 色值的 stripes 对象');
+  }else throw Error('flag 需为两字母国旗代码、lowlands-lion，或含 1 至 8 个 #RRGGBB 色值的 stripes 对象');
  }
  return next;
 }
@@ -209,7 +209,7 @@ export function makeProfile(name:string,script:FilmScript,flagImage?:string):Cou
 
 export const filmTool={
  name:'nomos_country_video',
- description:'生成国家地图视频。左上角常驻简介讲述国家形成与版图演变，随后依次讲解地形、水文、景观、区划、人口、民族、经济、城市和外交。外交轮传 diplomacy、标注和 notes，全球友好与不友好各四国，地图只染邻国，现实按政府、权威调查、第三国资料顺序核实。民族轮按 ethnicTable、ethnicAreas 填 ethnicity，美国普查小区自动出图并省略 ethnicity，其他现实国家先查联合国，缺项以政府官方资料补齐，架空由 AI 设定。各层至少两个 markers，视频随点数延长。区划轮展示一级行政区面积前八 divisionStats.areaTop，人口轮展示人口密度图和一级行政区人口前八 divisionStats.top，均按最终选区积分。经济轮按 divisionStats.economy 展示省级经济场积分占比前八，查证经济质量及各省产业。城市轮按 cityStats.top 展示 2025 年连续城区人口前八，介绍首都与著名城市。水文河长和最高可用境内流量由本地 NomosData 按最终选区自动估算，可通过 rivers 与 riverSource 手动更正。数据不可用时返回 cityWarning、divisionWarning、regionalEconomyWarning 或 riverWarning。可单独 fill 指定轮的 markers 修改选点。start 传 country 三字码或拍照页 selection，架空国家 start 用 setting 保留用户设定。按返回的 session 用 status 取图。遵照 context 和 help 看一张图再 fill 一段，notes 保存设定与数据依据，十轮后用 nomos_music 试听，select_music 选 clipId，export 后轮询 status。read 可回看，fill 可修订。',
+ description:'生成国家地图视频。左上角常驻简介讲述国家形成与版图演变，随后依次讲解地形、水文、景观、区划、人口、民族、经济、城市和外交。外交轮传 diplomacy、标注和 notes，全球友好与不友好各四国，地图只染邻国，现实按政府、权威调查、第三国资料顺序核实。民族轮按 ethnicTable、ethnicAreas 填 ethnicity，美国普查小区自动出图并省略 ethnicity，其他现实国家先查联合国，缺项以政府官方资料补齐，架空由 AI 设定。各层至少两个 markers，视频随点数延长。区划轮展示一级行政区面积前八 divisionStats.areaTop，人口轮展示人口密度图和一级行政区人口前八 divisionStats.top，均按最终选区积分。经济轮按 divisionStats.economy 展示省级经济场积分占比前八，查证经济质量及各省产业。城市轮按 cityStats.top 展示 2025 年连续城区人口前八，介绍首都与著名城市。水文河长和最高可用境内流量由本地 NomosData 按最终选区自动估算，可通过 rivers 与 riverSource 手动更正。数据不可用时返回 cityWarning、divisionWarning、regionalEconomyWarning 或 riverWarning。可单独 fill 指定轮的 markers 修改选点。start 传 country 三字码或拍照页 selection，架空国家 start 用 setting 保留用户设定，已定首都时另传 capital 经纬度。按返回的 session 用 status 取图。遵照 context 和 help 看一张图再 fill 一段，notes 保存设定与数据依据，十轮后用 nomos_music 试听，select_music 选 clipId，export 自动生成 16:9 和 4:3 封面，轮询 status 获取成片及封面路径 coverPath、coverPath4x3。read 可回看，fill 可修订。',
  inputSchema:{type:'object',additionalProperties:false,required:['action'],properties:{
   action:{enum:['start','status','read','fill','select_music','export','cancel']},
   country:{type:'string',description:'拍照基准地图三字代码，例如 DEU'},
@@ -231,6 +231,8 @@ export const filmTool={
     }}}
   }},
   cityNames:{type:'array',minItems:1,maxItems:8,items:{type:'string',minLength:1,maxLength:16},description:'仅城市轮。按 cityStats.top 原顺序提供已核实的全部城区短名，只改显示名，不改人口、位置或排序。'},
+  capital:{type:'object',description:'start 时如设定指定了首都，传该城中心经纬度，匹配境内最近的城市（15 公里内）',required:['lon','lat'],additionalProperties:false,
+   properties:{lon:{type:'number',minimum:-180,maximum:180},lat:{type:'number',minimum:-85,maximum:85}}},
   setting:{type:'string',maxLength:4000,description:'start 时传用户已给的历史、文化、首都和制度等设定，十轮共用'},
   notes:{type:'string',maxLength:4000,description:'fill 时记本轮资料来源、统计计算和推演设定，仅供后续写作与核对，不上屏'},
   session:{type:'string'},stage:{enum:rounds},lines:{type:'array',description:`国家简介讲清国家形成与版图演变，至少 ${minChars('complete')} 字，最多 ${lineLimit('complete')} 行。其余每段至少 ${minChars('terrain')} 字，最多 ${lineLimit('terrain')} 行。标点计入，空白不计。`,items:{type:'string',maxLength:17},maxItems:lineLimit('terrain'),minItems:1},
@@ -247,7 +249,7 @@ export const filmTool={
     detail:{type:'string',minLength:detailMin,maxLength:detailLimit,description:'标题下的一行小字，说明该地点与本层主题相关的特征、成因或作用。'},
     name:{type:'string',minLength:titleMin,maxLength:titleMax},lon:{type:'number',minimum:-180,maximum:180},lat:{type:'number',minimum:-85.051129,maximum:85.051129}
    }}},
-  nativeName:{type:'string',maxLength:48},flag:{oneOf:[{type:'string',pattern:'^[a-zA-Z]{2}$'},
+  nativeName:{type:'string',maxLength:48},flag:{oneOf:[{const:'lowlands-lion'},{type:'string',pattern:'^[a-zA-Z]{2}$'},
    {type:'object',properties:{stripes:{type:'array',items:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}},vertical:{type:'boolean'}},required:['stripes']}]},
   clipId:{type:'string'},displayQuality:{type:'number'}
  }}

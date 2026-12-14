@@ -1,4 +1,6 @@
 import {filmBusy,filmRpc,saveFilmSelection} from './film-author.js';
+import {photoCitiesPath} from '../contracts/photo-capitals.js';
+import {photoCityCatalog} from './photo-capitals.js';
 import {exportHistory} from './export-history.js';
 import {videoPath} from '../contracts/photo-video.js';
 import {createReadStream} from 'node:fs';
@@ -72,6 +74,11 @@ createServer(async(req,res)=>{
     if (req.method==="GET" &&(path===westwardProjectEndpoint||path===historicalEventsEndpoint)) {
       const value = path === westwardProjectEndpoint ? await readWestwardProject() : await readHistoricalEventField();
       json(res, 200, value);
+      return;
+    }
+    if(req.method==='GET'&&path===photoCitiesPath){
+      const date=new URL(req.url!,url).searchParams.get('date')||'2000-01-01';
+      json(res,200,await photoCityCatalog(date));
       return;
     }
     if (path === countryPhotoEndpoint || path === countryPhotoAreasEndpoint) {

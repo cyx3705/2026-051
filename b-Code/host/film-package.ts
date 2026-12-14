@@ -3,6 +3,7 @@ import {copyFile,mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
 import {join,extname} from 'node:path';
 import {rounds,roundLabel,type FilmScript,type Round} from '../contracts/film-script.js';
 import {EXPORTS,ROOT} from '../src/paths.js';
+import {generateFilmCovers} from './film-cover.js';
 
 export const ethnicMapCredit='GeoEPR 2023 · Vogt et al. · https://icr.ethz.ch/data/epr/geoepr/beta.html · HEG 2020 · Müller-Crepon & Girardin · https://icr.ethz.ch/data/heg/ · simplified and rasterized · CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/';
 const library=join(ROOT,'z-单国介绍');
@@ -52,6 +53,7 @@ export async function packageFilm(draft:PackageDraft,dir:string,music:{file:stri
   await writeFile(join(stage,'文案.txt'),text.join('\r\n'));
   await writeFile(join(stage,'draft.json'),JSON.stringify({...draft,output,audio},null,2));
   await writeFile(join(stage,'scene.json'),JSON.stringify(scene));
+  await generateFilmCovers(stage,signal);
   await encode(stage,filename);
   signal.throwIfAborted();
   await rename(stage,join(root,folder));

@@ -1,0 +1,4 @@
+interface:
+  display_name: "架空国家国情底稿"
+  short_description: "把疆界、历史分歧和用户设定写成单国视频各轮共用的国情资料"
+  default_prompt: "请用 $nomos-country-brief 根据我给出的疆界与设定，写一篇可直接作为 setting 的架空国家国情底稿，分清既定内容与推演。"

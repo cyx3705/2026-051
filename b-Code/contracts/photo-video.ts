@@ -91,6 +91,7 @@ export interface PhotoFilmScene {
  profile?:CountryProfile;
  photoEdits?:PhotoEdit[];
  subjectId?:string;
+ capital?:{lon:number;lat:number};
  baseIsos?:string[];
  baseRings?:number;
  rings:Point[][];

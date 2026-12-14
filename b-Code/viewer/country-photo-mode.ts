@@ -3,6 +3,7 @@ import html from '../modes/country-photo/panel.html';
 import {mountCountryPhoto} from './country-photo.js';
 import {islandTool} from './photo-island-tool.js';
 import {photoMap} from './photo-map.js';
+import {loadPhotoCities,applyPhotoCities} from './photo-capitals.js';
 import type {PhotoEdit} from '../contracts/country-photo.js';
 import type {FrameConfig,Bounds,Camera,MapState} from '../src/engine-types.js';
 import {administrativeLinework,borderQuery,borderView,regionClosurePrecision,regionLineCoverage,regionLinePrecision,requestRegions} from '../../../2026-052-NomosCore/b-code-图引擎/src/region-window.js';
@@ -16,12 +17,20 @@ export async function mount(ctx:NomosModeContext){
  if(state.exportMode){
   if(new URLSearchParams(location.search).has('video')){
    const {photoFilmRenderer}=await import('./photo-video.js');
-   hostControls.registerRenderApi(photoFilmRenderer(map,signal));
+   hostControls.registerRenderApi(photoFilmRenderer(map,signal,ctx.apiBase));
    return {unmount(){}};
   }
+  let cache:Awaited<ReturnType<typeof loadPhotoCities>>|undefined;
+  let cachedDate:string|undefined;
   hostControls.registerRenderApi({
    async renderAt(_time:number,frame:FrameConfig&{photoEdits?:PhotoEdit[];photoDate?:string}){
     state.countryPaintMap=photoMap(frame.photoEdits);
+    if(!cache||cachedDate!==frame.photoDate){
+     map.setView({historyDate:frame.photoDate??null});
+     cache=await loadPhotoCities(map,ctx.apiBase,frame.photoDate,signal);
+     cachedDate=frame.photoDate;
+    }
+    applyPhotoCities(map,cache,frame.photoEdits);
     return map.renderFrame({...frame,historyDate:frame.photoDate??null,globePitch:0,
      layers:{height:true,landscape:true,borders:true,regionFill:true,water:true,cities:true}});
    }
@@ -32,13 +41,21 @@ export async function mount(ctx:NomosModeContext){
  const historicalMapYear=(s=state)=>s.regionTimeline?s.regionYear:null;
  const photoButton=document.createElement('button');
  let photoMode:ReturnType<typeof mountCountryPhoto>;
+ let roster:Awaited<ReturnType<typeof loadPhotoCities>>|undefined;
+ let lastEdits:readonly PhotoEdit[]|undefined;
  async function snapshot(){
-  const {countries,aliases}=await map.renderer.countries();
+  const day=state.historyDate;
+  const [{countries,aliases},cities]=await Promise.all([map.renderer.countries(),loadPhotoCities(map,ctx.apiBase,day,signal)]);
+  if(!signal.aborted&&day===state.historyDate){roster=cities;lastEdits=undefined;}
   return state.historyDate?{date:state.historyDate,countries:countries.map(({id,name})=>({id,name:aliases?.[id]||name||id}))}:{};
  }
  let updateIslands:(()=>void)|undefined;
  function draw(){
   updateIslands?.();
+  if(roster&&photoMode?.active&&lastEdits!==photoMode.edits){
+   applyPhotoCities(map,roster,photoMode.edits);
+   lastEdits=photoMode.edits;
+  }
   map.setView({highlightCountry:photoMode?.selected??null,highlightColor:[171,146,91]});
   map.setCountryPaintMap(photoMap(photoMode?.edits));
  }
@@ -136,11 +153,13 @@ export async function mount(ctx:NomosModeContext){
  const remove=map.prepareFrame(frame=>{
   if(date!==state.historyDate){
    date=state.historyDate;
-   void snapshot().then(value=>{if(!signal.aborted)photoMode.updateSnapshot(value);});
+   const requested=date;
+   void snapshot().then(value=>{if(!signal.aborted&&requested===state.historyDate)photoMode.updateSnapshot(value);})
+    .catch(error=>{if(!signal.aborted)console.error(error);});
   }
   if(photoMode.selected&&!frame.regionInteracting)preparePhotoLineWindow(camera,frame,frame.globeFrame);
  });
  await photoMode.open();
- return {unmount(){remove();click();menu();photoMode.close();map.setCountryPaintMap();
+ return {unmount(){remove();click();menu();photoMode.close();map.setCountryPaintMap();map.renderer.cities.setCityRoster(2000,null);
   map.setView({highlightCountry:original.highlightCountry,highlightColor:original.highlightColor,layers:{borders:original.layers?.borders}});}};
 }
