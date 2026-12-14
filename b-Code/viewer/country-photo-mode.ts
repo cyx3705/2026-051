@@ -1,14 +1,17 @@
 import {mountPanel,type NomosModeContext} from './mode.js';
 import html from '../modes/country-photo/panel.html';
 import {mountCountryPhoto} from './country-photo.js';
+import {viewportPng} from './photo-viewport.js';
+import {renderPhotoCanvas} from './photo-canvas.js';
+import type {PhotoPlan} from '../src/photo-plan.js';
 import {islandTool} from './photo-island-tool.js';
 import {photoMap} from './photo-map.js';
 import {loadPhotoCities,applyPhotoCities} from './photo-capitals.js';
-import type {PhotoEdit} from '../contracts/country-photo.js';
+import {photoSnapshotDate,type PhotoEdit} from '../contracts/country-photo.js';
 import type {FrameConfig,Bounds,Camera,MapState} from '../src/engine-types.js';
 import {administrativeLinework,borderQuery,borderView,regionClosurePrecision,regionLineCoverage,regionLinePrecision,requestRegions} from '../../../2026-052-NomosCore/b-code-图引擎/src/region-window.js';
-import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX, normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
-import { GlobeCamera, GlobeEyeAdaptation, SolarGaze, MERCATOR_WORLD_WIDTH, EARTH_R, DEG, RAD, clamp, wrapLon, mercatorToLonLat, lonLatToMercator, type GlobeFrame } from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
+import {GlobeEyeAdaptation,SolarGaze,EARTH_R,RAD,wrapLon,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 
 export async function mount(ctx:NomosModeContext){
  const {map,hostControls,signal}=ctx;
@@ -22,20 +25,39 @@ export async function mount(ctx:NomosModeContext){
   }
   let cache:Awaited<ReturnType<typeof loadPhotoCities>>|undefined;
   let cachedDate:string|undefined;
-  hostControls.registerRenderApi({
-   async renderAt(_time:number,frame:FrameConfig&{photoEdits?:PhotoEdit[];photoDate?:string}){
-    state.countryPaintMap=photoMap(frame.photoEdits);
-    if(!cache||cachedDate!==frame.photoDate){
-     map.setView({historyDate:frame.photoDate??null});
-     cache=await loadPhotoCities(map,ctx.apiBase,frame.photoDate,signal);
-     cachedDate=frame.photoDate;
-    }
-    applyPhotoCities(map,cache,frame.photoEdits);
-    return map.renderFrame({...frame,historyDate:frame.photoDate??null,globePitch:0,
-     layers:{height:true,landscape:true,borders:true,regionFill:true,water:true,cities:true}});
-   }
+  // Meter the complete view once per still, even when the GPU renders it in strips.
+  const removeMeter=map.prepareFrame(state=>{
+   const tile=state.globeFrame;
+   if(!tile||tile.lightingMode!==1)return;
+   const full=state.stillFieldView?.frame??tile;
+   new GlobeEyeAdaptation().update(full,0);
+   const gaze=new SolarGaze();
+   gaze.update(full,0);
+   gaze.update(full,17); // 6.5 s of adaptation at the minimum active rate of 0.4.
+   const {exposure,starExposure,sunGlare,irisGain}=full;
+   Object.assign(tile,{exposure,starExposure,sunGlare,irisGain});
   });
-  return {unmount(){}};
+  async function renderAt(_time:number,frame:FrameConfig&{bearing?:number}){
+   globe.bearing=frame.bearing??0;
+   state.countryPaintMap=photoMap(frame.photoEdits);
+   if(!cache||cachedDate!==frame.photoDate){
+    await map.seekHistoryDate(frame.photoDate??null,signal);
+    cache=await loadPhotoCities(map,ctx.apiBase,frame.photoDate,signal);
+    cachedDate=frame.photoDate;
+   }
+   applyPhotoCities(map,cache,frame.photoEdits);
+   const canvas=await map.renderFrame({...frame,historyDate:frame.photoDate??null,globePitch:frame.globePitch??0,
+    highlightCountry:frame.highlightCountry??null,
+    layers:{height:true,landscape:true,borders:true,regionFill:true,water:true,cities:true,...frame.layers}});
+   const gpu=map.renderer.gpu;
+   if(!gpu?.globalReady||gpu.gl.isContextLost()||gpu.error||gpu.paletteError)
+    throw Error(gpu?.error||gpu?.paletteError||'WebGL 地形渲染未就绪');
+   if(gpu.gl.drawingBufferWidth<frame.width||gpu.gl.drawingBufferHeight<frame.height)
+    throw Error('GPU 无法按原始尺寸渲染该视野');
+   return canvas;
+  }
+  hostControls.registerRenderApi({renderAt,renderPhoto:(plan:PhotoPlan)=>renderPhotoCanvas(plan,renderAt)});
+  return {unmount:removeMeter};
  }
  const {panel,request,pick}=mountPanel(ctx,html);
  const historicalMapYear=(s=state)=>s.regionTimeline?s.regionYear:null;
@@ -43,11 +65,12 @@ export async function mount(ctx:NomosModeContext){
  let photoMode:ReturnType<typeof mountCountryPhoto>;
  let roster:Awaited<ReturnType<typeof loadPhotoCities>>|undefined;
  let lastEdits:readonly PhotoEdit[]|undefined;
+ const currentDay=()=>photoSnapshotDate(state.regionTimeline,state.historyDate);
  async function snapshot(){
-  const day=state.historyDate;
+  const day=currentDay();
   const [{countries,aliases},cities]=await Promise.all([map.renderer.countries(),loadPhotoCities(map,ctx.apiBase,day,signal)]);
-  if(!signal.aborted&&day===state.historyDate){roster=cities;lastEdits=undefined;}
-  return state.historyDate?{date:state.historyDate,countries:countries.map(({id,name})=>({id,name:aliases?.[id]||name||id}))}:{};
+  if(!signal.aborted&&day===currentDay()){roster=cities;lastEdits=undefined;}
+  return day?{date:day,countries:countries.map(({id,name})=>({id,name:aliases?.[id]||name||id}))}:{};
  }
  let updateIslands:(()=>void)|undefined;
  function draw(){
@@ -56,7 +79,7 @@ export async function mount(ctx:NomosModeContext){
    applyPhotoCities(map,roster,photoMode.edits);
    lastEdits=photoMode.edits;
   }
-  map.setView({highlightCountry:photoMode?.selected??null,highlightColor:[171,146,91]});
+  map.setView({highlightCountry:photoMode?.highlight?photoMode.selected??null:null,highlightColor:[171,146,91]});
   map.setCountryPaintMap(photoMap(photoMode?.edits));
  }
  const photoCoverage=(query:URLSearchParams)=>({...regionLineCoverage(query),level:query.get('closureLevel')});
@@ -109,10 +132,7 @@ export async function mount(ctx:NomosModeContext){
   return [x-projected,y-projected,x+projected,y+projected];
  };
 
- photoMode=mountCountryPhoto(photoButton,panel,request,async()=>{
-  if(!state.borders)map.setView({layers:{borders:true}});
-  return snapshot();
- },draw,()=>{
+ photoMode=mountCountryPhoto(photoButton,panel,request,snapshot,draw,()=>{
   // Match the current display precision, but never polygonize a culled display window.
   const coverage=map.renderer.lines?.administrativeWindow(state)?.coverage;
   if(coverage)return {scale:coverage.scale,detail:coverage.detail,quality:coverage.quality};
@@ -135,7 +155,12 @@ export async function mount(ctx:NomosModeContext){
   const dated=level===2||!window.coverage.modernEdges?map.renderer.countyEdges():undefined;
   return administrativeLinework(window.data,window.coverage,level,photoLineBounds(x,y,radius),
    dated,window.coverage.modernEdges);
- },()=>normalizeDisplayQuality(state.displayQuality));
+ },()=>normalizeDisplayQuality(state.displayQuality),()=>map.getView(),async signal=>{
+  const {width,height}=state;
+  const png=await viewportPng({...map.getView(),width,height,bearing:globe.bearing,globePitch:globe.pitch*RAD,
+   photoEdits:photoMode.edits,photoDate:photoMode.date},signal);
+  return {png,width,height};
+ });
 
  updateIslands=islandTool(ctx,photoMode);
  panel.querySelector<HTMLButtonElement>('[data-photo-close]')!.onclick=()=>hostControls.close();
@@ -149,17 +174,17 @@ export async function mount(ctx:NomosModeContext){
   const id=photoMode.mergeLevel===0?await pick(x,y):undefined;
   if(!signal.aborted)void photoMode.pickArea([x,y],id?photoMap(photoMode.edits)?.ownerAt?.(x,y,id)||id:undefined);
  });
- let date=state.historyDate;
+ let date=currentDay();
  const remove=map.prepareFrame(frame=>{
-  if(date!==state.historyDate){
-   date=state.historyDate;
+  if(date!==currentDay()){
+   date=currentDay();
    const requested=date;
-   void snapshot().then(value=>{if(!signal.aborted&&requested===state.historyDate)photoMode.updateSnapshot(value);})
+   void snapshot().then(value=>{if(!signal.aborted&&requested===currentDay())photoMode.updateSnapshot(value);})
     .catch(error=>{if(!signal.aborted)console.error(error);});
   }
   if(photoMode.selected&&!frame.regionInteracting)preparePhotoLineWindow(camera,frame,frame.globeFrame);
  });
  await photoMode.open();
  return {unmount(){remove();click();menu();photoMode.close();map.setCountryPaintMap();map.renderer.cities.setCityRoster(2000,null);
-  map.setView({highlightCountry:original.highlightCountry,highlightColor:original.highlightColor,layers:{borders:original.layers?.borders}});}};
+  map.setView({highlightCountry:original.highlightCountry,highlightColor:original.highlightColor});}};
 }

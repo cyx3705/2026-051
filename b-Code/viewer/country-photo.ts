@@ -2,17 +2,24 @@ import {countryPhotoEndpoint,countryPhotoFilename,countryPhotoSizes,defaultCount
  type CountryPhotoCountry,type CountryPhotoSnapshot,type PhotoArea,type PhotoAreaSelection,type PhotoCustomCountry,type PhotoEdit,type PhotoLevel,type PhotoPoint,type PhotoPolygons} from '../contracts/country-photo.js';
 import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
 import {videoPath} from '../contracts/photo-video.js';
+import {photoAppearance,type PhotoAppearance} from '../contracts/country-photo.js';
+import {planCountryPhoto,readHistoricalPhotoSnapshot} from '../src/photo-plan.js';
+import {viewportPng} from './photo-viewport.js';
 
 export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,request:typeof fetch,
  prepareMap:(signal:AbortSignal,preferredDate?:string)=>Promise<CountryPhotoSnapshot>,redraw:()=>void,
  lineSource:()=>PhotoAreaSelection['linework']['source'],
  searchBorders:(point:PhotoPoint,level:PhotoLevel,radius:number,source:PhotoAreaSelection['linework']['source'],signal:AbortSignal)=>Promise<PhotoAreaSelection['linework']>,
- getDisplayQuality:()=>number){
+ getDisplayQuality:()=>number,getAppearance:()=>PhotoAppearance,
+ captureView:(signal:AbortSignal)=>Promise<{png:Blob;width:number;height:number}>){
  const form=panel.querySelector('form')!;
  const country=panel.querySelector<HTMLOutputElement>('[data-photo-country]')!;
  const mapDate=panel.querySelector<HTMLOutputElement>('[data-photo-date]')!;
  const size=panel.querySelector<HTMLSelectElement>('[data-photo-size]')!;
  const submit=panel.querySelector<HTMLButtonElement>('[type=submit]')!;
+ const viewport=panel.querySelector<HTMLButtonElement>('[data-photo-viewport]')!;
+ const highlight=panel.querySelector<HTMLInputElement>('[data-photo-highlight]')!;
+ highlight.onchange=redraw;
  const share=panel.querySelector<HTMLButtonElement>('[data-film-share]')!;
  const selection=panel.querySelector<HTMLInputElement>('[data-film-selection]')!;
  const hint=panel.querySelector<HTMLElement>('[data-film-hint]')!;
@@ -51,10 +58,12 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   country.textContent=selected?.name??'请左键点击地图';
   mapDate.textContent=date??'2000 年基准';
   submit.disabled=!ready||!selected||busy||!hasLand(selected.id);
+  viewport.disabled=!ready||busy;
   share.disabled=submit.disabled||!!date;
   hint.textContent=date?'AI 视频请切回 2000 年基准地图。':'选好国家后交给 AI 编写并配乐。';
   if(!selected||selection.dataset.country!==selected.id||selection.dataset.count!==String(edits.length)||date)selection.hidden=true;
   size.disabled=busy;
+  highlight.disabled=busy;
   undo.disabled=!edits.length||busy;
   newButton.disabled=!ready||busy;
   draftList.hidden=!customCountries.length;
@@ -194,20 +203,37 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   finally{if(!signal.aborted){busy=false;update();}}
  };
 
- form.onsubmit=async event=>{
-  event.preventDefault();
+ async function download(currentView:boolean){
   const signal=lifetime?.signal;
-  if(!signal||!selected||submit.disabled)return;
+  if(!signal||(currentView?viewport.disabled:submit.disabled))return;
   cancelArea();
-  const key=keyFor(selected);
+  const key=currentView?'view':keyFor(selected!);
   const exportDate=date;
-  const [width,height]=countryPhotoSizes[size.value as keyof typeof countryPhotoSizes];
+  let [width,height]:[number,number]=[...countryPhotoSizes[size.value as keyof typeof countryPhotoSizes]];
   busy=true;update();
-  status.textContent=`正在渲染 ${width} × ${height}，请稍候…`;
+  status.textContent=currentView?'正在渲染当前视野…':`正在渲染 ${width} × ${height}，请稍候…`;
   try{
-   const response=await post(countryPhotoEndpoint,{country:key,size:size.value,edits:exportEdits(),date:exportDate,customCountries,
-    displayQuality:getDisplayQuality()},signal);
-   const png=await response.blob();
+   let png:Blob;
+   if(currentView)({png,width,height}=await captureView(signal));
+   else{
+    const name=selected!.name;
+    const options={country:key,edits:exportEdits(),customCountries,displayQuality:getDisplayQuality(),
+     appearance:{...photoAppearance(getAppearance()),highlight:highlight.checked}};
+    // Earlier Studio processes return the country list for this query and silently
+    // drop view settings on POST. Use the same framing and renderer locally then.
+    const probe=await request(countryPhotoEndpoint+'?capabilities=1',{signal});
+    if(!probe.ok)throw Error('无法读取拍照服务版本');
+    const features=await probe.json();
+    if(Array.isArray(features)){
+     const origin=location.origin;
+     const historical=exportDate?await readHistoricalPhotoSnapshot(origin,exportDate,signal):undefined;
+     const plan=await planCountryPhoto({...options,origin,width,height,historical,signal},()=>name);
+     png=await viewportPng(plan,signal);
+    }else if(features.photoAppearance){
+     const response=await post(countryPhotoEndpoint,{...options,size:size.value,date:exportDate},signal);
+     png=await response.blob();
+    }else throw Error('拍照服务不支持当前地图样式');
+   }
    signal.throwIfAborted();
    if(png.type!=='image/png')throw Error('宿主返回的图片格式无效。');
    const url=URL.createObjectURL(png);
@@ -222,12 +248,15 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   }finally{
    if(!signal.aborted){busy=false;update();}
   }
- };
+ }
+ form.onsubmit=event=>{event.preventDefault();void download(false);};
+ viewport.onclick=()=>download(true);
 
  return {
   get active(){return lifetime!==undefined;},
   get date(){return date;},
   get selected(){return selected?.id;},
+  get highlight(){return highlight.checked;},
   get mergeLevel(){return action;},
   get edits(){return edits;},
   selectCountry,

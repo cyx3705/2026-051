@@ -1,8 +1,47 @@
 import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import type {RegionLineSource} from '../../../2026-052-NomosCore/b-code-图引擎/src/types.js';
+import {mapAppearance,type MapAppearance} from './map-appearance.js';
+import type {MapViewSettings} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/index.js';
+
+const ranges={globePitch:[0,62],sunLon:[-180,180],phaseShift:[-.5,.5],bendScale:[0,100],
+ bendStrength:[0,4],fractalIntensity:[0,2],sourceStrength:[0,1]} as const;
+const switches=['grid','globeAtmosphere','terrainFractal','contourDetail','crossSamples'] as const;
+const layerKeys=['height','landscape','economy','population','ethnicity','water','borders','regionFill',
+ 'cities','divides','traffic','events'] as const;
+export type PhotoAppearance=MapAppearance&Pick<MapViewSettings,'projection'|'globeLighting'|keyof typeof ranges|typeof switches[number]>&{
+ layers?:Partial<Record<typeof layerKeys[number],boolean>>;
+ highlight?:boolean;
+};
+
+// Whole-country framing owns the camera and selection. Preserve explicit false and zero settings.
+export function photoAppearance(value:unknown):PhotoAppearance{
+ const out:PhotoAppearance=mapAppearance(value);
+ if(!value||typeof value!=='object')return out;
+ const v=value as Record<string,unknown>;
+ if(v.projection==='flat'||v.projection==='globe')out.projection=v.projection;
+ if(v.globeLighting==='solar'||v.globeLighting==='studio')out.globeLighting=v.globeLighting;
+ for(const k of [...switches,'highlight'] as const)if(typeof v[k]==='boolean')out[k]=v[k];
+ for(const k of Object.keys(ranges) as (keyof typeof ranges)[]){
+  const n=v[k],[min,max]=ranges[k];
+  if(typeof n==='number'&&Number.isFinite(n))out[k]=Math.max(min,Math.min(max,n));
+ }
+ if(v.layers&&typeof v.layers==='object'){
+  const layers=v.layers as Record<string,unknown>;
+  out.layers={};
+  for(const k of layerKeys)if(typeof layers[k]==='boolean')out.layers[k]=layers[k];
+ }
+ return out;
+}
 
 export const countryPhotoEndpoint='/country-photo';
 export const countryPhotoAreasEndpoint=countryPhotoEndpoint+'/areas';
+
+// Core can carry an explicit calendar date for the modern baseline.
+// Only dated snapshots use historical IDs instead of ISO country codes.
+export function photoSnapshotDate(timeline:boolean,day?:string|null){
+ if(!timeline||!day)return undefined;
+ return day.length===4?day+'-01-01':day;
+}
 
 export const countryPhotoSizes={
  standard:[2160,2400],
@@ -128,6 +167,7 @@ export function parseCountryPhotoRequest(input:unknown){
  if(displayQuality!==undefined&&(typeof displayQuality!=='number'||!Number.isFinite(displayQuality)||
     displayQuality<DISPLAY_QUALITY_MIN||displayQuality>DISPLAY_QUALITY_MAX))throw Error('细节显示精度无效');
  return {country:input.country as string,width,height,edits,date,...(customCountries.length?{customCountries}:{}),
+  ...('appearance' in input?{appearance:photoAppearance(input.appearance)}:{}),
   ...(displayQuality!==undefined?{displayQuality}:{})};
 }
 

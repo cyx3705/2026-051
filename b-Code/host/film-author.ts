@@ -22,6 +22,8 @@ import {filmCamera,diplomaticBearing,diplomaticCamera,colorEthnicChart,videoPath
 import {CODE,EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 import {resolvePhotoSubject} from './country-photo.js';
 import {renderReferences,exportFilm} from './export-photo-video.js';
+import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.js';
+import type {MapAppearance} from '../contracts/map-appearance.js';
 
 const root=join(EXPORTS,'film-drafts');
 const require=createRequire(import.meta.url);
@@ -37,6 +39,7 @@ type Draft={name:string;country:string;edited:boolean;script:FilmScript;
  ethnicContext?:PhotoFilmScene['ethnicContext'];
  ethnicAreas?:{id:number;name:string;area:string;lon:number;lat:number}[];
  referenceLayout?:string;
+ referenceAppearance?:MapAppearance;
  setting?:string;notes?:Partial<Record<Round,string>>;cityLabels?:FilmCity[];
  cityStats?:Awaited<ReturnType<typeof cityStats>>;cityWarning?:string;
  nationalGdp?:ReturnType<typeof rankGdp>;gdpSource?:string;gdpWarning?:string;gdpPopulation?:number;
@@ -240,7 +243,8 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    const draft:Draft={country:selection.country,name,parent,edited:false,setting,referenceLayout:layoutFor(selection.country),script:{lines:{}}};
    await prepareRegions(scene,draft,dir,signal);
    await ensureRiverStats(draft,scene,signal);
-   draft.cityLabels=await renderReferences(scene,dir,signal);
+   draft.referenceAppearance=await readRenderAppearance(NOMOS_RENDER_URL,signal);
+   draft.cityLabels=await renderReferences(scene,dir,signal,draft.referenceAppearance);
    await prepareCharts(draft,scene,signal);
    await save(join(dir,'draft.json'),draft);
   });
@@ -271,7 +275,8 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    return startJob(id,'preparing',async job=>{
     const snapshot=await load(join(dir,'scene.json'));
     await prepareRegions(snapshot,draft,dir,job.abort.signal);
-    draft.cityLabels=await renderReferences(snapshot,dir,job.abort.signal);
+    draft.referenceAppearance=await readRenderAppearance(NOMOS_RENDER_URL,job.abort.signal);
+    draft.cityLabels=await renderReferences(snapshot,dir,job.abort.signal,draft.referenceAppearance);
     delete draft.script.ethnicity;
     delete draft.output;
     draft.referenceLayout=layoutFor(draft.country);
@@ -377,16 +382,18 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    await rm(errFile,{force:true});
    if(occupied||filmBusy())throw Error('已有出图或导出任务');
    return startJob(id,'exporting',async task=>{
-    if(draft.referenceLayout!==layoutFor(draft.country)){
+    const appearance=await readRenderAppearance(NOMOS_RENDER_URL,task.abort.signal);
+    if(draft.referenceLayout!==layoutFor(draft.country)||JSON.stringify(appearance)!==JSON.stringify(draft.referenceAppearance)){
      // Refresh staged references on direct export too. Keep the archived original intact.
      const snapshot={...scene,profile:undefined};
      await prepareRegions(snapshot,draft,dir,task.abort.signal);
-     draft.cityLabels=await renderReferences(snapshot,dir,task.abort.signal);
+     draft.cityLabels=await renderReferences(snapshot,dir,task.abort.signal,appearance);
+     draft.referenceAppearance=appearance;
      scene={...snapshot,profile:scene.profile};
      draft.referenceLayout=layoutFor(draft.country);
     }
     draft.output=await packageFilm(draft,dir,music,scene,task.abort.signal,(stage,filename)=>
-     exportFilm(scene,stage,filename,task.abort.signal,p=>task.progress=p,music));
+     exportFilm(scene,stage,filename,task.abort.signal,p=>task.progress=p,music,appearance));
     await save(file,draft);
    });
   }else if(action!=='read'&&action!=='status')throw Error('未知操作');
@@ -396,19 +403,23 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const key=action==='read'&&a.stage!==undefined?roundKey(a.stage):pending;
   // Replace the neutral reference after the author supplies ratings.
   const repaint=action==='fill'&&a.stage==='diplomacy'&&a.diplomacy!==undefined;
-  if(repaint||(key&&draft.referenceLayout!==layoutFor(draft.country))){
+  const appearance=repaint||key&&action==='read'?await readRenderAppearance(NOMOS_RENDER_URL):undefined;
+  const stale=draft.referenceLayout!==layoutFor(draft.country)||!!appearance&&JSON.stringify(appearance)!==JSON.stringify(draft.referenceAppearance);
+  if(repaint||(key&&stale)){
    if(occupied||filmBusy())throw Error('参考图需要刷新，请等待当前出图或导出任务结束');
    const response=startJob(id,'preparing',async job=>{
     const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
     if(action==='fill'&&!repaint)await save(file,draft);
     const snapshot=scene??await load(join(dir,'scene.json'));
-    if(repaint&&draft.referenceLayout===layoutFor(draft.country)){
-     await renderReferences({...snapshot,diplomacyReference:draft.script.diplomacy},dir,signal,'diplomacy');
+    const preset=appearance??await readRenderAppearance(NOMOS_RENDER_URL,signal);
+    if(repaint&&!stale){
+     await renderReferences({...snapshot,diplomacyReference:draft.script.diplomacy},dir,signal,preset,'diplomacy');
     }else{
      await prepareRegions(snapshot,draft,dir,signal);
-     draft.cityLabels=await renderReferences(snapshot,dir,signal);
+     draft.cityLabels=await renderReferences(snapshot,dir,signal,preset);
     }
     draft.referenceLayout=layoutFor(draft.country);
+    draft.referenceAppearance=preset;
     await save(file,draft);
     if(action==='fill'||!failure)await rm(errFile,{force:true});
    });

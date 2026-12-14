@@ -1,4 +1,6 @@
 import {spawn} from 'node:child_process';
+import {renderPageUrl} from '../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.js';
+import type {MapAppearance} from '../contracts/map-appearance.js';
 import {once} from 'node:events';
 import {streamPhotoFrames} from './film-frames.js';
 import {mkdir,rename,rm} from 'node:fs/promises';
@@ -7,6 +9,7 @@ import {chromium,type Page} from 'playwright';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 
 interface FilmOptions {
+ appearance:MapAppearance;
  width:number;height:number;duration:number;fps:number;
  path:string;filename:string;
  outputDir?:string;
@@ -19,7 +22,7 @@ interface FilmOptions {
 }
 type Player=Window & {nomosRender:{renderAt(time:number):void|Promise<void>}};
 
-export async function withVideoPage<T>({width,height,path,photoGraphics}:Pick<FilmOptions,'width'|'height'|'path'|'photoGraphics'>,signal:AbortSignal,work:(page:Page)=>Promise<T>){
+export async function withVideoPage<T>({width,height,path,photoGraphics,appearance}:Pick<FilmOptions,'width'|'height'|'path'|'photoGraphics'|'appearance'>,signal:AbortSignal,work:(page:Page)=>Promise<T>){
  signal.throwIfAborted();
  // Match the Windows photo renderer for the masked country and its reference frames.
  const args=['--enable-webgl','--ignore-gpu-blocklist'];
@@ -31,7 +34,7 @@ export async function withVideoPage<T>({width,height,path,photoGraphics}:Pick<Fi
  try{
   signal.throwIfAborted();
   const page=await browser.newPage({viewport:{width,height}});
-  const response=await page.goto(NOMOS_RENDER_URL+path,{waitUntil:'domcontentloaded'});
+  const response=await page.goto(renderPageUrl(NOMOS_RENDER_URL,path,appearance),{waitUntil:'domcontentloaded'});
   if(!response?.ok())throw Error('无法打开视频渲染页');
   await page.waitForFunction(()=>!!(window as unknown as Player).nomosRender,undefined,{timeout:120000});
   return await work(page);

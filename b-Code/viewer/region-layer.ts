@@ -1,7 +1,7 @@
 import type {Bounds,Camera,CountryDirectoryEntry,MapState} from '../src/engine-types.js';
 import {EARTH_R,wrapLon} from '../src/globe-math.js';
 import {CountryFillGPU,deferBackgroundUploads,fetchHistoricalPreview,fetchPackedHistoricalCountries,
- HistoricalViewportDetail,regionReference,type apiFetch,type HistoricalPreviewSnapshot,type PackedCountries} from '../src/viewer-runtime.js';
+ HistoricalViewportDetail,type apiFetch,type HistoricalPreviewSnapshot,type PackedCountries} from '../src/viewer-runtime.js';
 import {historicalSnapshotDate} from '../contracts/project.js';
 import {sharedAdministrativeEdges} from '../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.js';
 import type {Point} from '../src/engine-types.js';
@@ -50,6 +50,7 @@ export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads
  const snapshotDate=(date:string)=>historicalSnapshotDate(date,changeDates);
  return {
   get displayedSnapshot(){return loaded?.date;},
+  labelSnapshot(date:string){return loaded?.date===snapshotDate(date)?loaded:undefined;},
   hasCountries(date:string){return loaded?.date===snapshotDate(date)&&loaded.countries.length>0;},
   countyEdges(date:string){
    if(loaded?.date===snapshotDate(date)&&Number(loaded.date.slice(0,4))<2000)return sharedAdministrativeEdges(loaded.countries);
@@ -124,13 +125,13 @@ export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads
    }
   },
   draw(ctx:CanvasRenderingContext2D,camera:Camera,state:MapState,date:string){
-   if(!gpu||!state.borders||loaded?.date!==snapshotDate(date)||!loaded.countries.length){
+   if(!gpu||!state.regionFill||loaded?.date!==snapshotDate(date)||!loaded.countries.length){
     gpu?.hide();
     return;
    }
    if(paintedKey!==loaded.key&&loaded.packed){gpu.initPacked(loaded.packed);paintedKey=loaded.key;}
    const {width,height}=state;
-   const view={...state,highlightCountry:undefined,highlightColor:undefined,soloHighlight:false,regionBorderOverlay:regionReference(state)};
+   const view={...state,highlightCountry:undefined,highlightColor:undefined,soloHighlight:false};
    if(previewSnapshot?.key===loaded.key&&previewSnapshot)detail.update(gpu,camera,view,previewSnapshot,onready);
    gpu.render(camera,width,height,ctx.canvas.width/width,view,'','',false);
    if(state.liveComposite){
@@ -141,7 +142,10 @@ export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads
     gpu.present();
     return;
    }
+   ctx.save();
+   ctx.globalCompositeOperation=gpu.fillComposite;
    ctx.drawImage(gpu.canvas,0,0,width,height);
+   ctx.restore();
    return gpu;
   },
   dispose(){lifetime.abort();request?.controller.abort();detail.setSnapshot(gpu);gpu?.removeCanvases();gpu?.gl.getExtension('WEBGL_lose_context')?.loseContext();loaded=undefined;previewSnapshot=undefined;},

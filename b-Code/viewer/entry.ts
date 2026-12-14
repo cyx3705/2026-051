@@ -53,6 +53,7 @@ export function createHistoricalRenderer(prepareLayers:(shot:HistoricalShot,conf
     terrain:()=>ctx.drawImage(layers.terrain,0,0,width,height),
     territories:()=>layers.drawTerritories(ctx,timeline,date),
     relief(){if(layers.relief)drawTerrainRelief(ctx,layers.relief,width,height);},
+    polities:()=>layers.drawNames(ctx,date),
     lines:()=>layers.drawLines(ctx,date),
     referenceBorders:()=>layers.drawReferenceBorders(ctx),
     cities:()=>layers.drawCities(ctx,date),
@@ -62,6 +63,7 @@ export function createHistoricalRenderer(prepareLayers:(shot:HistoricalShot,conf
      }
     },
    });
+   layers.finishMap(ctx);
    paintHud(width,shot.camera,0,hudGroundScale(shot.camera.scale,shot.globe.lat),date);
    ctx.drawImage(hud,0,0);
    const size=Math.max(10,Math.round(width/45)),pad=Math.max(6,Math.round(width/50));

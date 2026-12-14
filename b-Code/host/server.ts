@@ -83,6 +83,10 @@ createServer(async(req,res)=>{
     }
     if (path === countryPhotoEndpoint || path === countryPhotoAreasEndpoint) {
       if (req.method === 'GET' && path === countryPhotoEndpoint) {
+        if(new URL(req.url!,url).searchParams.has('capabilities')){
+          json(res,200,{photoAppearance:true});
+          return;
+        }
         json(res, 200, await listCountryPhotos(url, AbortSignal.timeout(30_000)));
         return;
       }
@@ -108,7 +112,7 @@ createServer(async(req,res)=>{
         }finally{res.off('close',cancel);}
         return;
       }
-      const {country,width,height,edits,date,customCountries,displayQuality}=parseCountryPhotoRequest(input);
+      const {country,width,height,edits,date,customCountries,displayQuality,appearance}=parseCountryPhotoRequest(input);
       if (activePhoto||exporting||filmBusy()) {
         json(res, 409, { error: '已有视频或图片正在导出，请稍后重试。' });
         return;
@@ -120,7 +124,7 @@ createServer(async(req,res)=>{
       try {
         const signal=AbortSignal.any([controller.signal,limit]);
         const historical=date?await readHistoricalPhotoSnapshot(url,date,signal):undefined;
-        const {png}=await renderCountryPhoto({origin:url,country,width,height,displayQuality:Number(displayQuality??1),edits,customCountries,historical,signal});
+        const {png}=await renderCountryPhoto({origin:url,country,width,height,appearance,displayQuality:Number(displayQuality??1),edits,customCountries,historical,signal});
         if (controller.signal.aborted) return;
         res.writeHead(200,{
           'Content-Type':'image/png','Content-Length':png.length,

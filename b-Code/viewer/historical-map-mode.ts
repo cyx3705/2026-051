@@ -45,7 +45,12 @@ export async function mount(ctx:NomosModeContext){
    }
   },
   currentCamera:resolution=>({...camera,scale:camera.scale*state.height/resolution[1]}),
-  viewChanged:view=>map.setView(view),exportView:()=>({...map.getView(),layers:{eventOverlay:true}}),
+  viewChanged:view=>map.setView(view),exportView:()=>{
+   const {layers,...view}=map.getView();
+   // Prediction sources are selected by the project. Only copy display toggles.
+   const {terrainPrediction,...visibility}=layers??{};
+   return {...view,layers:{...visibility,eventOverlay:true}};
+  },
   exit:hostControls.close,
  });
  const draw=map.registerLayer('events',f=>events.draw(f.ctx,f.camera,f.globe,f.globeFrame,f.width,f.height,1));

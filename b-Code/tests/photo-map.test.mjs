@@ -7,6 +7,94 @@ async function moduleFrom(path){
  return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
 }
 
+test('NOMOS-STUDIO-HOST-002 preserves independent flags from Core and legacy views',async()=>{
+ const {historicalLayerSettings,viewerSettingsToView}=await moduleFrom('../src/engine-types.ts');
+ for(const regionFill of [true,false])for(const borders of [true,false]){
+  const layers={regionFill,borders,water:true,height:false,cities:false,terrainPrediction:'local'};
+  const expected={regionFill,borders,waterOverlay:true,heightOverlay:false,cities:false};
+  assert.deepEqual(historicalLayerSettings({layers,regionFill:!regionFill}),expected);
+  assert.deepEqual(viewerSettingsToView({regionFill:!regionFill,layers,polityLanguage:'zh'}),{layers:expected,polityLanguage:'zh'});
+ }
+ assert.deepEqual(historicalLayerSettings({regionFill:true,layers:{waterOverlay:false}}),{regionFill:true,waterOverlay:false});
+});
+
+test('NOMOS-STUDIO-PHOTO-061 freezes the saved preset for all workers without copying scene settings',async t=>{
+ const {readRenderAppearance,renderPageUrl}=await moduleFrom('../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.ts');
+ const origin='http://localhost';
+ const first={mapStyle:'jade',paperLightness:0,contrast:.91,saturation:0,polityLanguage:'zh',blend:{regionFill:2,water:0}};
+ const saved={...first,camera:{x:3},historyDate:'1900-01-01',sunLon:112,layers:{cities:false}};
+ t.mock.method(globalThis,'fetch',async url=>{
+  assert.equal(url.pathname,'/viewer-appearance.json');
+  return Response.json(saved);
+ });
+ const preset=await readRenderAppearance(origin);
+ saved.mapStyle='atlas';
+ for(const mode of ['country-photo&video=1','country-photo&still=1','historical-map']){
+  const params=new URL(renderPageUrl(origin,'/?render=1&mode='+mode,preset)).searchParams;
+  assert.equal(params.get('render'),'1');
+  assert.deepEqual(JSON.parse(params.get('appearance')),first);
+ }
+ assert.equal((await readRenderAppearance(origin)).mapStyle,'atlas');
+});
+
+test('NOMOS-STUDIO-PHOTO-002 returns to ISO selections for an explicit modern date',async()=>{
+ const {photoSnapshotDate}=await moduleFrom('../contracts/country-photo.ts');
+ assert.equal(photoSnapshotDate(false,'2000-01-01'),undefined);
+ assert.equal(photoSnapshotDate(false,null),undefined);
+ assert.equal(photoSnapshotDate(true,'1913'),'1913-01-01');
+ assert.equal(photoSnapshotDate(true,'1913-06-07'),'1913-06-07');
+});
+
+test('NOMOS-STUDIO-HOST-002 limits photo preferences to supported display keys',async()=>{
+ const {parseCountryPhotoRequest}=await moduleFrom('../contracts/country-photo.ts');
+ const photo=appearance=>parseCountryPhotoRequest({country:'ITA',size:'standard',appearance});
+ const appearance={polityLanguage:'zh',mapStyle:'etching',paperLightness:.5,saturation:1.2,contrast:1,blend:{borders:.4,regionFill:1}};
+ assert.deepEqual(photo({...appearance,width:1,camera:{scale:4},photoDate:'1900-01-01'}).appearance,appearance);
+ assert.deepEqual(photo({polityLanguage:'xx',mapStyle:'bad',blend:{cities:8,borders:-1,unknown:2}}).appearance,
+  {blend:{cities:1,borders:0}});
+});
+
+test('NOMOS-STUDIO-PHOTO-061 keeps solar light, detail and independent layer switches without importing a camera',async()=>{
+ const {photoAppearance}=await moduleFrom('../contracts/country-photo.ts');
+ const view={projection:'globe',globeLighting:'solar',globePitch:0,sunLon:-68,globeAtmosphere:false,
+  phaseShift:0,contourDetail:false,sourceStrength:.6,terrainFractal:true,bendScale:7,bendStrength:0,
+  fractalIntensity:1,crossSamples:true,highlight:false,layers:{regionFill:true,borders:false,population:true,cities:false}};
+ assert.deepEqual(photoAppearance({...view,camera:{x:99},highlightCountry:'ITA',historyDate:'1000',
+  layers:{...view.layers,water:'false',unknown:true}}),view);
+ assert.deepEqual(photoAppearance({globePitch:100,sunLon:-360,globeLighting:'bad',phaseShift:NaN,highlight:1}),
+  {globePitch:62,sunLon:-180});
+});
+
+test('NOMOS-STUDIO-PHOTO-061 preserves framing and the same globe camera across 8K strips',async t=>{
+ const {planCountryPhoto}=await moduleFrom('../src/photo-plan.ts');
+ const rings=[[[800000,4600000],[1800000,4600000],[1800000,5700000],[800000,4600000]]];
+ t.mock.method(globalThis,'fetch',async url=>Response.json(url.endsWith('/codes')?{countryCodes:{ITA:'Italy'}}:{rings}));
+ const plan=appearance=>planCountryPhoto({origin:'http://localhost',country:'ITA',width:7372,height:8192,appearance},()=> '意大利');
+ const view={projection:'globe',globeLighting:'solar',globePitch:12,sunLon:-68,layers:{borders:false,regionFill:true}};
+ const {config,strips}=await plan(view);
+ assert.equal(config.highlightCountry,undefined);
+ assert.ok(strips.length>1);
+ for(const {frame,left} of strips){
+  assert.equal(frame.projection,'globe');
+  assert.equal(frame.sunLon,-68);
+  assert.equal(frame.globePitch,12);
+  assert.deepEqual(frame.layers,view.layers);
+  assert.deepEqual(frame.camera,config.camera);
+  assert.deepEqual(frame.stillStrip,{x:left,fullWidth:7372});
+ }
+ const flat=await plan({...view,projection:'flat',highlight:true});
+ assert.equal(flat.config.highlightCountry,'Italy');
+ assert.equal(flat.config.projection,'flat');
+ assert.ok(flat.strips[0].frame.camera.x<flat.config.camera.x);
+ assert.equal((await plan()).config.highlightCountry,'Italy');
+ const sunset=await planCountryPhoto({origin:'http://localhost',country:'ITA',width:7372,height:8192,
+  dusk:true,displayQuality:1.5},()=> '意大利');
+ assert.ok(sunset.strips.every(({frame})=>frame.globeLighting==='solar'&&frame.displayQuality===1.5));
+ assert.equal(sunset.config.mapStyle,undefined);
+ assert.equal(sunset.config.contrast,undefined);
+ assert.equal(sunset.config.saturation,undefined);
+});
+
 test('NOMOS-STUDIO-PHOTO-008 adds exact dated edges to the county rows and promotes them on whole annexation',async()=>{
  const {photoMap}=await moduleFrom('../viewer/photo-map.ts');
  const {sharedAdministrativeEdges}=await moduleFrom('../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.ts');

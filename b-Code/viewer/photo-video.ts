@@ -590,6 +590,8 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    // Core also runs its fill pass for ownership edits when regionFill is off.
    // Keep the edited owners for border lines, but skip that pass in normal shots.
    frame.externalTerritories=!diplomatic;
+   // The diplomatic pass lays out its own neighbour names on the edited map.
+   if(diplomatic&&scene.diplomacyMap)frame.administrativeLabels=false;
    if(diplomatic)Object.assign(frame,{countryOverrides:palette});
   });
   // Bearing lives on the globe itself, outside renderFrame's view settings.

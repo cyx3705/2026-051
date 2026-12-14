@@ -23,7 +23,10 @@ export function createHistoricalBorderRenderer(){
   }
   const {width,height}=state;
   gpu.render(camera,width,height,ctx.canvas.width/width,state,'','',false);
+  ctx.save();
+  ctx.globalCompositeOperation=gpu.fillComposite;
   ctx.drawImage(gpu.canvas,0,0,width,height);
+  ctx.restore();
   return gpu;
  };
 }

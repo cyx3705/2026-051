@@ -1,4 +1,4 @@
-import {DEFAULT_TERRAIN_LAYERS,MAP_OVERLAY_KEYS,type Camera,type FrameConfig,type MapState} from '../src/engine-types.js';
+import {DEFAULT_TERRAIN_LAYERS,historicalLayerSettings,type Camera,type FrameConfig,type MapState} from '../src/engine-types.js';
 import {type GlobeCamera,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {apiFetch,NomosCities,regionReference,regionTime,SolarGaze,type CountryFillGPU,type NomosGPU,type NomosLineFields,type RegionReferenceFrame} from '../src/viewer-runtime.js';
 import {calendarYear,historicalBoundaryAt,type HistoricalTimeline} from '../contracts/project.js';
@@ -6,6 +6,10 @@ import {createHistoricalBorderRenderer,territoryBounds} from './borders.js';
 import {createHistoricalRegionLayer} from './region-layer.js';
 import {sharedAdministrativeEdges} from '../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.js';
 import {normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
+import {drawPolities} from '../../../2026-052-NomosCore/b-code-图引擎/src/polity-labels.js';
+import {applyFrameBlend,applyMapFilter} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-compositor.js';
+import {defaultBlend} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/field-blend.js';
+import {mapAppearance} from '../contracts/map-appearance.js';
 
 export interface HistoricalShot {
  camera:Camera;
@@ -17,6 +21,8 @@ export interface HistoricalLayers{
  relief?:OffscreenCanvas;
  globeFrame?:GlobeFrame;
  drawTerritories(ctx:CanvasRenderingContext2D,timeline:HistoricalTimeline,date:string):Promise<void>;
+ drawNames(ctx:CanvasRenderingContext2D,date:string):void;
+ finishMap(ctx:CanvasRenderingContext2D):void;
  drawLines(ctx:CanvasRenderingContext2D,date:string):Promise<void>;
  drawReferenceBorders(ctx:CanvasRenderingContext2D):void;
  drawCities(ctx:CanvasRenderingContext2D,date:string):Promise<void>;
@@ -30,7 +36,7 @@ interface HistoricalLayerInputs {
  getLines():Pick<InstanceType<typeof NomosLineFields>,'canvas'|'referenceFrame'|'prepareLineTiles'|'prepareBorderFrame'|'draw'>;
 }
 
-export const historicalBaseView={layer:'background',projection:'globe',datedFrame:true,borders:true,
+export const historicalBaseView={layer:'background',projection:'globe',datedFrame:true,borders:true,regionFill:true,
  cities:true,waterOverlay:false,regionTimeline:false,trafficOverlay:false,...DEFAULT_TERRAIN_LAYERS,
  economyOverlay:false,grid:false,roi:false} as const;
 
@@ -43,8 +49,9 @@ function snapshotLayer(canvas:HTMLCanvasElement|OffscreenCanvas){
 export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:HistoricalShot,config:FrameConfig,
  timeline:HistoricalTimeline,{state,gpu,renderbufferLimit,getLines}:HistoricalLayerInputs):Promise<HistoricalLayers>{
  const {width,height}=config;
- const layers=Object.fromEntries(MAP_OVERLAY_KEYS.flatMap(key=>typeof config.layers?.[key]==='boolean'?[[key,config.layers[key]]]:[]));
- const frame:MapState={...state,...historicalBaseView,...layers,width,height,displayQuality:normalizeDisplayQuality(config.displayQuality??state.displayQuality),
+ const appearance=mapAppearance(config);
+ const frame:MapState={...state,...historicalBaseView,...historicalLayerSettings(config),...appearance,
+  blend:{...defaultBlend,...state.blend,...appearance.blend},width,height,displayQuality:normalizeDisplayQuality(config.displayQuality??state.displayQuality),
   globe:shotGlobe,globeLighting:config.globeLighting??state.globeLighting,globeAtmosphere:config.globeAtmosphere??state.globeAtmosphere,
   sunLon:config.sunLon??state.sunLon,contourDetail:config.contourDetail??state.contourDetail,phaseShift:config.phaseShift??state.phaseShift,
   terrainFractal:config.terrainFractal??state.terrainFractal,terrainSuperResolution:config.terrainSuperResolution??state.terrainSuperResolution,
@@ -52,6 +59,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
   sourceStrength:config.sourceStrength??state.sourceStrength,crossSamples:config.crossSamples??state.crossSamples,
   boundaryYear:config.boundaryYear??state.boundaryYear,boundaryScale:config.boundaryScale??state.boundaryScale,
   exportMode:true,deterministicFields:true};
+ const gains=applyFrameBlend(frame);
  const scale=Math.min(1,renderbufferLimit/width,renderbufferLimit/height);
  const renderWidth=Math.max(1,Math.round(width*scale)),renderHeight=Math.max(1,Math.round(height*scale));
  if(gpu.canvas.width!==renderWidth)gpu.canvas.width=renderWidth;
@@ -67,7 +75,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
  const relief=gpu.hasReliefOverlay&&gpu.reliefCanvas?snapshotLayer(gpu.reliefCanvas):undefined;
  let linework:OffscreenCanvas|undefined;
  let referenceFrame:RegionReferenceFrame|undefined;
- const lines=frame.borders||frame.waterOverlay||frame.trafficOverlay?getLines():undefined;
+ const lines=frame.borders||frame.regionFill||frame.waterOverlay||frame.trafficOverlay||frame.dividesOverlay?getLines():undefined;
  if(lines){
   if(lines.canvas.width!==renderWidth)lines.canvas.width=renderWidth;
   if(lines.canvas.height!==renderHeight)lines.canvas.height=renderHeight;
@@ -90,7 +98,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
   if(!lines)return;
   const lineFrame:MapState={...frame,regionYear:calendarYear(date),regionBorderOverlay:paintReference};
   if(countyEdges)lineFrame.regionPalette={...frame.regionPalette,countyEdges};
-  const lineKey=frame.borders?`${regionTime(lineFrame).year}:${regionReference(lineFrame)}:${paintReference}`:'';
+  const lineKey=frame.borders||frame.regionFill?`${regionTime(lineFrame).year}:${regionReference(lineFrame)}:${paintReference}`:'';
   if(linework&&renderedLineKey===lineKey&&renderedCountyEdges===countyEdges)return;
   await lines.prepareBorderFrame(shot,lineFrame,globeFrame);
   lines.draw(shot,lineFrame);
@@ -101,10 +109,15 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
  }
  return {
   terrain,relief,globeFrame,
-  dispose:()=>regions?.dispose(),
+  dispose(){regions?.dispose();exportCities.dispose();},
+  finishMap(ctx){applyMapFilter(ctx,frame);},
+  drawNames(ctx,date){
+   const snapshot=frame.regionFill?regions?.labelSnapshot(date):undefined;
+   drawPolities(ctx,shot,{...frame,regionYear:calendarYear(date)},globeFrame,snapshot,gains.regionFill);
+  },
   async drawTerritories(ctx,project,date){
    countries=undefined;
-   if(!frame.borders)return;
+   if(!frame.regionFill)return;
    await regions?.load(date);
    const view={...frame,regionYear:calendarYear(date)};
    const period=!regions&&historicalBoundaryAt(project,date);
@@ -114,7 +127,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
    }
    countyEdges=regions?.countyEdges(date)??customEdges;
    const hasCountries=regions?regions.hasCountries(date):!!historicalBoundaryAt(project,date)?.territories.length;
-   const paintReference=hasCountries&&regionReference(view);
+   const paintReference=hasCountries;
    await prepareLines(date,paintReference);
    const borderFrame={...view,regionBorderOverlay:paintReference,regionReferenceFrame:referenceFrame};
    if(!regions){
@@ -141,7 +154,10 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
     exportCities.draw(labelCtx,shot,cityFrame);
     renderedYear=year;
    }
+   ctx.save();
+   ctx.globalAlpha*=gains.cities;
    ctx.drawImage(labels,0,0);
+   ctx.restore();
   },
  };
 }
