@@ -16,6 +16,7 @@ interface FilmOptions {
  music?:{file:string;start:number};
  metadata?:{comment:string};
  frameFormat?:'jpeg'|'png';
+ startFrame?:number;
  independentFrames?:boolean;
  photoGraphics?:boolean;
  prepare(page:Page):Promise<void>;
@@ -65,7 +66,7 @@ export async function encodeVideo(options:FilmOptions,signal:AbortSignal,progres
    const stop=()=>{encoder.kill();};
    signal.addEventListener('abort',stop);
    try{
-    const count=Math.ceil(duration*fps);
+    const count=Math.ceil(duration*fps-1e-8);
     let completed=0;
     async function write(bytes:Buffer){
      signal.throwIfAborted();
@@ -83,7 +84,7 @@ export async function encodeVideo(options:FilmOptions,signal:AbortSignal,progres
       const frame=await page.evaluate(async ({time,format})=>{
        await (window as unknown as Player).nomosRender.renderAt(time);
        return document.querySelector<HTMLCanvasElement>('#renderSurface')!.toDataURL('image/'+format,.98).split(',')[1];
-      },{time:i/fps,format});
+      },{time:(i+(options.startFrame??0))/fps,format});
       await write(Buffer.from(frame,'base64'));
      }
     });

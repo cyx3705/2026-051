@@ -2,16 +2,80 @@
  <header><h2 id="historicalVideoTitle">历史地图</h2><button type="button" data-history-close>关闭</button></header>
  <label>项目国家<select data-history-country></select></label>
  <p data-history-country-status role="status"></p>
- <div class="history-view-settings">
+ <details class="history-view-settings">
+  <summary>光照与画质</summary>
   <label>光照<select data-history-lighting><option value="studio">制图光照</option><option value="solar">太阳光照</option></select></label>
   <label>光照时间<input type="time" data-history-time></label>
   <label>显示质量<input type="range" min="0.5" max="2.5" step="0.05" data-history-quality></label>
- </div>
+ </details>
  <div data-history-timeline hidden>
   <strong data-history-title></strong>
   <p data-history-range></p>
+  <details data-history-layers>
+  <summary>地图专题与地块史料</summary>
+  <label>地图专题<select data-na-view>
+   <option value="changes">土地变迁与争界</option>
+   <option value="cessions">美国逐次割让</option>
+   <option value="homelands">原住民传统地域</option>
+   <option value="treaties">加拿大条约区</option>
+   <option value="frontiers">争议边界</option>
+   <option value="off">仅看政区</option>
+  </select></label>
+  <div data-na-blues hidden></div>
+  <p data-na-key></p>
+  <details data-na-inspect>
+   <summary>逐条查阅地块和史料</summary>
+   <label>筛选<input type="search" data-na-find placeholder="族名、地块号、地名或年份"></label>
+   <label>记录<select data-na-row></select></label>
+   <div class="history-actions">
+    <button type="button" data-na-prev>上一条</button>
+    <button type="button" data-na-show>定位日期</button>
+    <button type="button" data-na-next>下一条</button>
+   </div>
+   <p data-na-description></p><div data-na-sources></div>
+  </details>
+  </details>
+  <p data-camera-status role="status"></p>
+  <button type="button" data-edit-sidebar hidden>编辑右栏内容</button>
+  <dialog data-sidebar aria-label="编辑右栏内容">
+   <header><h2>右栏内容</h2><button type="button" data-cancel>关闭</button></header>
+   <label>编辑对象<select data-section>
+    <option value="periods">局势简介</option><option value="flags">旗帜</option>
+    <option value="events">事件文案</option><option value="heading">片名与栏目</option>
+   </select></label>
+   <label data-dated>生效条目<select data-record></select></label>
+   <div data-fields></div>
+   <p role="status"></p>
+   <div class="history-actions">
+    <button type="button" data-revert>恢复本条</button>
+    <button type="button" data-save>保存并预览</button>
+   </div>
+   <footer>
+    <button type="button" data-download>导出右栏 JSON</button>
+    <button type="button" data-upload>导入右栏 JSON</button>
+    <button type="button" data-defaults>全部恢复</button>
+    <input type="file" accept=".json,application/json" hidden>
+   </footer>
+  </dialog>
+  <details data-insert hidden>
+   <summary>事件插图</summary>
+   <label>显示事件<select data-insert-event></select></label>
+   <input type="file" accept="image/jpeg,image/png,image/webp" hidden>
+   <label>图片标题<input type="text" placeholder="可选" maxlength="24"></label>
+   <div class="history-actions">
+    <button type="button" data-add-image>插入图片</button>
+    <button type="button" data-remove-image disabled>移除图片</button>
+   </div>
+   <p role="status"></p>
+  </details>
   <input type="range" min="0" step="0.01" aria-label="历史项目时间轴" data-history-seek>
   <div class="history-actions"><button type="button" data-history-play>播放</button><button type="button" data-history-export>导出视频</button></div>
+  <details data-clip-control hidden>
+   <summary>导出事件切片</summary>
+   <label>起始事件<select data-clip-event></select></label>
+   <label>时长（秒）<input data-clip-seconds type="number" value="120" min="1" step="1"></label>
+   <button type="button" data-clip-export>导出切片</button>
+  </details>
   <p data-history-task-status role="status"></p>
  </div>
  </section>

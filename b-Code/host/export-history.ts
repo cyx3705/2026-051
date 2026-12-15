@@ -1,21 +1,28 @@
 import {encodeVideo} from './encode-video.js';
 import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.js';
 import {NOMOS_RENDER_URL} from '../src/paths.js';
-import {mapAppearance} from '../contracts/map-appearance.js';
 import type {VideoRenderAPI,FrameConfig} from '../src/engine-types.js';
-import {historicalTimelineEvents,parseHistoricalProject} from '../contracts/project.js';
-import {readHistoricalEventField} from './events.js';
+import {parseHistoricalProject} from '../contracts/project.js';
+import {resolveHistory} from './history-shots.js';
 
 type Player=Window & {nomosRender:VideoRenderAPI};
-export async function exportHistory(input:{project:unknown;view:FrameConfig},signal:AbortSignal,progress:(fraction:number)=>void){
+export async function exportHistory(input:{project:unknown;view:FrameConfig;slice?:{eventId:string;seconds:number}},signal:AbortSignal,progress:(fraction:number)=>void){
  const project=parseHistoricalProject(input.project);
  const {payload}=project;
- const {resolution:[width,height],duration,fps}=payload;
- if(!payload.events)payload.events=historicalTimelineEvents(payload,(await readHistoricalEventField()).events);
- const appearance=input.view?.mapStyle?mapAppearance(input.view):await readRenderAppearance(NOMOS_RENDER_URL,signal);
- return encodeVideo({width,height,duration,fps,appearance,path:'/?render=1&mode=historical-map',
+ await resolveHistory(payload);
+ const {resolution:[width,height],fps}=payload;
+ let duration=payload.duration,startFrame=0;
+ if(input.slice){
+  const {eventId,seconds}=input.slice;
+  const first=payload.shots?.find(s=>s.ids.includes(eventId));
+  if(!first||!Number.isFinite(seconds)||seconds<=0)throw Error('无效的切片起点或片长');
+  startFrame=Math.max(0,first.start-2*fps);
+  duration=Math.min(seconds,payload.duration-startFrame/fps);
+ }
+ const appearance=await readRenderAppearance(NOMOS_RENDER_URL,signal,input.view);
+ return encodeVideo({width,height,duration,fps,appearance,startFrame,frameFormat:payload.shots?'jpeg':'png',path:'/?render=1&mode=historical-map',
   filename:'historical-map-'+Date.now()+'.mp4',
   prepare:page=>page.evaluate(({project,config})=>(window as unknown as Player).nomosRender.loadVideoProject(project,config),
-    {project,config:{...input.view,width,height,fps}}),
+    {project,config:{...input.view,...appearance,width,height,fps}}),
  },signal,progress);
 }

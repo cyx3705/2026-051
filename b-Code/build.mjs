@@ -1,5 +1,5 @@
 import {build} from 'esbuild';
-import {mkdir,readdir,unlink} from 'node:fs/promises';
+import {mkdir,readdir,unlink,copyFile,rm,readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 
 const codeDir=import.meta.dirname;
@@ -17,6 +17,8 @@ await build({
 });
 
 const modeBuild=await build({
+ define:{NOMOS_MAPLAB_LOGO:JSON.stringify('data:image/svg+xml;base64,'+
+  (await readFile(resolve(codeDir,'../../2026-052-NomosCore/z-MapLab账号/logo.svg'))).toString('base64'))},
  metafile:true,
  entryPoints:{...Object.fromEntries(['historical-map','country-photo'].map(id=>[id,resolve(codeDir,'viewer',id+'-mode.ts')])),
   'photo-island-worker':resolve(codeDir,'viewer/photo-island-worker.ts')},
@@ -26,6 +28,29 @@ const modeBuild=await build({
 
 // Only prune hashed chunks produced by previous builds of this mode bundle.
 const modeDir=resolve(codeDir,'dist/mode');
+// A map asset, not part of the server bundle. Developers without the local
+// atlas can still build other modes. Never leave a stale atlas in dist.
+const dataDir=process.env.NOMOS_DATA_DIR||resolve(codeDir,'../../2026-050-NomosData/b-Data');
+for(const historyAsset of ['north-america-history.json','history-footprints.json','history-state-changes.json','westward-parcels.json']){
+try{
+ const source=resolve(dataDir,'区域场',historyAsset),target=resolve(modeDir,historyAsset);
+ if(historyAsset==='north-america-history.json'){
+  // The inspector only needs the records. The host owns the actual map fields.
+  const {version,crosswalk,features}=JSON.parse(await readFile(source,'utf8'));
+  const borders=JSON.parse(await readFile(resolve(dataDir,'区域场/westward-frontiers.json'),'utf8'));
+  if(borders.version!==1||!borders.features.length)throw Error('北部争界资料版本不匹配');
+  // DATA-042 replaces two coarse DATA-028 sketches in this film only.
+  const replaced=new Set(['Maine–New Brunswick Boundary Dispute','Alaska–Canada Provisional Boundary, Lynn Canal']);
+  await writeFile(target,JSON.stringify({version,crosswalk,
+   features:[...features.filter(f=>!replaced.has(f.name)),...borders.features]}));
+ }else await copyFile(source,target);
+}
+catch(e){
+ if(e.code!=='ENOENT')throw e;
+ await rm(resolve(modeDir,historyAsset),{force:true});
+ console.warn('Missing NomosData regional asset: '+historyAsset);
+}
+}
 const outputs=new Set(Object.keys(modeBuild.metafile.outputs).map(name=>resolve(name)));
 for(const name of await readdir(modeDir)){
  const file=resolve(modeDir,name);

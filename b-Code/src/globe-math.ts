@@ -66,6 +66,7 @@ export class GlobeCamera {
  }
 }
 
+export const defaultSunsetAt=.82;
 export function sunsetLongitudeForView(camera:{x:number;y:number;scale:number},width:number,height:number,fraction=.94,eastOffsetDeg=0):number{
  const globe=new GlobeCamera();globe.syncFromMercator(camera);globe.pitch=0;globe.bearing=0;
  const frame=globe.frame(width,height),center=width/2,y=height/2;

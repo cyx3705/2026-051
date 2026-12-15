@@ -1,5 +1,7 @@
+import {parseDirection,parseShots,journeyAt,type Direction,type HistoryShot} from './journey.js';
 import type {VideoProject} from '../src/engine-types.js';
 import {westwardTerrainId} from './westward-terrain.js';
+import {validateSidebar,type HistorySidebar} from './history-sidebar.js';
 
 export const historicalModeId='historical-map';
 export const westwardProjectPath='z-正片/1-美国西进/project.json';
@@ -8,12 +10,15 @@ export const historicalEventsEndpoint='/historical-events';
 export const historicalEventsPath='事件场/historical-events.json';
 export const westwardPolityId='United States of America';
 export const calendarDayMs=86_400_000;
+export const landViews=['changes','cessions','homelands','treaties','frontiers','off'] as const;
+export type LandView=typeof landViews[number];
 const worldEdge=20_037_508.35;
 
 type BoundaryPoint=[number,number];
 export interface HistoricalTerritory {id:string;rings:BoundaryPoint[][]}
 export interface HistoricalBoundaryPeriod {from:string;until:string;territories:HistoricalTerritory[]}
 export interface HistoricalEvent {
+ groupTitle?:string;
  id:string;
  date:string;
  until?:string;
@@ -24,6 +29,9 @@ export interface HistoricalEvent {
 }
 
 export interface HistoricalTimeline {
+ sidebar?:HistorySidebar;
+ direction?:Direction;
+ shots?:HistoryShot[];
  title:string;
  startDate:string;
  endDate:string;
@@ -34,6 +42,7 @@ export interface HistoricalTimeline {
  boundaries?:HistoricalBoundaryPeriod[];
  events?:HistoricalEvent[];
  regionCountry?:string;
+ landView?:LandView;
  terrainPrediction?:typeof westwardTerrainId;
 }
 
@@ -92,7 +101,7 @@ function parseEvents(value:unknown,bounds?:{startDate:string;endDate:string}):Hi
  const ids=new Set<string>();
  return value.map((entry:unknown)=>{
   if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error('无效的历史事件');
-  const {id,date,until,title,description,coordinates,source}=entry as HistoricalEvent;
+  const {id,date,until,title,groupTitle,description,coordinates,source}=entry as HistoricalEvent;
   if(typeof id!=='string'||!id.trim()||ids.has(id.trim()))throw Error('历史事件 ID 须唯一且非空');
   if(typeof title!=='string'||!title.trim())throw Error('历史事件缺少标题');
   if(description!==undefined&&(typeof description!=='string'||!description.trim()))throw Error('历史事件描述须为非空文字：'+id);
@@ -103,7 +112,7 @@ function parseEvents(value:unknown,bounds?:{startDate:string;endDate:string}):Hi
    Math.abs(coordinates[0])>180||Math.abs(coordinates[1])>85.05112878)throw Error('历史事件须提供有效的经纬度：'+id);
   if(typeof source!=='string'||URL.parse(source)?.protocol!=='https:')throw Error('历史事件须提供 HTTPS 史料链接：'+id);
   ids.add(id.trim());
-  return {id:id.trim(),date,title:title.trim(),...(description===undefined?{}:{description:description.trim()}),
+  return {id:id.trim(),date,title:title.trim(),...(typeof groupTitle==='string'&&groupTitle?{groupTitle}:{}),...(description===undefined?{}:{description:description.trim()}),
    coordinates,source,...(until===undefined?{}:{until})};
  }).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
@@ -129,7 +138,12 @@ export function historicalEventsAt(timeline:HistoricalTimeline,date:string,event
 
 export function parseHistoricalTimeline(value:unknown):HistoricalTimeline{
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('缺少历史地图时间轴');
- const {title,startDate,endDate,duration,fps,resolution,viewBounds,boundaries,events,regionCountry,terrainPrediction}=value as HistoricalTimeline;
+ const {title,startDate,endDate,fps,resolution,viewBounds,boundaries,events,regionCountry,terrainPrediction,landView}=value as HistoricalTimeline;
+ const direction=parseDirection((value as HistoricalTimeline).direction);
+ const sidebar=(value as HistoricalTimeline).sidebar;
+ const shots=direction?parseShots((value as HistoricalTimeline).shots,startDate,endDate):undefined;
+ // Authoring files acquire their duration when the host resolves the event field.
+ const duration=shots?shots.at(-1)!.end/fps:(value as HistoricalTimeline).duration??(direction?2:NaN);
  if(typeof title!=='string'||!title.trim())throw Error('缺少片名');
  if(dateValue(startDate)>=dateValue(endDate))throw Error('结束日期须晚于开始日期');
  if(!Number.isFinite(duration)||duration<2||!Number.isInteger(fps)||fps<1||fps>120)throw Error('片长至少 2 秒，帧率须为 1–120 的整数');
@@ -139,10 +153,13 @@ export function parseHistoricalTimeline(value:unknown):HistoricalTimeline{
  if(west<-180||east>180||south<-84||north>84||west>=east||south>=north||east-west>160)throw Error('镜头范围超出可用经纬度');
  if(regionCountry!==undefined&&(typeof regionCountry!=='string'||!regionCountry.trim()))throw Error('区域场政权 ID 无效');
  if(terrainPrediction!==undefined&&((terrainPrediction!==westwardTerrainId&&terrainPrediction!=='westward-240m')||regionCountry!==westwardPolityId))throw Error('120 米预测高程仅适用于美国西进项目');
+ if(landView!==undefined&&(!landViews.includes(landView)||regionCountry!==westwardPolityId))throw Error('无效的北美土地专题');
  return {title:title.trim(),startDate,endDate,duration,fps,resolution,viewBounds,
+  ...(sidebar===undefined?{}:{sidebar:validateSidebar(sidebar)}),
+  ...(direction?{direction}:{}),...(shots?{shots}:{}),
   ...(boundaries===undefined?{}:{boundaries:parseBoundaries(boundaries)}),
   ...(events===undefined?{}:{events:parseEvents(events,{startDate,endDate})}),...(regionCountry===undefined?{}:{regionCountry}),
-  ...(terrainPrediction?{terrainPrediction:westwardTerrainId}:{})};
+  ...(landView?{landView}:{}),...(terrainPrediction?{terrainPrediction:westwardTerrainId}:{})};
 }
 
 export function historicalBoundaryAt(timeline:HistoricalTimeline,date:string){
@@ -165,6 +182,7 @@ export function parseHistoricalProject(value:unknown):VideoProject&{payload:Hist
 /** Hold the final day so it appears in the last encoded frames. */
 export function historicalDateAt(timeline:HistoricalTimeline,time:number){
  if(!Number.isFinite(time))throw Error('无效的时间轴位置');
+ if(timeline.shots)return journeyAt(timeline,time)!.date;
  const start=dateValue(timeline.startDate),end=dateValue(timeline.endDate);
  const progress=Math.min(1,Math.max(0,time/(timeline.duration-1)));
  const dayOffset=Math.floor((end-start)/calendarDayMs*progress);

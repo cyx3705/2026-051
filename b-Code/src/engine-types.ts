@@ -43,7 +43,10 @@ export interface ViewSettings extends MapAppearance {
  situationStyle?:number;
 }
 
+export type EventImage={event:string;title:string;src:string};
 export interface FrameConfig extends ViewSettings {
+ historySidebar?:import('../contracts/history-sidebar.js').HistorySidebar;
+ eventImages?:EventImage[];
  globePitch?:number;
  width:number;
  height:number;
@@ -100,7 +103,7 @@ export interface CountryDirectoryEntry {
 
 export const MAP_OVERLAY_KEYS=[
  'heightOverlay','landscapeOverlay','economyOverlay','boundaryOverlay',
- 'frontfieldOverlay','trafficOverlay','cities','borders','regionFill','waterOverlay','eventOverlay',
+ 'frontfieldOverlay','trafficOverlay','populationOverlay','ethnicityOverlay','dividesOverlay','cities','borders','regionFill','waterOverlay','eventOverlay',
 ] as const;
 
 export const DEFAULT_TERRAIN_LAYERS={heightOverlay:true,landscapeOverlay:true} as const;
@@ -114,6 +117,7 @@ export function historicalLayerSettings(config:Pick<FrameConfig,'layers'|'region
  for(const key of ['height','landscape','economy','water','divides','traffic','population','ethnicity']){
   if(typeof flags[key]==='boolean')layers[key+'Overlay']=flags[key];
  }
+ if(typeof flags.events==='boolean')layers.eventOverlay=flags.events;
  return layers;
 }
 

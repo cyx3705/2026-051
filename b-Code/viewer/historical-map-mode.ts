@@ -1,44 +1,159 @@
+import {journeyAt,journeyTime,previewCamera,type JourneyFrame} from '../contracts/journey.js';
+import {drawJourney,eventPanelLayout} from './history-caption.js';
 import {mountPanel,type NomosModeContext} from './mode.js';
 import html from '../modes/historical-map/panel.html';
-import {createHistoricalRenderer,createMapHistoricalEvents,frameHistoricalMap,mountHistoricalEditor,prepareHistoricalLayers} from './entry.js';
-import {westwardPolityId} from '../contracts/project.js';
+import {createHistoricalRenderer,frameHistoricalMap,mountHistoricalEditor} from './entry.js';
+import {stillCamera,createInsetLibrary,drawInset,type PreparedInset} from './inset.js';
+import {mountEventImages,historyInset} from './history-insets.js';
+import {mountLandInspector} from './north-america.js';
+import {westwardPolityId,type HistoricalTimeline} from '../contracts/project.js';
 
 export async function mount(ctx:NomosModeContext){
  const {map,hostControls,signal}=ctx;
- const {state,camera,gpu,getRecordLines}=map.renderer;
+ const {state,camera,gpu}=map.renderer;
  if(!gpu)throw Error('历史地图需要 WebGL2');
+ const style=await hostControls.useMapFields();
  if(state.exportMode){
-  const api=createHistoricalRenderer((shot,config,timeline)=>prepareHistoricalLayers(shot,config,timeline,{
-   state,gpu,getLines:getRecordLines,renderbufferLimit:gpu.gl.getParameter(gpu.gl.MAX_RENDERBUFFER_SIZE),
-  }));
+  if(new URLSearchParams(location.search).has('still')){
+   hostControls.registerRenderApi(stillCamera(map,signal));
+   const unmount=map.prepareFrame(frame=>{
+    frame.administrativeLabels=false;
+    if(frame.provinceAtlas)frame.provinceAtlas={...frame.provinceAtlas,labels:[]};
+   });
+   return {unmount};
+  }
+  const api=createHistoricalRenderer(map,signal,style);
   hostControls.registerRenderApi(api);
   return {unmount:()=>api.dispose()};
  }
  const {panel,request,pick}=mountPanel(ctx,html);
+ const hudStart=document.getElementById('openControl'),hudEnd=document.getElementById('jumpMapYear');
+ const tools=document.getElementById('mapTools')?.closest('.map-dock');
  const currentDate=()=>state.historyDate??'2000-01-01';
- const events=createMapHistoricalEvents({date:currentDate,year:()=>state.regionTimeline?state.regionYear:null,
-  draw:map.invalidate,loaded:()=>{},fetch:request});
- let pending:string|undefined,seeking=false;
- async function seek(date:string){
-  pending=date;
+ let pending:{date:string;cue?:JourneyFrame}|undefined,seeking=false;
+ let directed:JourneyFrame|undefined;
+ let active:HistoricalTimeline|undefined;
+ const inspector=mountLandInspector(panel,signal,style,map.invalidate,date=>{
+  hostControls.pauseTimeline();editor.pauseTimeline();editor.syncDate(date);
+  void seek(date,active?.shots?journeyAt(active,journeyTime(active,date)):undefined);
+ });
+ const inserts=createInsetLibrary(signal);
+ const cameraStatus=panel.querySelector<HTMLElement>('[data-camera-status]')!;
+ let shown:PreparedInset|undefined,pendingKey:JourneyFrame['shot']|string|undefined;
+ let ahead:JourneyFrame['shot']|undefined;
+ function prefetch(cue:JourneyFrame){
+  const mode=active?.landView??'off';
+  if(!state.regionFill||!active?.shots||!['changes','frontiers'].includes(mode))return;
+  const start=cue.shot.start;
+  const next=active.shots.find(s=>s.start>start&&s.start<=start+60*active!.fps&&historyInset(s,mode));
+  if(!next||next===ahead)return;
+  ahead=next;
+  const item=historyInset(next,mode,images.list())!;
+  // Retry a failed preload when the corresponding shot reaches the screen.
+  void inserts.prepare(item,state.height,map.getView()).catch(()=>{if(ahead===next)ahead=undefined;});
+ }
+ const images=mountEventImages(panel,signal,map.invalidate,shot=>{
+  hostControls.pauseTimeline();editor.seek(shot.start/active!.fps);
+ });
+ function prepareInset(fill:boolean){
+  const shot=directed?.shot;
+  const item=historyInset(shot,active?.landView??'off',images.list(),fill);
+  if(!item){
+   if(pendingKey!==undefined)cameraStatus.textContent='';
+   shown=undefined;pendingKey=undefined;return;
+  }
+  const current=item.source.kind==='image'?item.source.src:shot;
+  if(pendingKey===current){
+   if(shown)shown.title=item.title;
+   return;
+  }
+  shown=undefined;pendingKey=current;
+  cameraStatus.textContent=item.source.kind==='camera'?'正在拍摄局部地图…':'';
+  void inserts.prepare(item,state.height,map.getView()).then(value=>{
+   if(!signal.aborted&&pendingKey===current){
+    shown=value;cameraStatus.textContent='';map.invalidate();
+   }
+  }).catch(error=>{
+   if(!signal.aborted&&pendingKey===current)cameraStatus.textContent='插图加载失败。'+error.message;
+  });
+ }
+ const removeFlash=map.prepareFrame(frame=>{
+  if(directed&&directed.date===frame.historyDate){frame.customEventCaptions=true;inspector.flash(frame,directed);}
+ });
+ panel.addEventListener('toggle',()=>map.invalidate(),{signal,capture:true});
+ const departure=map.registerLayer('territoryEffects',f=>{
+  if(directed&&directed.date===f.state.historyDate)inspector.departure(f,directed);
+ });
+ const overlay=map.registerLayer('annotations',f=>{
+  if(active&&f.state.regionFill)inspector.draw(f.ctx,f,f.width,f.height,currentDate(),
+   directed?.date===currentDate()?directed:undefined);
+  if(active&&directed&&directed.date===f.state.historyDate&&f.globeFrame){
+   prepareInset(!!f.state.regionFill);
+   if(shown){
+    const x=hudStart?.getBoundingClientRect().left,end=hudEnd?.getBoundingClientRect().right;
+    drawInset(f.ctx,shown,f.width,f.height,{
+     hud:x!==undefined&&end!==undefined&&end>x?{x,width:end-x}:undefined,
+     dock:tools?.getBoundingClientRect(),
+     right:eventPanelLayout(f.width,f.height,panel.getBoundingClientRect().top).left,
+    });
+   }
+   drawJourney(f.ctx,active,directed,f.globe,f.globeFrame,f.width,f.height,!!f.state.eventsOverlay,!!f.state.regionFill,style.legend,panel.getBoundingClientRect().top);
+  }
+ });
+ function applyCamera(){
+  if(!directed||!active)return;
+  const box=panel.getBoundingClientRect();
+  const {width,height}=state;
+  const left=tools?.getBoundingClientRect().right??0;
+  const right=Math.min(box.left,eventPanelLayout(width,height,box.top).left);
+  const camera=previewCamera(directed.camera,active.resolution,width,height,left,right);
+  map.setView({projection:'globe',globePitch:0,camera});
+ }
+ const resize=new ResizeObserver(applyCamera);
+ resize.observe(panel);
+ if(tools)resize.observe(tools);
+ signal.addEventListener('abort',()=>resize.disconnect(),{once:true});
+ async function seek(date:string,cue?:JourneyFrame){
+  pending={date,cue};
   if(seeking)return;
   seeking=true;
   try{
    while(pending&&!signal.aborted){
     const next=pending;pending=undefined;
-    if(next===currentDate())continue;
-    await map.seekHistoryDate(next,signal);
-    events.advanceMonth(next);
+    if(next.date!==currentDate())await map.seekHistoryDate(next.date,signal);
+    if(signal.aborted)break;
+    // Commit the prepared frame even when playback has queued a newer date.
+    // Otherwise a continuous clock can starve the camera and caption updates.
+    const changed=directed?.shot!==next.cue?.shot;
+    directed=next.cue;
+    if(changed&&directed){
+     prepareInset(!!state.regionFill);
+     prefetch(directed);
+    }
+    images.follow(directed?.shot);
+    applyCamera();
+    map.invalidate();
    }
   }catch(error){if(!signal.aborted)editor.reportRegionError(error as Error);}
   finally{seeking=false;}
  }
  const editor=mountHistoricalEditor(panel,{
   initialView:{globeLighting:state.globeLighting,sunLon:state.sunLon,displayQuality:state.displayQuality},
-  fetch:request,currentDate,dateChanged:seek,pauseMapTimeline:hostControls.pauseTimeline,
+  fetch:request,currentDate,dateChanged:(date,_,cue)=>{inspector.clearSelection();void seek(date,cue);},pauseMapTimeline:hostControls.pauseTimeline,
   projectChanged(project){
-   events.setProject(project);
+   active=project;directed=undefined;
+   if(project?.regionCountry===westwardPolityId)project.landView??='changes';
+   inspector.set(project);
+   images.set(project?.shots);pendingKey=shown=ahead=undefined;
+   cameraStatus.textContent='';
+   if(!project)inserts.clear();
    if(!project)return;
+   if(project.shots){
+    const day=currentDate()<project.startDate||currentDate()>project.endDate?project.startDate:currentDate();
+    editor.syncDate(day);
+    void seek(day,journeyAt(project,journeyTime(project,day)));
+    return;
+   }
    map.setView({camera:frameHistoricalMap(project,state.width,state.height).camera});
    if(currentDate()<project.startDate||currentDate()>project.endDate){
     editor.syncDate(project.startDate);void seek(project.startDate);
@@ -46,18 +161,13 @@ export async function mount(ctx:NomosModeContext){
   },
   currentCamera:resolution=>({...camera,scale:camera.scale*state.height/resolution[1]}),
   viewChanged:view=>map.setView(view),exportView:()=>{
-   const {layers,...view}=map.getView();
-   // Prediction sources are selected by the project. Only copy display toggles.
-   const {terrainPrediction,...visibility}=layers??{};
-   return {...view,administrativeLabelScale:camera.scale,layers:{...visibility,eventOverlay:true}};
+   return {...map.getView(),eventImages:images.list(),landView:active?.landView,administrativeLabelScale:camera.scale};
   },
   exit:hostControls.close,
  });
- const draw=map.registerLayer('events',f=>events.draw(f.ctx,f.camera,f.globe,f.globeFrame,f.width,f.height,1));
  const click=map.on('click',async({x,y})=>{const id=await pick(x,y);if(id&&!signal.aborted)void editor.selectCountry(id);});
- void events.load().catch(e=>editor.reportRegionError(e));
  const {countries,aliases}=await map.renderer.countries();
  editor.setCountries(countries.map(({id,name})=>({id,name:aliases?.[id]??name??id})));
  if(new URLSearchParams(location.search).has('history'))await editor.selectCountry(westwardPolityId);
- return {unmount(){click();draw();editor.dispose();events.resetMonth();}};
+ return {unmount(){inserts.clear();resize.disconnect();click();overlay();departure();removeFlash();editor.dispose();}};
 }

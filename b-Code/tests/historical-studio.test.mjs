@@ -1650,7 +1650,10 @@ test('MODE-HISTORY-001 stages the westward production timeline and rejects inval
  const {modeId,payload}=parseHistoricalProject(JSON.parse((await readFile(projectFile,'utf8')).replace(/^\uFEFF/,'')));
  assert.equal(modeId,'historical-map');
  const prepared=await historicalVideoMode.prepare(payload,null);
- assert.equal(prepared.duration,120);
+ assert.ok(prepared.duration>120);
+ assert.equal(prepared.duration,prepared.identity.shots.at(-1).end/payload.fps);
+ assert.equal(payload.startDate,'1775-04-19');
+ assert.equal(payload.endDate,'1900-12-31');
  assert.equal(prepared.identity.regionCountry,'United States of America');
  assert.equal(prepared.identity.terrainPrediction,'westward-120m');
  const legacy=await historicalVideoMode.prepare({...payload,terrainPrediction:'westward-240m'},null);
@@ -1665,6 +1668,670 @@ test('MODE-HISTORY-001 stages the westward production timeline and rejects inval
  await assert.rejects(historicalVideoMode.prepare({...payload,regionCountry:''},null),/政权 ID 无效/);
  await assert.rejects(historicalVideoMode.prepare({...payload,regionCountry:'France'},null),/仅适用于美国西进/);
  await assert.rejects(historicalVideoMode.prepare({...payload,terrainPrediction:'30m'},null),/仅适用于美国西进/);
+});
+
+test('MODE-HISTORY-021/031 links tracts, states and changed outlines to dated events without changing the global field',async()=>{
+ const {readWestwardProject}=await loadTs('../host/video-mode.ts');
+ const {payload:t}=await readWestwardProject();
+ const {DATA}=await loadTs('../src/paths.ts');
+ const read=async key=>JSON.parse(await readFile(join(DATA,'区域场',key+'.json'),'utf8'));
+ const [polity,states,areas]=await Promise.all(['polity-subdivision','province-history','history-footprints'].map(read));
+ const reads=t.shots.filter(s=>s.phase==='read');
+ const ids=reads.flatMap(s=>s.ids);
+ assert.equal(ids.length,new Set(ids).size);
+ assert.ok(t.duration>120&&t.duration<1000);
+ assert.ok(!ids.some(id=>/alaska|puerto-rico/.test(id)));
+ assert.ok(!t.events.some(e=>e.id.startsWith('westward-land-')||/^[RS]\d+/.test(e.title)));
+ for(const id of ['westward-san-juan','declaration-of-independence','paris-treaty-us-britain','westward-texas','westward-oregon','westward-act-black-hills'])assert.ok(ids.includes(id),id);
+ const dated=reads.flatMap(s=>s.entry.records.map(id=>[id,s.date])),records=new Map(dated);
+ assert.equal(records.size,dated.length);
+ for(const s of polity.spans.filter(s=>s.id))assert.equal(records.get('westward-land-'+s.id.toLowerCase()),s.until);
+ const seen=new Set();
+ for(const p of states.records.filter(s=>s.start<=t.endDate).sort((a,b)=>a.start.localeCompare(b.start))){
+  const key=seen.has(p.code)?'boundary:'+p.code+':'+p.start:'state:'+p.code;
+  assert.equal(records.get(key),p.start,key);seen.add(p.code);
+ }
+ assert.equal(seen.size,45);
+ for(const p of areas.USA)if(p.mesh||p.lossMesh)assert.equal(records.get('extent:'+p.start),p.start);
+ const on=day=>reads.filter(s=>s.date===day);
+ assert.equal(on('1795-08-03').length,1);
+ assert.equal(on('1795-08-03')[0].entry.records.length,17);
+ assert.deepEqual(on('1795-08-03')[0].ids,['westward-treaty-greenville']);
+ assert.deepEqual(on('1855-06-09').map(s=>s.entry.records),[['westward-land-r364'],['westward-land-r362']]);
+ assert.equal(on('1896-06-10').length,2);
+ assert.equal(on('1889-11-02').length,2);
+ assert.ok(on('1863-06-20')[0].heading.includes('西弗吉尼亚州'));
+ assert.equal(on('1778-01-01')[0].category,'地图分期');
+ assert.ok(reads.every(s=>s.heading&&s.category&&!/^[RS]\d+/.test(s.heading)));
+ const rebuilt=await historicalVideoMode.prepare(JSON.parse(JSON.stringify(t)),{});
+ assert.deepEqual(JSON.parse(JSON.stringify(rebuilt.identity.shots)),JSON.parse(JSON.stringify(t.shots)));
+ assert.throws(()=>parseHistoricalTimeline({...t,shots:[{...t.shots[0],start:9}]}),/镜头/);
+ assert.throws(()=>parseHistoricalTimeline({...t,shots:[{...reads[0],entry:{coordinates:[999,0],records:[]}}]}),/历史事件/);
+ assert.throws(()=>parseHistoricalTimeline({...t,direction:{...t.direction,windows:[]}}),/本土/);
+ assert.throws(()=>parseHistoricalTimeline({...t,direction:{...t.direction,focusKm2:-1}}),/本土/);
+});
+
+test('MODE-HISTORY-038 aligns the full-height sidebar with the shared HUD and places headings after the letters',async()=>{
+ const {drawJourney,eventPanelLayout}=await loadTs('../viewer/history-caption.ts');
+ for(const [w,h] of [[1920,1080],[1280,720],[3840,2160]]){
+  const layout=eventPanelLayout(w,h),unit=w/1920;
+  assert.ok(Math.abs(layout.top-26*unit)<1e-6);
+  assert.ok(Math.abs(layout.top+layout.height-h+26*unit)<1e-6);
+  assert.ok(Math.abs(layout.left-w+(588+28)*unit)<1e-6);
+ }
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {journeyAt}=await loadTs('../contracts/journey.ts');
+ const {GlobeCamera}=await loadTs('../src/globe-math.ts');
+ const shot=t.shots.find(s=>s.ids.includes('state-ks'));
+ const cue=journeyAt(t,shot.start/t.fps+.6),globe=new GlobeCamera();
+ globe.pitch=0;globe.syncFromMercator(cue.camera);
+ const texts=[];
+ const ctx=new Proxy({
+  fillText(text,x,y){texts.push({text,x,y});},
+  measureText(text){return {width:[...text].length*23,actualBoundingBoxAscent:16,actualBoundingBoxDescent:2};}
+ },{get:(target,key)=>target[key]??(()=>{})});
+ drawJourney(ctx,t,cue,globe,globe.frame(1920,1080),1920,1080,true,true,[['blue','谈判实控']]);
+ for(const s of cue.rows){
+  assert.ok(!texts.some(r=>r.text===s.date||r.text===s.category));
+  assert.ok(texts.some(r=>r.text===s.heading&&r.x===82&&r.y===37));
+ }
+ assert.equal(texts.filter(r=>r.text==='谈判实控').length,1);
+ assert.deepEqual(texts.filter(r=>/^[A-D]$/.test(r.text)).map(r=>r.text),['A','B','C','A','B','C']);
+ assert.ok(texts.some(r=>r.text==='联邦分裂危机'));
+ texts.length=0;
+ drawJourney(ctx,t,cue,globe,globe.frame(1920,1080),1920,1080,false,true,[['blue','谈判实控']]);
+ assert.deepEqual(texts.map(r=>r.text),[t.title,'领土变迁','谈判实控']);
+});
+
+test('MODE-HISTORY-045 matches the period and flag to the displayed date in either direction',async()=>{
+ const {sidebarAt}=await loadTs('../contracts/history-sidebar.ts');
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const at=date=>sidebarAt(t.sidebar,date);
+ const stars=date=>at(date).flag.rows?.reduce((n,count)=>n+count,0);
+ assert.equal(stars('1775-04-19'),undefined);
+ assert.equal(stars('1775-12-03'),0);
+ assert.equal(stars('1777-06-14'),13);
+ assert.equal(stars('1795-04-30'),13);
+ assert.equal(stars('1795-05-01'),15);
+ assert.equal(at('1818-07-03').flag.stripes,15);
+ assert.equal(at('1818-07-04').flag.stripes,13);
+ assert.equal(stars('1818-07-04'),20);
+ assert.equal(stars('1900-12-31'),45);
+ assert.equal(stars('1896-01-04'),44);
+ assert.equal(stars('1861-07-04'),34);
+ assert.equal(stars('1861-07-03'),33);
+ assert.equal(at('1861-04-12').period.title,'南北战争');
+ assert.equal(at('1861-04-11').period.title,'联邦分裂危机');
+ assert.equal(at('1775-04-18').period,undefined);
+ for(let ms=Date.parse('1775-04-19');ms<=Date.parse('1900-12-31');ms+=86400000){
+  const date=new Date(ms).toISOString().slice(0,10);
+  const {title,text}=at(date).period;
+  assert.ok(title.length<=10&&text.length>0&&[...text].length<=42,date);
+ }
+});
+
+test('MODE-HISTORY-047 saves a portable sidebar, validates each track and preserves slot geometry',async()=>{
+ const {validateSidebar}=await loadTs('../contracts/history-sidebar.ts');
+ const {readWestwardProject}=await loadTs('../host/video-mode.ts');
+ const {drawJourney}=await loadTs('../viewer/history-caption.ts');
+ const {journeyAt}=await loadTs('../contracts/journey.ts');
+ const {payload:t}=await readWestwardProject();
+ const shot=t.shots.find(s=>s.ids.includes('state-ks'));
+ const cue=journeyAt(t,(shot.end-1)/t.fps);
+ const from=t.startDate,period={from,title:'阶段标题',text:'只需填写一段正文。'};
+ const flag={from,kind:'text',title:'示例',caption:'旗帜位'};
+ const event={date:shot.date,id:shot.ids[0],title:'本片标题',detail:'修改后的正文。'};
+ const sidebar={title:'自定片名',label:'自定栏目',periods:[period],flags:[flag],events:[event]};
+ const project=parseHistoricalTimeline({...t,sidebar});
+ const prepared=await historicalVideoMode.prepare(project,null);
+ assert.deepEqual(prepared.identity.sidebar,sidebar);
+ assert.ok(prepared.fingerprint.files.some(file=>file.endsWith('sidebar.json')));
+ const texts=[];
+ const ctx=new Proxy({measureText:text=>({width:text.length*23,actualBoundingBoxAscent:12,actualBoundingBoxDescent:2}),
+  fillText:(s,x,y)=>texts.push([s,x,y])},{get:(t,k)=>t[k]??(()=>{})});
+ const render=()=>drawJourney(ctx,project,cue,{projectLonLat:()=>({visible:false})},{},1920,1080,true,true,[['blue','图例']]);
+ render();
+ assert.deepEqual(texts.filter(([s])=>/^[A-D]$/.test(s)).map(([s])=>s),['A','B','C']);
+ for(const s of [sidebar.title,sidebar.label,period.title,period.text,flag.caption,event.title,event.detail])
+  assert.ok(texts.some(([str])=>str===s),s);
+ assert.deepEqual(texts.find(([s])=>s===event.title),[event.title,82,37]);
+ assert.notEqual(shot.heading,event.title);
+ project.sidebar={...sidebar,events:[{...event,date:from}]};
+ texts.length=0;render();
+ assert.ok(texts.some(([s])=>s===shot.heading));
+ for(const patch of [{flags:[flag,flag]},{flags:[{...flag,from:'1861-02-29'}]},
+  {flags:[{from,kind:'image',src:'https://example.org/f.png'}]},{flags:[{from,kind:'us',rows:[0],stripes:13}]},
+  {periods:[{...period,text:'字'.repeat(43)}]},{periods:[{...period,title:'长'.repeat(11)}]},
+  {events:[event,event]},{events:[{...event,detail:'字'.repeat(97)}]}])
+  assert.throws(()=>validateSidebar({...sidebar,...patch}));
+});
+
+test('MODE-HISTORY-048 wraps one paragraph, migrates old drafts and keeps punctuation and years together',async()=>{
+ const {validateSidebar,paragraph}=await loadTs('../contracts/history-sidebar.ts');
+ const {sidebarLines,drawSidebarText}=await loadTs('../viewer/history-caption.ts');
+ const {readHistorySidebar}=await loadTs('../host/history-notes.ts');
+ const original=await readHistorySidebar();
+ const old={from:'1775-04-19',title:'测试',lines:['一段','旧版','文字。']};
+ const converted=validateSidebar({...original,periods:[old]});
+ assert.deepEqual(converted.periods,[{from:old.from,title:old.title,text:'一段旧版文字。'}]);
+ assert.equal(old.lines.length,3);
+ assert.equal(paragraph('  甲。\r\n 乙。 '),'甲。乙。');
+ assert.equal(paragraph('New\nYork'),'New York');
+ const calls=[];
+ const ctx={measureText:s=>({width:[...s].reduce((n,c)=>n+(/\d/.test(c)?11:22),0)}),
+   fillText:(s,x,y,w)=>calls.push([s,x,y,w])};
+ assert.deepEqual(sidebarLines(ctx,'简短一句。'),['简短一句。']);
+ const year='美国国会通过新法后，1854年的局势发生了变化。';
+ assert.ok(sidebarLines(ctx,year).some(line=>line.includes('1854')));
+ for(const text of [...original.periods.map(p=>p.text),year,'正'.repeat(42),'当时美国国会通过了《宅地法》，移民可向政府申请土地。']){
+  const lines=sidebarLines(ctx,text);
+  assert.ok(lines.length>=1&&lines.length<=3);
+  assert.equal(lines.join(''),text);
+  for(const line of lines)assert.doesNotMatch(line,/^[，。、！？）》；：”]|[《“（]$/);
+  calls.length=0;
+  drawSidebarText(ctx,text,252,-6);
+  assert.deepEqual(calls,lines.map((s,i)=>[s,252,-6+32*i,276]));
+ }
+});
+
+test('MODE-HISTORY-044 follows city-field seats in the shared event field and film, without land changes',async()=>{
+ const {DATA}=await loadTs('../src/paths.ts');
+ const {readHistoricalEventField}=await loadTs('../host/events.ts');
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {HistoricalCityStore}=await loadTs('../../../2026-052-NomosCore/b-code-底座服务/src/historical-cities.ts');
+ const cities=new HistoricalCityStore(join(DATA,'城市场'));
+ const global=(await readHistoricalEventField()).events.filter(e=>e.id.startsWith('westward-seat-'));
+ const shots=t.shots.filter(s=>s.ids[0]?.startsWith('westward-seat-'));
+ assert.equal(global.length,12);
+ // A new town record at the year boundary in Annapolis is not a relocation.
+ assert.ok(!global.some(e=>e.date==='1784-01-01'));
+ assert.deepEqual(shots.map(s=>s.ids[0]),global.map(e=>e.id));
+ for(const [i,e] of global.entries()){
+  const s=shots[i];
+  assert.equal(s.date,e.date);
+  assert.deepEqual(s.entry.coordinates,e.coordinates);
+  assert.equal(s.heading,e.title);
+  assert.deepEqual(s.entry.records,[]);
+  const snapshot=cities.getYearSnapshot(+e.date.slice(0,4),e.date);
+  const city=snapshot.major.filter(c=>c.capital&&Math.hypot(c.lon-e.coordinates[0],c.lat-e.coordinates[1])<.001);
+  assert.equal(city.length,1,e.id);
+  assert.ok(e.title.includes(city[0].zhName),e.id);
+  assert.equal(s.category,i<6?'大陆会议驻地':i<10?'邦联国会驻地':'联邦迁都');
+ }
+ assert.equal(global[3].until,'1777-09-28');
+ assert.deepEqual(global.at(-2).coordinates,[-75.1652,39.9526]);
+ assert.deepEqual(global.at(-1).coordinates,[-77.0369,38.9073]);
+});
+
+test('MODE-HISTORY-039 covers each dated shot with a sourced heading and up to five complete lines',async()=>{
+ const {readHistoryNotes,validateNotes}=await loadTs('../host/history-notes.ts');
+ const {eventLines}=await loadTs('../viewer/history-caption.ts');
+ const notes=await readHistoryNotes();
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const reads=t.shots.filter(s=>s.entry);
+ assert.deepEqual(reads.map(s=>s.ids[0]).sort(),Object.keys(notes).sort());
+ assert.equal(new Set(reads.map(s=>s.entry.detail)).size,reads.length);
+ assert.equal(reads.filter(s=>s.heading.includes('脱离联邦')).length,11);
+ const ctx={measureText:text=>({width:[...text].length*23})};
+ for(const s of reads){
+  const id=s.ids[0],n=notes[id];
+  assert.equal(s.date,n.date,id);
+  assert.equal(s.heading,n.title,id);
+  assert.equal(s.entry.detail,n.detail,id);
+  const lines=eventLines(ctx,n.detail);
+  assert.equal(lines.join(''),n.detail,id);
+  assert.ok(lines.length<=5,id);
+ }
+ const note=notes['state-ks'];
+ for(const patch of [{date:'1861-02-29'},{title:'短'},{title:'长'.repeat(19)},{detail:'短。'},{detail:'长'.repeat(96)+'。'},{sources:[]},{sources:['file:///x']}]){
+  assert.throws(()=>validateNotes({sample:{...note,...patch}}),/sample/);
+ }
+});
+
+test('MODE-HISTORY-022/036 frames the active pins and two future arrivals throughout a continuous move',async()=>{
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {journeyAt}=await loadTs('../contracts/journey.ts');
+ const {GlobeCamera,DEG}=await loadTs('../src/globe-math.ts');
+ const {eventSlots,eventPanelLayout}=await loadTs('../viewer/history-caption.ts');
+ const globe=new GlobeCamera();globe.pitch=0;
+ const [w,h]=t.resolution;
+ const reads=t.shots.filter(s=>s.phase==='read');
+ const tight=reads.find(s=>s.date==='1855-07-01'),wide=reads.find(s=>s.date==='1855-01-11');
+ assert.ok(tight.camera.scale<wide.camera.scale*.55);
+ assert.ok(reads.find(s=>s.date==='1857-09-24').camera.scale>tight.camera.scale*1.35);
+ let prev;
+ for(const [i,s] of t.shots.entries()){
+  assert.ok(['read','opening','ending'].includes(s.phase));
+  for(let n=s.start;n<s.end;n++){
+   const cue=journeyAt(t,n/t.fps);
+   if(prev){
+    const move=Math.hypot(cue.camera.x-prev.x,cue.camera.y-prev.y,800*(cue.camera.scale-prev.scale));
+    assert.ok(move/prev.scale<22,s.date+' jumped');
+   }
+   prev=cue.camera;
+   globe.syncFromMercator(cue.camera);
+   const f=globe.frame(w,h);
+   const visible=eventSlots(cue).map(item=>item.shot);
+   for(const r of [...visible,s,...reads.slice(i+1,i+3)]){
+    if(!r.entry)continue;
+    const [lon,lat]=r.entry.coordinates;
+    const p=globe.projectLonLat(lon*DEG,lat*DEG,f);
+    const a=r.entry.pin.angle,x=p.x+36*Math.sin(a),y=p.y-36*Math.cos(a);
+    assert.ok(p.visible&&x>29&&x<eventPanelLayout(w,h).left-29&&y>(x<560?124:29)&&y<h-29,s.date+' '+r.heading);
+   }
+  }
+ }
+});
+
+test('MODE-HISTORY-036 keeps letter pins between the open editor docks',async()=>{
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {journeyAt,previewCamera}=await loadTs('../contracts/journey.ts');
+ const {eventPanelLayout,eventSlots}=await loadTs('../viewer/history-caption.ts');
+ const {GlobeCamera,DEG}=await loadTs('../src/globe-math.ts');
+ const globe=new GlobeCamera();globe.pitch=0;
+ for(const [w,h] of [[1536,864],[1280,720],[1920,1080]]){
+  const left=396,{left:panelLeft,scale}=eventPanelLayout(w,h,h-318);
+  const right=Math.min(w-370,panelLeft);
+  for(let n=0;n<t.shots.at(-1).end;n+=7){
+   const cue=journeyAt(t,n/t.fps);
+   globe.syncFromMercator(previewCamera(cue.camera,t.resolution,w,h,left,right));
+   const f=globe.frame(w,h);
+   for(const {shot} of eventSlots(cue)){
+    const [lon,lat]=shot.entry.coordinates;
+    const p=globe.projectLonLat(lon*DEG,lat*DEG,f);
+    const x=p.x+36*scale*Math.sin(shot.entry.pin.angle);
+    assert.ok(p.visible&&x>left+28*scale&&x<right-28*scale,shot.heading);
+   }
+  }
+ }
+});
+
+test('MODE-HISTORY-029/033 advances by event density and seeks to the first event on a shared day',async()=>{
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {journeyAt,journeyTime}=await loadTs('../contracts/journey.ts');
+ const day=n=>journeyAt(t,n/t.fps).date;
+ const end=t.shots.at(-1).end;
+ assert.equal(day(0),t.startDate);
+ assert.equal(day(end-1),t.endDate);
+ for(let i=1;i<end;i++)assert.ok(day(i)>=day(i-1));
+ const reads=t.shots.filter(s=>s.phase==='read');
+ for(let i=reads.length-1;i>=0;i--){
+  const s=reads[i],cue=journeyAt(t,s.start/t.fps);
+  assert.equal(cue.date,s.date);
+  assert.deepEqual(cue.rows,reads.slice(Math.max(0,i-2),i+1).reverse());
+  assert.deepEqual(cue.shown,cue.rows.flatMap(s=>s.ids));
+  const frame=Math.round(journeyTime(t,s.date)*t.fps);
+  assert.equal(day(frame),s.date);
+  if(frame>0)assert.ok(day(frame-1)<s.date);
+  if(reads[i+1]?.date===s.date)assert.equal(day(s.end-1),s.date);
+ }
+ const treaty=reads.find(s=>s.ids[0]==='westward-treaty-greenville');
+ assert.ok(day(treaty.start+2*t.fps)>treaty.date);
+ const delta=(a,b)=>journeyTime(t,b)-journeyTime(t,a);
+ assert.ok(delta('1889-11-02','1889-11-11')>delta('1897-06-07','1899-10-20'));
+ assert.equal(journeyAt(t,t.duration).rows.length,3);
+});
+
+test('MODE-HISTORY-032/035/037 keeps each letter, direction and panel slot for three events, even on a reverse seek',async()=>{
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {journeyAt}=await loadTs('../contracts/journey.ts');
+ const {eventSlots}=await loadTs('../viewer/history-caption.ts');
+ const reads=t.shots.filter(s=>s.entry);
+ const at=n=>eventSlots(journeyAt(t,n/t.fps));
+ const ids=items=>items.map(r=>[r.letter,r.shot.ids[0]]);
+ for(const [i,s] of reads.entries()){
+  const before=at(s.start-1),after=at(s.end-1);
+  const slot=i%3;
+  assert.equal(after[slot].shot,s);
+  assert.equal(after[slot].letter,'ABC'[slot]);
+  assert.equal(after[slot].emphasis,1);
+  assert.equal(after[slot].opacity,1);
+  assert.equal(new Set(after.map(r=>r.letter)).size,Math.min(i+1,3));
+  if(i>=3){
+   assert.deepEqual(ids(at(s.start)),ids(before));
+   assert.equal(before[slot].shot,reads[i-3]);
+   assert.ok(at(s.start+2)[slot].opacity<1);
+  }
+  for(const item of before){
+   if(item.slot===slot)continue;
+   for(const n of [s.start,s.start+6,s.end-1]){
+    const retained=at(n)[item.slot];
+    assert.equal(retained.shot,item.shot);
+    assert.equal(retained.letter,item.letter);
+    assert.equal(retained.opacity,1);
+   }
+  }
+  assert.deepEqual(at(s.end-1),after);
+ }
+ assert.deepEqual(ids(at(t.shots.at(-1).end-1)),ids(at(reads.at(-1).end-1)));
+ const invalid=structuredClone(t);
+ invalid.shots[0].entry.pin.slot=3;
+ assert.throws(()=>parseHistoricalTimeline(invalid),/事件指针/);
+ const legacy=structuredClone(t);
+ legacy.shots.filter(s=>s.entry).forEach((s,i)=>s.entry.pin.slot=i%4);
+ assert.deepEqual(parseHistoricalTimeline(legacy).shots,t.shots);
+ assert.equal(legacy.shots[3].entry.pin.slot,3);
+});
+
+test('MODE-HISTORY-037 fades one slot gradually while keeping its frame and the other two entries stable',async()=>{
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {journeyAt}=await loadTs('../contracts/journey.ts');
+ const {eventSlots}=await loadTs('../viewer/history-caption.ts');
+ const reads=t.shots.filter(s=>s.entry);
+ const start=reads.find(s=>s.ids.includes('westward-treaty-greenville')).start;
+ const at=n=>eventSlots(journeyAt(t,(start+n)/t.fps));
+ const slot=at(36).findIndex(r=>r.emphasis===1);
+ const old=at(0)[slot],latest=at(36)[slot];
+ assert.notEqual(old.shot,latest.shot);
+ assert.equal(old.letter,latest.letter);
+ assert.equal(latest.detailOpacity,1);
+ assert.ok(at(6)[slot].opacity>.4&&at(6)[slot].opacity<.7);
+ const entering=at(21)[slot];
+ assert.equal(entering.shot,latest.shot);
+ assert.ok(entering.detailOpacity>0&&entering.detailOpacity<entering.opacity&&entering.opacity<1);
+ assert.ok(at(33)[slot].detailOpacity<1);
+ for(let n=0;n<=36;n++){
+  const items=at(n);
+  assert.equal(items[slot].badgeOpacity,1);
+  assert.equal(new Set(items.map(item=>item.letter)).size,3);
+  for(const item of items){
+   if(item.slot!==slot){
+    assert.equal(item.shot,at(0)[item.slot].shot);
+    assert.equal(item.detailOpacity,1);
+   }
+  }
+  if(n){
+   const prev=at(n-1)[slot],now=items[slot];
+   assert.ok(Math.abs(prev.opacity-now.opacity)<.13);
+   if(prev.shot!==now.shot)assert.ok(prev.opacity<.03&&now.opacity<.03);
+  }
+ }
+ assert.deepEqual(at(21)[slot],entering);
+ for(const s of reads.slice(3)){
+  const settled=s.start+Math.ceil((s.end-s.start)*.75);
+  const item=eventSlots(journeyAt(t,settled/t.fps))[s.entry.pin.slot];
+  assert.equal(item.shot,s);
+  assert.equal(item.detailOpacity,1);
+ }
+});
+
+test('MODE-HISTORY-026/040 keeps secession light across the change of owner and other pulses inside the host field',async()=>{
+ const {readWestwardProject}=await loadTs('../host/video-mode.ts');
+ const {journeyAt,journeyTime}=await loadTs('../contracts/journey.ts');
+ const {compileControlField,resolvePolityFlash}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/control-field.ts');
+ const {compileFlashes,createDepartureEffect}=await loadTs('../viewer/history-changes.ts');
+ const {DATA}=await loadTs('../src/paths.ts');
+ const read=async name=>JSON.parse(await readFile(join(DATA,'区域场',name+'.json'),'utf8'));
+ const {payload:t}=await readWestwardProject();
+ const [polity,areas,states,parcels]=await Promise.all(['polity-subdivision','history-footprints','history-state-changes','westward-parcels'].map(read));
+ const periods=areas.USA;
+ assert.equal(parcels.events.length,420);
+ assert.equal(parcels.events.filter(e=>e.date==='1795-08-03').length,17);
+ assert.ok(parcels.events.some(e=>e.id==='westward-land-r598'&&e.description.includes('黑山')));
+ const field=compileControlField(polity.owner,polity);
+ const flash=compileFlashes(field(t.startDate),{periods,states});
+ const lit=(day,offset=0)=>{
+  const time=journeyTime(t,day)+offset/t.fps;
+  const f=journeyAt(t,time);
+  const base=field(f.date),frame={regionFill:true,politySubdivision:base,polityFlash:flash(t,f)};
+  resolvePolityFlash(frame);
+  const shown=frame.politySubdivision;
+  assert.equal(shown.literalInk,base.literalInk);
+  assert.equal(shown.spans[0],base.spans[0]);
+  if(shown.spans.length===base.spans.length)assert.equal(shown,base);
+  return shown.spans.filter(s=>s.flash);
+ };
+ const transfers=polity.spans.filter(s=>s.id);
+ assert.ok(transfers.length>380);
+ for(const s of transfers){
+  const moment=journeyTime(t,s.until);
+  assert.ok(journeyAt(t,moment).date>=s.until&&journeyAt(t,moment-1/t.fps).date<s.until,s.id);
+  const pulse=lit(s.until).find(r=>r.first===s.first);
+  assert.deepEqual(pulse?.ink,{rgb:[255,255,255],alpha:1},s.id);
+  assert.ok(lit(s.until,t.fps).some(r=>r.first===s.first));
+  assert.ok(!lit(s.until,Math.round(1.2*t.fps)).some(r=>r.first===s.first));
+ }
+ let first=Buffer.from(polity.vertices,'base64').length/8;
+ const departures=t.shots.filter(s=>s.category==='南北战争');
+ assert.equal(departures.length,11);
+ // The old owner's stencil must not contribute a second flash. Other
+ // changes can overlap this interval, notably Kansas before Texas.
+ const bordersOnly=compileFlashes({...field(t.startDate),transfers:[]},{periods,states:{}});
+ const draw=createDepartureEffect({periods,states});
+ const oldPath=globalThis.Path2D;
+ globalThis.Path2D=class {
+  area=0;vertices=0;
+  moveTo(x,y){this.start=this.last=[x,y];this.vertices++;}
+  lineTo(x,y){this.area+=this.last[0]*y-this.last[1]*x;this.last=[x,y];this.vertices++;}
+  closePath(){this.lineTo(...this.start);}
+ };
+ try{
+  for(const s of departures){
+   const at=s.start;
+   assert.ok(journeyAt(t,(at-1)/t.fps).date<s.date);
+   assert.equal(journeyAt(t,at/t.fps).date,s.date);
+   const raw=Buffer.from(periods.find(p=>p.start===s.date).lossMesh,'base64');
+   const points=new Float32Array(raw.buffer,raw.byteOffset,raw.length/4);
+   let area=0;
+   for(let i=0;i<points.length;i+=2){
+    const j=i%6===4?i-4:i+2;
+    area+=points[i]*points[j+1]-points[i+1]*points[j];
+   }
+   function sample(n,regionFill=true){
+    const cue=journeyAt(t,(at+n)/t.fps);
+    let alpha=0;
+    draw({state:{regionFill,politySubdivision:field(cue.date)},project:p=>p,
+     ctx:{save(){},restore(){},fill(path){
+      assert.ok(path.vertices<points.length/2);
+      assert.ok(Math.abs(path.area-area)<Math.abs(area)*1e-8,s.date);
+      assert.equal(this.fillStyle,'white');
+      alpha=this.globalAlpha;
+     }}},t,cue);
+    return alpha;
+   }
+   const rise=Math.round(.24*t.fps),end=Math.round(1.2*t.fps)-rise;
+   assert.equal(sample(0,false),0);
+   assert.equal(sample(-rise-1),0);
+   assert.ok(sample(-rise)>0&&sample(-rise)<sample(-2));
+   assert.equal(sample(-1),1);
+   assert.equal(sample(0),1);
+   assert.ok(sample(6)<1&&sample(6)>sample(18)&&sample(18)>0);
+   assert.equal(sample(end),0);
+   assert.equal(sample(-1),1);
+   for(let n=-Math.round(1.2*t.fps);n<=Math.round(1.2*t.fps);n++){
+    assert.equal(bordersOnly(t,journeyAt(t,(at+n)/t.fps)),undefined,s.date+' '+n);
+   }
+  }
+ }finally{
+  if(oldPath===undefined)delete globalThis.Path2D;else globalThis.Path2D=oldPath;
+ }
+ for(const item of periods){
+  if(departures.some(s=>s.date===item.start))continue;
+  for(const [mesh,n] of [[item.mesh,0],[item.lossMesh,-1]]){
+   if(!mesh)continue;
+   assert.ok(lit(item.start,n).some(s=>s.first===first),item.start);
+   first+=Buffer.from(mesh,'base64').length/8;
+  }
+ }
+ for(const [day,mesh] of Object.entries(states)){
+  assert.ok(lit(day).some(s=>s.first===first),day);
+  first+=Buffer.from(mesh,'base64').length/8;
+ }
+ const active=lit('1795-08-03');
+ assert.equal(active.length,17);
+ assert.ok(lit('1795-08-03',20).every(s=>s.ink.alpha>0&&s.ink.alpha<1));
+ assert.equal(lit('1795-08-03',36).length,0);
+ assert.deepEqual(lit('1795-08-03'),active);
+ assert.ok(!field('1795-08-03').spans.some(s=>s.over));
+});
+
+test('MODE-HISTORY-014 separates dated cessions, reservations, unratified entries and reference areas',async()=>{
+ const {landChanges,visibleChanges}=await loadTs('../viewer/north-america.ts');
+ const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-正片/1-美国西进/project.json',import.meta.url),'utf8')));
+ assert.equal(payload.landView,'changes');
+ const cessions=parseHistoricalTimeline({...payload,landView:'cessions'});
+ const active=await historicalVideoMode.prepare(cessions,{layers:{events:true,population:true,regionFill:false}});
+ assert.deepEqual(active.persistedView.layers,{eventOverlay:true,populationOverlay:true,regionFill:false});
+ assert.ok(active.fingerprint.files.some(p=>p.endsWith('north-america-history.json')));
+ assert.throws(()=>parseHistoricalTimeline({...payload,landView:'modern'}),/北美土地专题/);
+ const rows=landChanges([
+  {id:'R449',kind:'us',events:[{date:'1878-06-18',kind:'cession'},{date:'1864-05-05',kind:'reserve',until:'1878-06-18'}]},
+  {id:'test',kind:'us',events:[{date:'1878-06-18',kind:'unratified'},{date:'1878-06-19',kind:'record'}]},
+  {id:'reference',kind:'homeland',start:'1500-01-01',until:'2001-01-01'},
+  {id:'area',kind:'dispute',start:'1783-09-03',until:'1842-08-09'},
+  {id:'site',kind:'treaty_site',start:'1850-04-29',until:'1850-04-30'},
+ ]);
+ const kinds=(date,view='changes')=>visibleChanges(rows,date,view).map(r=>r.kind);
+ assert.deepEqual(kinds('1842-08-08','frontiers'),['dispute']);
+ assert.deepEqual(kinds('1842-08-09','frontiers'),[]);
+ assert.deepEqual(kinds('1850-04-29','treaties'),['treaty_site']);
+ assert.deepEqual(kinds('1850-04-30','treaties'),[]);
+ assert.deepEqual(kinds('1878-06-17'),['reserve']);
+ assert.deepEqual(kinds('1878-06-17','cessions'),[]);
+ assert.deepEqual(kinds('1878-06-18','cessions'),['cession']);
+ assert.deepEqual(kinds('1878-06-18'),['cession','unratified']);
+ assert.deepEqual(kinds('1878-06-19'),['cession','record']);
+ assert.deepEqual(kinds('1878-06-20'),['cession']);
+ assert.deepEqual(kinds('1900-12-31','homelands'),['homeland']);
+ assert.deepEqual(kinds('1900-12-31','off'),[]);
+});
+
+test('MODE-HISTORY-015 MODE-HISTORY-016 applies the transfer date before state shading and reverses when scrubbing backwards',async()=>{
+ const {createLandLayer}=await loadTs('../viewer/north-america.ts');
+ const {compileControlField}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/control-field.ts');
+ const compilePolity=source=>compileControlField(payload.regionCountry,source);
+ const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-正片/1-美国西进/project.json',import.meta.url),'utf8')));
+ const spans=[
+  {code:'ga',start:'1788-01-02',until:'1901-01-01'},
+  {code:'oh',start:'1803-03-01',until:'1901-01-01'},
+  {id:'R7',until:'1790-08-07'},{id:'R11',until:'1795-08-03'},{id:'R598',until:'1877-02-28'},
+ ].map((s,i)=>({...s,first:i*3,count:3}));
+ const polity={origin:[0,0],spans,vertices:Buffer.alloc(spans.length*24).toString('base64')};
+ const field=compilePolity(polity);
+ function status(day){
+  return field(day).spans.map(({first,count})=>[first,count]);
+ }
+ assert.deepEqual(status('1790-08-06'),[[0,3],[6,9]]);
+ assert.deepEqual(status('1790-08-07'),[[0,3],[9,6]]);
+ assert.deepEqual(status('1795-08-03'),[[0,3],[12,3]]);
+ assert.deepEqual(status('1803-03-01'),[[0,6],[12,3]]);
+ assert.equal(field('1803-03-01'),field('1876-09-26'));
+ assert.deepEqual(status('1877-02-28'),[[0,6]]);
+ assert.deepEqual(status('1787-12-31'),[[6,9]]);
+ assert.equal(field('1787-12-31').vertices,field('1877-02-28').vertices);
+ const layer=createLandLayer({version:4,features:[{id:'R11',kind:'us',events:[{date:'1795-08-03',kind:'cession'}]}]});
+ // No canvas, country readback or projection should be needed during playback.
+ for(const view of ['changes','cessions'])layer.draw(null,null,1920,1080,'1803-03-01',view);
+ assert.throws(()=>compilePolity({...polity,vertices:''}),/分区数据不完整/);
+});
+
+test('MODE-HISTORY-028 keeps host fields, colours and labels intact outside a timed flash',async()=>{
+ const {createChangeOverlay}=await loadTs('../viewer/history-changes.ts');
+ const {historicalFrameView}=await loadTs('../viewer/render-layers.ts');
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {journeyAt}=await loadTs('../contracts/journey.ts');
+ const cue=journeyAt(t,0);
+ const frame={regionFill:true,administrativeLabels:true,polityPigments:{Canada:{rgb:[1,2,3]}},
+  provinceAtlas:{countryCode:'USA'},politySubdivision:{owner:t.regionCountry,vertices:new Float32Array(),spans:[]}};
+ const expected=structuredClone(frame);
+ const apply=createChangeOverlay({periods:[],states:{}});
+ for(const landView of ['changes','cessions','off','homelands','frontiers','treaties']){
+  apply(frame,{...t,landView},cue);
+  assert.deepEqual(frame,expected);
+ }
+ const layers={terrainPrediction:'local',height:false,landscape:true,economy:true,water:false,traffic:true,cities:false,
+  divides:true,regionFill:false,borders:true,events:false,population:true,ethnicity:true};
+ const cfg={mapStyle:'jade',blend:{water:.73,regionFill:.5},layers,historyDate:'1930-01-01',camera:{x:0,y:0,scale:1}};
+ const view=historicalFrameView(cfg);
+ assert.deepEqual(view.layers,layers);
+ assert.equal(view.mapStyle,cfg.mapStyle);
+ assert.deepEqual(view.blend,cfg.blend);
+ assert.equal(view.historyDate,undefined);
+ assert.equal(view.camera,undefined);
+ const legacy=historicalFrameView({layers:{waterOverlay:false,eventOverlay:true,events:false}});
+ assert.equal(legacy.layers.water,false);
+ assert.equal(legacy.layers.events,false);
+});
+
+test('MODE-HISTORY-041 keeps one afternoon sun for the entire mainland even when the land layer is hidden',async()=>{
+ const {historicalFilmLighting,historicalFrameView}=await loadTs('../viewer/render-layers.ts');
+ const {DEG,SOLAR_DECLINATION:d}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {footprintFile}=await loadTs('../host/history-shots.ts');
+ const periods=JSON.parse(await readFile(footprintFile,'utf8'))[t.direction.home];
+ const saved={globeLighting:'studio',sunLon:73,sunLonFromScene:true,layers:{regionFill:false,events:true}};
+ const light=historicalFilmLighting({...t,landView:'off'},t.shots[0].camera,periods);
+ const view={...historicalFrameView(saved),...light};
+ assert.equal(view.globeLighting,'solar');
+ assert.equal(view.sunLonFromScene,false);
+ assert.equal(saved.sunLon,73);
+ assert.deepEqual(view.layers,saved.layers);
+ assert.deepEqual(historicalFilmLighting(t,t.shots.at(-1).camera,periods),light);
+ const mainland=periods.filter(p=>p.start<=t.endDate&&p.until>t.startDate).flatMap(p=>p.outline);
+ const min=Math.min(...mainland.map(([x,y])=>Math.asin(Math.sin(y*DEG)*Math.sin(d)
+  +Math.cos(y*DEG)*Math.cos(d)*Math.cos((x-light.sunLon)*DEG))/DEG));
+ assert.ok(Math.abs(min-filmMinSunElevationDeg)<1e-6);
+ assert.ok(light.sunLon<Math.min(...mainland.map(([x])=>x)));
+});
+
+test('MODE-HISTORY-041 includes the last day, excludes expired borders and falls back to the photo dusk framing',async()=>{
+ const {historicalFilmLighting}=await loadTs('../viewer/render-layers.ts');
+ const {DEG,lonLatToMercator,sunsetLongitudeForView}=await loadTs('../src/globe-math.ts');
+ const camera={x:0,y:0,scale:1800},t={startDate:'1800-01-01',endDate:'1801-01-01',resolution:[1920,1080]};
+ const periods=[
+  {start:'1799-01-01',until:t.startDate,outline:[[35,10]]},
+  {start:t.startDate,until:t.endDate,outline:[[-85,35]]},
+  {start:t.endDate,until:'1802-01-01',outline:[[-72,25]]},
+  {start:'1802-01-01',until:'1803-01-01',outline:[[51,12]]},
+ ];
+ const rings=periods.slice(1,3).map(p=>p.outline.map(([lon,lat])=>{
+  const {x,y}=lonLatToMercator(lon*DEG,lat*DEG);
+  return [x,y];
+ }));
+ const expected=filmSunLongitude(rings.flat());
+ assert.ok(Math.abs(historicalFilmLighting(t,camera,periods).sunLon-expected)<1e-9);
+ const boundaries=[{from:t.startDate,until:t.endDate,territories:[{rings}]}];
+ assert.equal(historicalFilmLighting({...t,boundaries},camera).sunLon,expected);
+ assert.equal(historicalFilmLighting(t,camera).sunLon,sunsetLongitudeForView(camera,...t.resolution,.82*2-1));
+});
+
+test('MODE-HISTORY-013 frames the North American mainland, Arctic and island margins',async()=>{
+ const {frameHistoricalMap}=await loadTs('../viewer/entry.ts');
+ const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-正片/1-美国西进/project.json',import.meta.url),'utf8')));
+ const [width,height]=payload.resolution;
+ const {globe}=frameHistoricalMap(payload,width,height);
+ const frame=globe.frame(width,height);
+ for(const [lon,lat] of [[173,52],[-169,66],[-11.5,81],[-70,83],[-61,10],[-78,7.2],[-64.7,32.3],[-52.7,47.6]]){
+  const p=globe.projectLonLat(lon*Math.PI/180,lat*Math.PI/180,frame);
+  assert.ok(p.visible&&p.x>32&&p.x<width-32&&p.y>44&&p.y<height-44,JSON.stringify({lon,lat,p}));
+ }
+});
+
+test('MODE-HISTORY-013 extends water only into missing pixels around the North Pole',async()=>{
+ const {frameHistoricalMap}=await loadTs('../viewer/entry.ts');
+ const {extendArcticWater}=await loadTs('../viewer/render-layers.ts');
+ const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-正片/1-美国西进/project.json',import.meta.url),'utf8')));
+ const {globe}=frameHistoricalMap(payload,1920,1080);
+ const frame=globe.frame(1920,1080);
+ const pole=globe.projectLonLat(0,Math.PI/2,frame);
+ let writes=0;
+ const surface={width:960,height:540,getContext:()=>({
+  getImageData(x,y,width,height){
+   const at=4*((Math.floor(pole.y/2)-y)*width+Math.floor(pole.x/2)-x);
+   const data=new Uint8ClampedArray(width*height*4);
+   for(let i=0;i<data.length;i+=4)data.set([100,160,170,255],i);
+   data.set([0,0,0,255],0);
+   data.set([0,0,0,255,10,20,30,255],at);
+   return {at,data,width,height};
+  },
+  putImageData({at,data}){
+   writes++;
+   assert.deepEqual([...data.slice(0,4)],[0,0,0,255]);
+   assert.deepEqual([...data.slice(at,at+8)],[100,160,170,255,10,20,30,255]);
+  }
+ })};
+ extendArcticWater(surface,globe,frame);
+ assert.equal(writes,1);
 });
 
 test('MODE-HISTORY-004 stages explicit boundary periods and preserves empty production data',async()=>{
@@ -1694,14 +2361,15 @@ test('MODE-HISTORY-012 keeps sourced map events on their dated timeline and in t
  assert.deepEqual([declaration,yorktown],events.slice(0,2));
  assert.deepEqual(historicalTimelineEvents({...payload,events:[]},field.events),[]);
  assert.throws(()=>parseHistoricalEventField({schemaVersion:2,events}),/版本/);
- const timeline=parseHistoricalTimeline({...payload,events:[{...yorktown,until:'1781-11-03'},declaration]});
+ // Explicit event arrays on the original linear timeline retain the two-second display window.
+ const timeline=parseHistoricalTimeline({...payload,direction:undefined,duration:120,events:[{...yorktown,until:'1781-11-03'},declaration]});
  assert.deepEqual(historicalEventsAt(timeline,'1776-07-03'),[]);
  assert.deepEqual(historicalEventsAt(timeline,'1776-07-04'),[declaration]);
  assert.deepEqual(historicalEventsAt(timeline,'1781-10-18'),[]);
  assert.equal(historicalEventsAt(timeline,'1781-11-02')[0].id,yorktown.id);
  assert.deepEqual(historicalEventsAt(timeline,'1781-11-03'),[]);
  for(const [patch,message] of [
-  [{date:'1775-07-04'},/超出项目时间轴/],
+  [{date:'1775-04-18'},/超出项目时间轴/],
   [{until:yorktown.date},/结束日须晚于/],
   [{coordinates:[120,100]},/经纬度/],
   [{source:'javascript:alert(1)'},/HTTPS/],
@@ -1716,6 +2384,31 @@ test('MODE-HISTORY-012 keeps sourced map events on their dated timeline and in t
  const prepared=await historicalVideoMode.prepare(timeline,null);
  const file=await prepared.stage(dir);
  assert.deepEqual(JSON.parse(await readFile(join(dir,file),'utf8')).events,timeline.events);
+});
+
+test('MODE-HISTORY-019 matches an inspector parcel by ID only on the relevant row and retains its group title',async()=>{
+ const {parcelEvent}=await loadTs('../viewer/north-america.ts');
+ const field=parseHistoricalEventField({schemaVersion:1,events:[{
+  id:'westward-land-r24',date:'1795-08-03',title:'R24 芝加哥河口',groupTitle:'格林维尔条约 · {count}块',
+  description:'芝加哥河口',coordinates:[-87.67,41.86],source:'https://www.loc.gov/item/13023487/',
+ }]});
+ const byId=new Map(field.events.map(e=>[e.id,e]));
+ const row={kind:'cession',feature:{id:'R24',kind:'us'}};
+ assert.equal(parcelEvent(row,byId).groupTitle,'格林维尔条约 · {count}块');
+ assert.equal(parcelEvent({...row,kind:'reserve'},byId),undefined);
+ assert.equal(parcelEvent({...row,feature:{id:'R240',kind:'us'}},byId),undefined);
+});
+
+test('MODE-HISTORY-018 separates nearby shared events without changing anchors or unrelated labels',async()=>{
+ const {MapEventBoxLayer}=await loadTs('../src/viewer-runtime.ts');
+ const labels=[],ctx={save(){},restore(){},measureText:text=>({width:13*text.length}),
+  fillRect(){},strokeRect(){},fillText:(text,x,y)=>labels.push({text,x,y})};
+ const boxes=['黑脚族协议','贝尔克纳普堡协议','温泉购地','远处交接'].map((text,i)=>({text,x:i===3?400:90+i*10,y:20+i,alpha:1}));
+ const original=structuredClone(boxes);
+ new MapEventBoxLayer().draw(ctx,boxes,null,null,500,100,'1');
+ assert.deepEqual(boxes,original);
+ assert.deepEqual(labels.map(e=>e.text),boxes.map(e=>e.text));
+ assert.deepEqual(labels.map(e=>e.y),[20,48,76,23]);
 });
 
 test('MAP-TIMELINE-013 advances calendar months and retains each monthly event for five seconds',async()=>{
@@ -1873,4 +2566,197 @@ test('MAP-RELIEF-013 plans worldwide terrain and preserves nonblocking viewport 
    assert.ok(Math.abs(actual-expected)<1e-5,`Band-limited elevation at seam column ${x}`);
   }
  });
+});
+
+test('MODE-HISTORY-042 keeps US claims, negotiating lines, occupation and awards on independent dates',async()=>{
+ const {activeBorders}=await loadTs('../viewer/northern-borders.ts');
+ const {DATA}=await loadTs('../src/paths.ts');
+ const {version,features}=JSON.parse(await readFile(join(DATA,'区域场/westward-frontiers.json'),'utf8'));
+ assert.equal(version,1);
+ const names=(day,mode='changes')=>activeBorders(features,day,mode).map(r=>r.id.slice('us-border-'.length));
+ const has=(day,id,mode)=>names(day,mode).includes(id);
+ for(const r of features){
+  assert.ok(r.source.startsWith('https://')&&r.start<r.until&&r.geometry.coordinates.length);
+  assert.ok(activeBorders(features,r.start,'frontiers').includes(r),r.id);
+  assert.ok(!activeBorders(features,r.until,'frontiers').includes(r),r.id);
+ }
+ assert.ok(has('1783-09-03','maine-early')&&!has('1798-10-24','maine'));
+ assert.ok(has('1798-10-25','maine')&&has('1839-05-01','madawaska')&&has('1839-05-01','aroostook'));
+ assert.ok(!has('1842-08-09','maine')&&has('1842-08-09','maine-treaty'));
+ assert.ok(has('1818-10-20','open')&&!has('1818-10-20','polk'));
+ assert.ok(has('1827-08-06','rush')&&has('1844-09-20','calhoun'));
+ assert.ok(has('1845-07-20','polk')&&!has('1845-07-20','american-plan'));
+ assert.ok(has('1845-07-20','american-plan','frontiers')&&has('1845-07-20','british-plan','frontiers'));
+ assert.ok(!has('1845-08-30','american-plan','frontiers')&&has('1845-08-30','polk'));
+ const day=names('1846-06-14');
+ assert.ok(day.includes('polk')&&day.includes('open'));
+ assert.ok(!has('1846-06-15','polk')&&has('1846-06-15','islands'));
+ assert.ok(has('1859-07-27','us-camp')&&!has('1860-03-22','english-camp'));
+ assert.ok(has('1860-03-23','english-camp')&&has('1872-10-20','rosario'));
+ assert.ok(!has('1872-10-21','islands')&&has('1872-10-21','award'));
+ assert.ok(has('1872-11-24','english-camp')&&!has('1872-11-25','english-camp'));
+ assert.ok(has('1899-10-20','chilkoot')&&has('1899-10-20','white')&&has('1899-10-20','dalton'));
+ assert.deepEqual(day,names('1846-06-14'));
+ for(const mode of ['off','treaties','cessions','homelands'])assert.deepEqual(names('1845-07-20',mode),[]);
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const shot=id=>t.shots.find(s=>s.ids.includes('westward-'+id));
+ for(const id of ['st-croix','oregon-london','oregon-renewal','aroostook','oregon-basin','oregon-polk',
+  'oregon-offer','oregon-withdrawal','san-juan-channels','pig-war','san-juan-camps','washington-arbitration','lynn-canal']){
+  assert.ok(shot(id)?.entry&&shot(id).category!=='领土交接',id);
+ }
+ assert.match(shot('san-juan').entry.detail,/依据《华盛顿条约》/);
+ assert.match(shot('oregon-withdrawal').entry.detail,/54度40分/);
+ assert.ok(!t.shots.some(s=>s.entry?.detail?.includes('否则开战')));
+});
+
+test('MODE-HISTORY-049 aligns inset edges with the loaded HUD and sidebar, clearing editor tools',async()=>{
+ const {insetLayout}=await loadTs('../viewer/inset.ts');
+ const {eventPanelLayout}=await loadTs('../viewer/history-caption.ts');
+ const {createCornerHud}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.ts');
+ const required=(value,expected)=>assert.ok(Math.abs(value-expected)<1e-6,[value,expected]);
+ const ctx=new Proxy({},{get:(target,key)=>target[key]??(()=>{})});
+ const canvas={style:{},getContext:()=>ctx,getAttribute(){},setAttribute(){}};
+ const left={style:{}},date={style:{}},logo={naturalWidth:0,naturalHeight:0};
+ const paint=createCornerHud(canvas,left,date,logo);
+ const rect=()=>({x:parseFloat(left.style.left),width:parseFloat(left.style.width)+parseFloat(date.style.width)});
+ const render=w=>paint(w,w,{scale:800},0,1845,0,'1845-08-30');
+ render(1920);
+ const before=rect().width;
+ Object.assign(logo,{naturalWidth:360,naturalHeight:340});
+ render(1920);
+ required(rect().width,before+44*360/340);
+ for(const [w,h] of [[1280,720],[1920,1080],[3840,2160]]){
+  render(w);
+  const hud=rect(),right=eventPanelLayout(w,h);
+  for(const [title,caption] of [[true,true],[true,false],[false,false]]){
+   const box=insetLayout(w,h,title,caption,{hud});
+   required(box.x,hud.x);
+   required(box.x+432*box.scale,hud.x+hud.width);
+   required(box.y+box.cardHeight*box.scale,right.top+right.height);
+  }
+ }
+ render(1600);
+ const dock={top:417,right:396,bottom:918},hud=rect();
+ const stacked=insetLayout(1600,940,true,true,{hud,dock});
+ required(stacked.x,hud.x);
+ assert.ok(stacked.y>=75&&stacked.y+stacked.cardHeight*stacked.scale<dock.top);
+ const beside=insetLayout(1600,940,true,true,{hud,dock:{...dock,top:240}});
+ assert.ok(beside.x>dock.right);
+ required(beside.y+beside.cardHeight*beside.scale,dock.bottom);
+});
+
+test('MODE-HISTORY-046 photographs disputed areas on event dates with an independent map camera',async()=>{
+ const {historyInset}=await loadTs('../viewer/history-insets.ts');
+ const {stillFrame,stillCamera}=await loadTs('../viewer/inset.ts');
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const shots=t.shots.filter(s=>historyInset(s,'changes'));
+ assert.equal(shots.length,16);
+ const calls=[],map={renderer:{globe:{}},async seekHistoryDate(date){calls.push(date);},
+  async renderFrame(frame){calls.push(frame);return frame;}};
+ const camera=stillCamera(map,new AbortController().signal);
+ for(const shot of [...shots].reverse()){
+  const main={...shot.camera};
+  const {source}=historyInset(shot,'changes');
+  assert.equal(source.kind,'camera');
+  assert.equal(source.date,shot.date);
+  assert.equal(historyInset(shot,'off'),undefined);
+  assert.equal(historyInset(shot,'changes',[],false),undefined);
+  assert.deepEqual(historyInset(shot,'frontiers').source,source);
+  const frame=stillFrame(source,480);
+  assert.equal(frame.width,720);
+  assert.equal(frame.layers.events,false);
+  assert.ok(frame.layers.regionFill&&frame.globePitch>0);
+  assert.notDeepEqual(frame.camera,main);
+  await camera.renderAt(0,frame);
+  assert.deepEqual(calls.splice(0),[shot.date,frame]);
+  assert.deepEqual(shot.camera,main);
+ }
+ const find=id=>shots.find(s=>s.ids[0]==='westward-'+id);
+ assert.notEqual(historyInset(find('oregon'),'changes').source.heightKm,
+                 historyInset(find('oregon-polk'),'changes').source.heightKm);
+ assert.notEqual(historyInset(find('san-juan-camps'),'changes').source.bearing,0);
+});
+
+test('MODE-HISTORY-046 shares a single exposure, copies its pixels and reopens after project changes',async t=>{
+ const {createInsetLibrary}=await loadTs('../viewer/inset.ts');
+ const previous={document:globalThis.document,location:globalThis.location};
+ t.after(()=>{for(const [k,v] of Object.entries(previous))if(v===undefined)delete globalThis[k];else globalThis[k]=v;});
+ let opened=0,closed=0,shots=0;
+ const surface={};
+ globalThis.location={origin:'http://localhost'};
+ globalThis.document={body:{append(){opened++;}},createElement(kind){
+  if(kind==='iframe')return {style:{},setAttribute(){},remove(){closed++;},
+   contentWindow:{nomosRender:{async renderAt(_,frame){
+    shots++;return Object.assign(surface,{width:frame.width,height:frame.height,date:frame.photoDate});
+   }}}};
+  const copy={getContext:()=>({drawImage(canvas){copy.date=canvas.date;}})};
+  return copy;
+ }};
+ const controller=new AbortController();
+ const library=createInsetLibrary(controller.signal);
+ const picture=date=>library.prepare({title:'',source:{kind:'camera',date,lon:-123,lat:48,heightKm:78,pitch:14,bearing:0}},1080,{});
+ const [a,b]=await Promise.all([picture('1860-03-23'),picture('1860-03-23')]);
+ assert.equal(a.image,b.image);
+ await picture('1872-10-21');
+ assert.equal(a.image.date,'1860-03-23');
+ assert.equal((await picture('1860-03-23')).image,a.image);
+ assert.deepEqual([opened,closed,shots],[1,0,2]);
+ library.clear();
+ await picture('1860-03-23');
+ controller.abort();
+ assert.deepEqual([opened,closed,shots],[2,2,3]);
+});
+
+test('MODE-HISTORY-046 local images override one event, fit without cropping and cannot load URLs',async()=>{
+ const {historyInset}=await loadTs('../viewer/history-insets.ts');
+ const {drawInset,decodePicture}=await loadTs('../viewer/inset.ts');
+ const event='westward-aroostook',shot={ids:[event],date:'1839-02-27',phase:'read'};
+ const pictures=[{event,title:'资料图',src:'data:image/png;base64,AA=='}];
+ const item=historyInset(shot,'changes',pictures);
+ assert.equal(item.source.kind,'image');
+ assert.equal(historyInset(shot,'changes',[]).source.kind,'camera');
+ assert.equal(historyInset({...shot,ids:['other']},'changes',pictures),undefined);
+ assert.equal(historyInset({...shot,phase:'opening'},'changes',pictures),undefined);
+ const image={width:200,height:400},calls=[];
+ const ctx={save(){},restore(){},translate(){},scale(){},fillRect(){},strokeRect(){},fillText(){},
+  beginPath(){},moveTo(){},lineTo(){},stroke(){},drawImage(...args){calls.push(args);}};
+ drawInset(ctx,{...item,image},1920,1080);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0][0],image);
+ assert.deepEqual(calls[0].slice(-2),[128,256]);
+ await assert.rejects(decodePicture('https://example.org/picture.png'),/PNG/);
+ await assert.rejects(decodePicture('data:image/svg+xml;base64,AA=='),/PNG/);
+});
+
+test('MODE-HISTORY-043 northern claims belong to the host polity without extra main-map fills',async()=>{
+ const {DATA}=await loadTs('../src/paths.ts');
+ const {drawBorders}=await loadTs('../viewer/northern-borders.ts');
+ const read=async name=>JSON.parse(await readFile(join(DATA,'区域场',name+'.json'),'utf8'));
+ const {features}=await read('westward-frontiers');
+ const {owner,spans}=await read('polity-subdivision');
+ assert.equal(owner,'United States of America');
+ assert.equal(spans.filter(s=>s.id).length,388);
+ const claims=spans.filter(s=>s.claim);
+ assert.deepEqual(claims.map(s=>s.claim),['maine','rush','calhoun','polk','islands']);
+ for(const s of claims){
+  const record=features.find(r=>r.id==='us-border-'+s.claim);
+  assert.deepEqual([s.start,s.until,s.ink,s.priority],[record.start,record.until,'claimed',1]);
+  assert.ok(s.count>0&&!s.code&&!s.id);
+  const unexpected=()=>assert.fail('Main map repainted '+s.claim);
+  const ctx={save(){},restore(){},fill:unexpected,stroke:unexpected};
+  drawBorders(ctx,features,{},1920,1080,s.start,'changes',unexpected);
+  drawBorders(ctx,features.filter(r=>['claimed','shared'].includes(r.ink)),{},1920,1080,
+              s.start,'frontiers',unexpected);
+ }
+ const {records}=await read('province-history');
+ const maine=records.filter(r=>r.code==='ma'||r.code==='me')
+  .flatMap(r=>(r.temporary??[]).map(g=>[r.code,g.start,g.until]));
+ assert.deepEqual(maine,[['ma','1798-10-25','1804-12-31'],['ma','1804-12-31','1820-03-15'],
+                        ['me','1820-03-15','1842-08-09']]);
+ const {USA}=await read('history-footprints');
+ for(const s of claims.filter(s=>s.claim!=='islands')){
+  const gain=USA.find(p=>p.start===s.start);
+  assert.ok(gain?.mesh&&gain.gainKm2>0,s.claim);
+ }
+ for(const date of ['1842-08-09','1846-06-15'])assert.ok(USA.find(p=>p.start===date)?.lossMesh,date);
 });
