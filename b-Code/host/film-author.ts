@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {readMusicClip} from './music-clip.js';
 import {existsSync} from 'node:fs';
 import {coverFiles} from './film-cover.js';
 import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
@@ -355,13 +356,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    if(!draft.nationalGdp)throw Error(draft.gdpWarning||'请先核实经济轮全国 GDP');
    if(nextRound(draft.script))throw Error('请先完成十轮文案、九层标注和水文河长数据');
    const clipId=identifier(a.clipId);
-   const r=await fetch(NOMOS_RENDER_URL+'/host/music/'+clipId,{redirect:'error',signal:AbortSignal.timeout(30000)});
-   if(!r.ok||!r.headers.has('x-nomos-track'))throw Error('请先通过 nomos_music 试听，取得有效 clipId');
-   const start=Number(r.headers.get('x-nomos-start'));
-   const track=decodeURIComponent(r.headers.get('x-nomos-track')!);
-   if(!Number.isFinite(start)||start<0)throw Error('音乐起点无效');
-   const data=Buffer.from(await r.arrayBuffer());
-   if(!data.length)throw Error('音频为空');
+   const {data,track,start}=await readMusicClip(clipId);
    await writeFile(musicFile(clipId),data);
    draft.music={track,start,clipId};delete draft.output;
   }else if(action==='export'){

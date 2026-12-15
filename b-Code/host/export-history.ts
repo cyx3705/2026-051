@@ -1,4 +1,5 @@
 import {encodeVideo} from './encode-video.js';
+import {withHistoryMusic} from './music-clip.js';
 import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.js';
 import {NOMOS_RENDER_URL} from '../src/paths.js';
 import type {VideoRenderAPI,FrameConfig} from '../src/engine-types.js';
@@ -6,7 +7,7 @@ import {parseHistoricalProject} from '../contracts/project.js';
 import {resolveHistory} from './history-shots.js';
 
 type Player=Window & {nomosRender:VideoRenderAPI};
-export async function exportHistory(input:{project:unknown;view:FrameConfig;slice?:{eventId:string;seconds:number}},signal:AbortSignal,progress:(fraction:number)=>void){
+export async function exportHistory(input:{project:unknown;view:FrameConfig;musicClipId?:string;slice?:{eventId:string;seconds:number}},signal:AbortSignal,progress:(fraction:number)=>void){
  const project=parseHistoricalProject(input.project);
  const {payload}=project;
  await resolveHistory(payload);
@@ -20,9 +21,9 @@ export async function exportHistory(input:{project:unknown;view:FrameConfig;slic
   duration=Math.min(seconds,payload.duration-startFrame/fps);
  }
  const appearance=await readRenderAppearance(NOMOS_RENDER_URL,signal,input.view);
- return encodeVideo({width,height,duration,fps,appearance,startFrame,frameFormat:payload.shots?'jpeg':'png',path:'/?render=1&mode=historical-map',
+ return withHistoryMusic(input.musicClipId,startFrame/fps,signal,music=>encodeVideo({width,height,duration,fps,appearance,startFrame,music,frameFormat:payload.shots?'jpeg':'png',path:'/?render=1&mode=historical-map',
   filename:'historical-map-'+Date.now()+'.mp4',
   prepare:page=>page.evaluate(({project,config})=>(window as unknown as Player).nomosRender.loadVideoProject(project,config),
     {project,config:{...input.view,...appearance,width,height,fps}}),
- },signal,progress);
+ },signal,progress));
 }

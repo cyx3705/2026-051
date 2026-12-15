@@ -20,6 +20,34 @@ const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,check
 const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
 const {rankCities,urbanOwners,preserveCityNames}=await loadTs('../host/film-cities.ts');
 const {photoWorkers,streamPhotoFrames}=await loadTs('../host/film-frames.ts');
+test('MODE-HISTORY-053 only confirmed host clips supply audio, including the looping slice offset',async t=>{
+ const {withHistoryMusic}=await loadTs('../host/music-clip.ts');
+ const signal=new AbortController().signal;
+ const id='12345678-1234-1234-1234-123456789abc';
+ const request=t.mock.method(globalThis,'fetch',async url=>{
+  assert.ok(url.endsWith('/host/music/'+id));
+  return new Response('whole track',{headers:{'x-nomos-track':'a.mp3','x-nomos-start':'8.5','x-nomos-duration':'10'}});
+ });
+ const play=(clip,offset,render)=>withHistoryMusic(clip,offset,signal,render);
+ assert.equal(await play(undefined,0,async music=>music),undefined);
+ await assert.rejects(play('../a.mp3',0,assert.fail),/试听编号/);
+ assert.equal(request.mock.callCount(),0);
+ let path;
+ assert.equal(await play(id,0,async music=>{
+  path=music.file;
+  assert.equal(await readFile(path,'utf8'),'whole track');
+  return music.start;
+ }),8.5);
+ await assert.rejects(readFile(path),{code:'ENOENT'});
+ await assert.rejects(play(id,23,async music=>{
+  path=music.file;
+  assert.equal(music.start,1.5);
+  throw Error('cancelled');
+ }),/cancelled/);
+ await assert.rejects(readFile(path),{code:'ENOENT'});
+ request.mock.mockImplementation(async()=>new Response(null,{status:404}));
+ await assert.rejects(play(id,0,assert.fail),/失效/);
+});
 const {gridRows,selectionRows,areaPercentages}=await loadTs('../host/film-grid.ts');
 const {integrate}=await loadTs('../host/film-economy.ts');
 const {measureTerrain,terrainKind,rankArea}=await loadTs('../host/film-terrain.ts');

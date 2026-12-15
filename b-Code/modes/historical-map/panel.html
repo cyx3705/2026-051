@@ -68,6 +68,19 @@
    </div>
    <p role="status"></p>
   </details>
+  <details data-history-music>
+   <summary>视频配乐</summary>
+   <input type="search" aria-label="搜索曲库" placeholder="搜索曲名、国家或三字码">
+   <select aria-label="曲目" size="5"></select>
+   <label>起点（秒）<input type="number" min="0" step="0.1" required value="0"></label>
+   <div class="history-actions">
+    <button type="button" data-listen disabled>试听 30 秒</button>
+    <button type="button" data-apply disabled>添加配乐</button>
+   </div>
+   <audio controls hidden aria-label="配乐试听"></audio>
+   <p role="status"></p>
+  </details>
+  <div data-history-track hidden><span></span><button type="button">移除配乐</button></div>
   <input type="range" min="0" step="0.01" aria-label="历史项目时间轴" data-history-seek>
   <div class="history-actions"><button type="button" data-history-play>播放</button><button type="button" data-history-export>导出视频</button></div>
   <details data-clip-control hidden>

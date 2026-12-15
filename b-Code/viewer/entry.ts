@@ -4,6 +4,7 @@ import {historyInset} from './history-insets.js';
 import {drawJourney} from './history-caption.js';
 import {prepareSidebar,projectSidebar} from './sidebar-assets.js';
 import {mountSidebar,restoreSidebar} from './sidebar-editor.js';
+import {mountHistoryMusic} from './history-music.js';
 import type {FrameConfig,VideoRenderAPI,ViewSettings} from '../src/engine-types.js';
 import {DEG,GlobeCamera,lonLatToMercator} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX, normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
@@ -151,7 +152,8 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
   range.setAttribute('aria-valuetext',date);
   if(publish)options.dateChanged(date,playback,journeyAt(options.project.payload,time));
  }
- function pause(){cancelAnimationFrame(frame);frame=0;started=undefined;play.textContent='播放';}
+ const music=mountHistoryMusic(panel,controller.signal,pause);
+ function pause(){cancelAnimationFrame(frame);frame=0;started=undefined;play.textContent='播放';music.pause();}
  mountSidebar(panel,options.project.payload,options.originalSidebar,controller.signal,
   ()=>{options.pauseMapTimeline();pause();},()=>time,seek);
  function syncDate(date:string){
@@ -172,6 +174,7 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
   if(frame){pause();return;}
   options.pauseMapTimeline();
   if(time>=duration)seek(0);
+  music.play(time);
   play.textContent='暂停';frame=requestAnimationFrame(tick);
  };
  range.oninput=()=>{options.pauseMapTimeline();pause();seek(Number(range.value));};
@@ -199,7 +202,7 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
    clipButton.disabled=true;
    if(options.project.payload.terrainPrediction&&!options.project.payload.shots)view.camera=options.currentCamera?.(options.project.payload.resolution);
    const response=await options.fetch(westwardProjectEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({project:{...options.project,payload},view,slice}),signal:controller.signal});
+    body:JSON.stringify({project:{...options.project,payload},view,slice,musicClipId:music.clipId()}),signal:controller.signal});
    if(!response.ok)throw Error((await response.json()).error||'无法提交导出');
    const reader=response.body!.pipeThrough(new TextDecoderStream()).getReader();
    let pending='';
