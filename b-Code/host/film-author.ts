@@ -56,8 +56,8 @@ const jobs=new Map<string,Job>();
 const busy=new Set<string>();
 export const filmBusy=()=>jobs.size>0;
 const folder=(id:string)=>join(root,identifier(id));
-const referenceLayout='unpainted-059';
-const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v6':referenceLayout;
+const referenceLayout='event-focus-063';
+const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v9':referenceLayout;
 async function prepareRegions(scene:PhotoFilmScene,draft:Draft,dir:string,signal:AbortSignal){
  draft.edited=editedSubject(scene);
  scene.diplomacyMap=(await diplomaticAtlas(scene,NOMOS_RENDER_URL,signal)).discover();
@@ -267,7 +267,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(failure&&action==='status')throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
   const draft:Draft=await load(file);
   const usa=!draft.edited&&usCensusArea(draft.country);
-  const needsCensusReview=usa&&!/^us-tracts-2020-v[1-6]$/.test(draft.referenceLayout??'');
+  const needsCensusReview=usa&&!/^us-tracts-2020-v[1-9]$/.test(draft.referenceLayout??'');
   if(needsCensusReview){
    // Preserve old text and markers. Review the updated distribution before exporting.
    if(action!=='read'&&action!=='status')throw Error('请先 read 民族轮，按 2020 普查小区核对原稿');
@@ -316,9 +316,9 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
     if(key==='diplomacy'){
      if(!scene.diplomacyMap)throw Error('请先 read 外交轮，刷新周边国家');
      const regional=diplomaticCamera(scene,filmCamera(scene.rings));
-     checkMarkerView(scene.rings,points,regional,diplomaticBearing);
+     checkMarkerView(scene.rings,points,regional,diplomaticBearing,draft.nationalArea?.areaKm2);
      (await diplomaticAtlas(scene,NOMOS_RENDER_URL,AbortSignal.timeout(30000))).check(points,scene.diplomacyMap);
-    }else checkMarkerView(scene.rings,points);
+    }else checkMarkerView(scene.rings,points,undefined,0,draft.nationalArea?.areaKm2);
    }
    const note=authorNote(a.notes);
    if(a.gdpUsd!==undefined){

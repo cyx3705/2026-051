@@ -1,5 +1,7 @@
 import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/nomos-map.js';
+import type {CityStamp} from '../../../2026-052-NomosCore/b-code-图引擎/src/city-surface.js';
+import {chapterBlend} from '../contracts/photo-video.js';
 import {DEG,GlobeCamera,GlobeEyeAdaptation,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
@@ -8,9 +10,28 @@ import {drawDiplomaticChart,drawNeighbors} from './diplomacy.js';
 import {photoMap} from './photo-map.js';
 import {loadPhotoCities,applyPhotoCities} from './photo-capitals.js';
 import {photoOwnership} from '../contracts/country-photo.js';
-import {colorEthnicChart,selectContext,photoFilm,filmColumn,filmMapLeft,stages,chapters,filmLayers,layerNames,diplomaticBearing,diplomaticCamera,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type CityStats,type RegionalEconomy,type Stage} from '../contracts/photo-video.js';
+import {colorEthnicChart,selectContext,photoFilm,filmColumn,filmMapLeft,stages,chapters,filmLayers,filmBackdropLayers,layerNames,diplomaticBearing,diplomaticCamera,filmCamera,filmTimeline,filmFrame,filmTrack,filmSunLongitude,type PhotoFilmScene,type FilmCity,type CountryProfile,type CityStats,type RegionalEconomy,type Stage} from '../contracts/photo-video.js';
 
 const {width:w,height:h}=photoFilm;
+// Restore colour separation after the print preset, before any names or cards.
+// Keep the treatment local to the final boundary, including transferred land.
+const subjectFilters:Partial<Record<Stage,string>>={
+ terrain:'contrast(1.12)',water:'saturate(.68) contrast(1.06)',
+ landscape:'saturate(1.5)',divisions:'contrast(1.28) saturate(.78)',
+ population:'saturate(1.75) contrast(1.13)',ethnicity:'saturate(1.6) contrast(1.08)',
+ economy:'saturate(1.38) contrast(1.14)',
+};
+function drawSubject(ctx:CanvasRenderingContext2D,boundary:Path2D,source:CanvasImageSource,stage:Stage,ink?:HTMLCanvasElement){
+ ctx.save();
+ ctx.clip(boundary,'evenodd');
+ ctx.filter=subjectFilters[stage]??'none';
+ ctx.drawImage(source,0,0);
+ if(ink){
+  ctx.filter='none';
+  ctx.drawImage(ink,0,0);
+ }
+ ctx.restore();
+}
 // Match the viewer's settled exposure at each pose, independent of render order and speed.
 function meterShot(pose:GlobeFrame){
  new GlobeEyeAdaptation().update(pose,0);
@@ -408,8 +429,8 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
    if(f.previous!=='complete')title(f.previous,57-64*f.textOpacity,f.previousOpacity);
    title(f.stage,57+64*(1-f.textOpacity),f.textOpacity);
   }else{
-   const before=f.previous==='blank'||f.previous==='complete'?null:p.chapters[f.previous];
-   const after=f.stage==='complete'||f.stage==='blank'?null:p.chapters[f.stage];
+   const before=f.previous==='blank'||f.previous==='complete'||f.previous==='polity'?null:p.chapters[f.previous];
+   const after=f.stage==='complete'||f.stage==='blank'||f.stage==='polity'?null:p.chapters[f.stage];
    const oldHeight=before?chapterHeight(f.previous,before):height;
    const newHeight=after?chapterHeight(f.stage,after):oldHeight;
    height=oldHeight+(newHeight-oldHeight)*f.resize;
@@ -452,18 +473,30 @@ function sweep(ctx:CanvasRenderingContext2D,outline:Path2D,from:number,to:number
 }
 
 const markerHeight=164,markerGap=48;
+// Use a common world anchor for both layouts. Only opacity changes during
+// a handoff: projecting two rasterised frames would leave doubled text.
+export function mixStamps(a:CityStamp[],b:CityStamp[],t:number){
+ const fade=t*t*(3-2*t);
+ const stamps=new Map<string,CityStamp>();
+ for(const [rows,weight] of [[a,1-fade],[b,fade]] as const){
+  if(!weight)continue;
+  for(const stamp of rows){
+   const key=stamp.x+','+stamp.y;
+   const old=stamps.get(key);
+   if(old)old.alpha+=stamp.alpha*weight;
+   else stamps.set(key,{...stamp,alpha:stamp.alpha*weight});
+  }
+ }
+ return [...stamps.values()];
+}
 const markerNameFont=nomosFont(37,600),markerDetailFont=nomosFont(29);
-function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame>,globe:GlobeCamera,pose:GlobeFrame){
+export function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame>,globe:GlobeCamera,pose:GlobeFrame){
  const focus=f.focus;
  if(!focus?.point||!focus.opacity||f.stage==='complete')return;
- const target=globe.projectLonLat(focus.point.lon*DEG,focus.point.lat*DEG,pose);
- if(!target.visible)return;
- // A distant next stop can be outside the current zoom or under the caption cards.
- // Point towards it from the edge until the actual site comes into view.
- const top=-markerHeight-markerGap;
- const p={x:Math.max(filmMapLeft+30,Math.min(w-40,target.x)),y:Math.max(36-top,Math.min(h-40,target.y))};
- const dx=target.x-p.x,dy=target.y-p.y;
- const angle=dx||dy?Math.atan2(dy,dx):undefined;
+ // The card precedes the move. Only the map pin follows the projection:
+ // an off-screen destination must never be drawn at a false location.
+ const p=globe.projectLonLat(focus.point.lon*DEG,focus.point.lat*DEG,pose);
+ const onMap=p.visible&&p.x>filmMapLeft&&p.x<w&&p.y>=0&&p.y<h;
  const title=layerNames[focus.layer]+'  '+(focus.index+1)+' / '+focus.count;
  const {name,detail}=focus.point;
  ctx.save();
@@ -472,18 +505,25 @@ function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame
  ctx.font=markerDetailFont;
  const width=Math.min(720,Math.max(230,Math.ceil(Math.max(nameWidth,ctx.measureText(detail).width))+58));
  ctx.restore();
- const left=Math.min(62,w-40-width-p.x);
- return {p,title,width,name,detail,opacity:focus.opacity,left,top,angle};
+ const left=Math.min((filmMapLeft+w)/2+62,w-40-width)-p.x;
+ const top=h*.55-markerHeight-markerGap-p.y;
+ return {p,title,width,name,detail,opacity:focus.opacity,left,top,onMap};
 }
 function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<typeof markerLayout>>){
- const {p,title,width,name,detail,opacity,left,top,angle}=marker;
+ const {p,title,width,name,detail,opacity,left,top,onMap}=marker;
  ctx.save();
  ctx.globalAlpha=opacity;
  ctx.translate(p.x,p.y);
  ctx.font=markerNameFont;
  ctx.shadowColor='rgba(10,18,14,.58)';ctx.shadowBlur=14;
  ctx.strokeStyle='#fff2c8';ctx.lineWidth=4;
- ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.max(left+18,Math.min(left+width-18,0)),top+markerHeight);ctx.stroke();
+ if(onMap){
+  const x=Math.max(left+18,Math.min(left+width-18,0)),y=top+markerHeight;
+  ctx.save();
+  ctx.globalAlpha*=Math.max(0,Math.min(1,(340-Math.hypot(x,y))/200,-y/32));
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(x,y);ctx.stroke();
+  ctx.restore();
+ }
  ctx.fillStyle='#253b34';
  ctx.fillRect(left,top,width,markerHeight);
  ctx.shadowBlur=0;
@@ -492,20 +532,39 @@ function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<t
  ctx.fillStyle='#fff9e8';ctx.fillText(name,left+27,top+77,width-54);
  ctx.font=markerDetailFont;ctx.fillStyle='#e2ece2';ctx.fillText(detail,left+27,top+126,width-54);
  ctx.font=nomosFont(24);ctx.fillStyle='#efd398';ctx.fillText(title,left+27,top+30);
- ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);
- ctx.fillStyle='#9b3925';ctx.fill();ctx.strokeStyle='#fff4d0';ctx.lineWidth=5;ctx.stroke();
- ctx.beginPath();
- if(angle===undefined)ctx.arc(0,0,7,0,Math.PI*2);
- else{
-  ctx.rotate(angle);ctx.moveTo(14,0);ctx.lineTo(-8,10);ctx.lineTo(-8,-10);ctx.closePath();
+ if(onMap&&!(left<0&&left+width>0&&top<0&&top+markerHeight>0)){
+  ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);
+  ctx.fillStyle='#9b3925';ctx.fill();ctx.strokeStyle='#fff4d0';ctx.lineWidth=5;ctx.stroke();
+  ctx.beginPath();ctx.arc(0,0,7,0,Math.PI*2);
+  ctx.fillStyle='#fff4d0';ctx.fill();
  }
- ctx.fillStyle='#fff4d0';ctx.fill();
  ctx.restore();
 }
 
 async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only?:'diplomacy'){
  const {rings,displayQuality,profile}=scene;
  const {gpu,cities,state,globe}=map.renderer;
+ const ink=surface();
+ let lineFrame:typeof state|undefined;
+ // Re-use the exact frame's line coverage. Isolate administrative strokes
+ // from water before applying border ink to the subject.
+ function lineInk(stage:Stage){
+  if(!lineFrame||(stage!=='water'&&stage!=='divisions'))return;
+  const lines=map.renderer.getRecordLines();
+  if(stage==='divisions'){
+   if(!lineFrame.borders)return;
+   lines.draw(map.renderer.camera,{...lineFrame,waterOverlay:false},[w,h]);
+  }
+  const source=lines.canvas;
+  ink.save();
+  ink.clearRect(0,0,w,h);
+  ink.drawImage(source,0,0,w,h);
+  ink.globalCompositeOperation='source-in';
+  ink.fillStyle=stage==='water'?'#005582':'#48200f';
+  ink.fillRect(0,0,w,h);
+  ink.restore();
+  return ink.canvas;
+ }
  state.countryPaintMap=photoMap(scene.photoEdits);
  if(!gpu)throw Error('视频需要 WebGL2 地图渲染');
  const logo=new Image();logo.src='/logo.svg';
@@ -582,16 +641,16 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  const regional=diplomaticCamera(scene,camera);
  const relations=profile?.diplomacy??scene.diplomacyReference;
  const palette=scene.diplomacyMap&&diplomaticPalette(scene.diplomacyMap,scene.subjectId!,relations);
- async function render(layers:ReturnType<typeof filmLayers>,shot=settled){
+ async function render(layers:ReturnType<typeof filmLayers>,shot=settled,stage:Stage='complete'){
+  const diplomatic=stage==='diplomacy';
   signal.throwIfAborted();
-  const diplomatic=layers.regionFill;
   const removeMeter=map.prepareFrame(frame=>{
    if(frame.globeFrame)meterShot(frame.globeFrame);
-   // Core also runs its fill pass for ownership edits when regionFill is off.
-   // Keep the edited owners for border lines, but skip that pass in normal shots.
-   frame.externalTerritories=!diplomatic;
-   // The diplomatic pass lays out its own neighbour names on the edited map.
-   if(diplomatic&&scene.diplomacyMap)frame.administrativeLabels=false;
+   // Edits still supply border ownership on the unpainted subject pass.
+   frame.externalTerritories=!layers.regionFill;
+   frame.administrativeLabels=false;
+   if(frame.blend)frame.blend=chapterBlend(frame.blend,stage);
+   lineFrame=stage==='divisions'||stage==='water'?frame:undefined;
    if(diplomatic)Object.assign(frame,{countryOverrides:palette});
   });
   // Bearing lives on the globe itself, outside renderFrame's view settings.
@@ -615,20 +674,32 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    reference:()=>target.canvas.toDataURL('image/jpeg',.95).split(',')[1]};
  }
 
- // Keep the same unpainted backdrop through the intro, focus shots and outro.
+ // The two passes share the same pose and the edited outline. A transparent
+ // subject colour alone would reveal former owners under transferred regions.
  const standard=filmLayers('complete');
+ const surrounding=filmBackdropLayers();
  const output=await render(standard);
- const complete=surface();complete.drawImage(output,0,0);
  const pose=projection.frame(w,h,view.globeLighting,view.sunLon);
  meterShot(pose);
  // Draw labels last so text crossing the mask edge stays intact. Both sets share one globe pose.
  const allLabels=surface(),foreignLabels=surface();
- const cityState={...state,cities:true,globeFrame:pose};
+ const cityState={...state,cities:true,globeFrame:pose,exportMode:true,liveComposite:false,regionInteracting:false};
  cities.draw(allLabels,camera,cityState);
  const inside=(city:{x:number;y:number})=>{
   const p=globe.projectMercator(city.x,city.y,pose);
   return p.visible&&foreignLabels.isPointInPath(outline,p.x,p.y,'evenodd');
  };
+ function highlightCities(stamps:CityStamp[]){
+  for(const stamp of stamps){
+   if(!inside(stamp))continue;
+   const {canvas,w,h,anchorX,anchorY}=stamp.sprite;
+   const size=1.32;
+   stamp.sprite={canvas,w:w*size,h:h*size,anchorX:anchorX*size,anchorY:anchorY*size};
+   stamp.alpha=Math.min(1,stamp.alpha*1.55);
+  }
+  return stamps;
+ }
+ const highlighted=cities.surface?highlightCities(cities.snapshotStamps()):undefined;
  // Read the settled label layout before the foreign-only pass replaces it.
  const cityLabels:FilmCity[]=[];
  if(!profile){
@@ -642,18 +713,19 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  }
  cities.draw(foreignLabels,camera,cityState,{domain:outline,opacity:[0,1],group:city=>inside(city)?0:1});
  const base=surface();
- base.drawImage(await render({...standard,cities:false}),0,0);
- function snapshot(source:CanvasImageSource,showCities:boolean){
+ base.drawImage(await render(surrounding),0,0);
+ function snapshot(source:CanvasImageSource,stage:Stage){
   const ctx=surface();
   ctx.drawImage(base.canvas,0,0);
-  ctx.save();ctx.clip(outline,'evenodd');ctx.drawImage(source,0,0);ctx.restore();
-  ctx.drawImage(showCities?allLabels.canvas:foreignLabels.canvas,0,0);
+  drawSubject(ctx,outline,source,stage,lineInk(stage));
+  if(stage==='cities'&&highlighted)cities.drawStamps(ctx,highlighted,camera,pose);
+  else ctx.drawImage(filmLayers(stage).cities?allLabels.canvas:foreignLabels.canvas,0,0);
   return ctx.canvas;
  }
 
  const layers={} as Record<Stage,HTMLCanvasElement>;
  async function diplomaticFrame(target:CanvasRenderingContext2D,shot:typeof settled,marker?:Pin){
-  const source=await render(filmLayers('diplomacy'),shot);
+  const source=await render(filmLayers('diplomacy'),shot,'diplomacy');
   if(source!==target.canvas)target.drawImage(source,0,0);
   if(scene.diplomacyMap){
    projection.bearing=shot.bearing*DEG;
@@ -662,14 +734,13 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    drawNeighbors(target,projection,local,scene.diplomacyMap,relations,marker&&{
     left:marker.left+marker.p.x-10,right:marker.left+marker.p.x+marker.width+10,
     top:marker.top+marker.p.y-10,bottom:marker.top+marker.p.y+markerHeight+10,
-    x:marker.p.x,y:marker.p.y,opacity:marker.opacity
+    x:marker.onMap?marker.p.x:marker.left+marker.p.x,y:marker.onMap?marker.p.y:marker.top+marker.p.y+markerHeight,opacity:marker.opacity
    });
   }
   if(marker)drawMarker(target,marker);
  }
- layers.complete=complete.canvas;
  for(const stage of stages){
-  if(stage==='complete'||stage==='cities')continue;
+  if(stage==='complete')continue;
   if(stage==='diplomacy'){
    const target=surface();
    await diplomaticFrame(target,{...settled,camera:regional,bearing:diplomaticBearing});
@@ -677,8 +748,8 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    continue;
   }
   const flags=filmLayers(stage);
-  const source=await render({...flags,cities:false});
-  layers[stage]=snapshot(source,flags.cities);
+  const source=await render({...flags,cities:false},settled,stage);
+  layers[stage]=snapshot(source,stage);
   if(flags.ethnicity){
    const ethnic=layers[stage].getContext('2d')!;
    // Archived scenes predate the HEG anchors. Use the same projected mask
@@ -693,41 +764,79 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    if(profile?.ethnicity)colorEthnicChart(profile.ethnicity,scene);
    drawEthnicity(ethnic,scene,projection,pose,outline);
   }
-  if(stage==='economy')layers.cities=snapshot(source,true);
  }
+ // All clipped snapshots now have their own city pass. Reuse the painted
+ // backdrop for both ends of the film without redrawing the labels twice.
+ base.drawImage(allLabels.canvas,0,0);
+ layers.complete=base.canvas;
  const domestic=surface();
  if(profile)await diplomaticFrame(domestic,settled);
  const ctx=output.getContext('2d')!;
  const drawNotes=profile?noteRenderer(profile,flag):undefined;
  const timeline=profile?filmTimeline(profile.markers):undefined;
- const shotAt=timeline?filmTrack(camera,timeline,regional):undefined;
+ const shotAt=timeline?filmTrack(camera,timeline,regional,profile?.nationalArea?.areaKm2):undefined;
  const backdrop=surface();
- async function renderFocus(frame:ReturnType<typeof filmFrame>,shot:typeof settled){
+ // Workers render interleaved frames and can seek backwards. Resolve collisions
+ // at fixed quarter-second poses, never relative to the last frame rendered.
+ const sampleCamera=new GlobeCamera(),layouts=new Map<string,CityStamp[]>();
+ const foreign={domain:outline,opacity:[0,1] as [number,number],group:(city:{x:number;y:number}):0|1=>inside(city)?0:1};
+ function sampleLabels(tick:number,showAll:boolean){
+  const key=tick+':'+showAll;
+  const cached=layouts.get(key);
+  if(cached)return cached;
+  const shot=shotAt!(tick/4);
+  sampleCamera.pitch=shot.pitch*DEG;
+  sampleCamera.bearing=shot.bearing*DEG;
+  sampleCamera.syncFromMercator(shot.camera);
+  const f=sampleCamera.frame(w,h,view.globeLighting,view.sunLon);
+  meterShot(f);
+  backdrop.clearRect(0,0,w,h);
+  cities.draw(backdrop,shot.camera,{...cityState,globe:sampleCamera,globeFrame:f},showAll?undefined:foreign);
+  const stamps=cities.snapshotStamps();
+  if(layouts.size>=6)layouts.delete(layouts.keys().next().value!);
+  layouts.set(key,stamps);
+  return stamps;
+ }
+ function movingLabels(time:number,shot:typeof settled,local:GlobeFrame,stage:Stage,marker?:Pin){
+  const showAll=filmLayers(stage).cities;
+  if(!cities.surface){
+   cities.draw(ctx,shot.camera,{...cityState,globeFrame:local},showAll?undefined:foreign);
+   return;
+  }
+  const tick=Math.floor(time*4);
+  const stamps=mixStamps(sampleLabels(tick,showAll),sampleLabels(tick+1,showAll),time*4-tick);
+  if(stage==='cities')highlightCities(stamps);
+  if(marker&&showAll)for(const stamp of stamps){
+   const p=projection.projectMercator(stamp.x,stamp.y,local);
+   const x=p.x-marker.p.x,y=p.y-marker.p.y;
+   const pin=Math.max(Math.abs(x)-150,Math.abs(y)-60);
+   const title=Math.max(marker.left-155-x,x-marker.left-marker.width-45,marker.top-35-y,y-marker.top-markerHeight-35);
+   const gap=Math.max(0,Math.min(1,Math.min(pin,title)/70));
+   stamp.alpha*=1-marker.opacity*(1-gap*gap*(3-2*gap));
+  }
+  cities.drawStamps(ctx,stamps,shot.camera,local);
+ }
+ async function renderFocus(time:number,frame:ReturnType<typeof filmFrame>,shot:typeof settled){
+  projection.pitch=shot.pitch*DEG;
   projection.bearing=shot.bearing*DEG;
   projection.syncFromMercator(shot.camera);
   const local=projection.frame(w,h,view.globeLighting,view.sunLon);
   meterShot(local);
   const marker=markerLayout(ctx,frame,projection,local);
   if(frame.stage==='diplomacy')return diplomaticFrame(ctx,shot,marker);
+  if(frame.stage==='complete'){
+   await render(surrounding,shot);
+   movingLabels(time,shot,local,frame.stage);
+   return;
+  }
   const boundary=countryOutline(local);
   const flags=filmLayers(frame.stage);
   backdrop.clearRect(0,0,w,h);
-  backdrop.drawImage(await render({...standard,cities:false},shot),0,0);
-  const source=await render({...flags,cities:false},shot);
-  backdrop.save();backdrop.clip(boundary,'evenodd');backdrop.drawImage(source,0,0);backdrop.restore();
+  backdrop.drawImage(await render(surrounding,shot),0,0);
+  const source=await render({...flags,cities:false},shot,frame.stage);
+  drawSubject(backdrop,boundary,source,frame.stage,lineInk(frame.stage));
   ctx.drawImage(backdrop.canvas,0,0);
-  cities.draw(ctx,shot.camera,{...state,cities:true,globeFrame:local},flags.cities&&!marker?undefined:{
-   domain:boundary,opacity:[flags.cities&&marker?1-marker.opacity:0,1],group:city=>{
-    const p=projection.projectMercator(city.x,city.y,local);
-    if(!flags.cities)return p.visible&&ctx.isPointInPath(boundary,p.x,p.y,'evenodd')?0:1;
-    if(!marker||!p.visible)return 1;
-    // Leave room for the city's text on either side of its map anchor.
-    const dx=p.x-marker.p.x,dy=p.y-marker.p.y;
-    const nearPin=dy>=-94&&dy<52&&Math.abs(dx)<190;
-    const nearTitle=dy>=marker.top-32&&dy<marker.top+markerHeight+32&&dx>marker.left-165&&dx<marker.left+marker.width+165;
-    return nearPin||nearTitle?0:1;
-   },
-  });
+  movingLabels(time,shot,local,frame.stage,marker);
   if(flags.ethnicity)drawEthnicity(ctx,scene,projection,local,boundary,marker);
   if(marker)drawMarker(ctx,marker);
  }
@@ -738,15 +847,15 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   // Keep the thematic layer visible on the return after the last label fades.
   if(frame.diplomaticShot&&shot.camera!==camera){
    if(shot.camera===regional&&!frame.focus?.opacity)ctx.drawImage(layers.diplomacy,0,0);
-   else await renderFocus({...frame,stage:'diplomacy'},shot);
+   else await renderFocus(time,{...frame,stage:'diplomacy'},shot);
   }else if(frame.mode==='explain'&&!frame.diplomaticShot&&(shot.camera!==camera||frame.focus?.opacity)){
-   await renderFocus(frame,shot);
+   await renderFocus(time,frame,shot);
   }else if(frame.blend<1&&(frame.stage==='diplomacy'||frame.previous==='diplomacy')){
    // Fade at the domestic scale, without dissolving between different projections.
    ctx.drawImage(frame.previous==='diplomacy'?domestic.canvas:layers[frame.previous],0,0);
    ctx.save();ctx.globalAlpha=frame.blend;ctx.drawImage(frame.stage==='diplomacy'?domestic.canvas:layers[frame.stage],0,0);ctx.restore();
   }else if(shot.camera!==camera&&frame.mode!=='explain'){
-   await render(standard,shot);
+   await renderFocus(time,{...frame,stage:'complete'},shot);
   }else if(frame.blend===1){
    ctx.drawImage(frame.stage==='diplomacy'?domestic.canvas:layers[frame.stage],0,0);
   }else{

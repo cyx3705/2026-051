@@ -2,6 +2,7 @@ import type {Diplomacy,DiplomacyMap} from './diplomacy.js';
 import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import type {Camera,Point} from '../src/engine-types.js';
 import type {PhotoEdit} from './country-photo.js';
+import {blendLimits,type FieldBlend} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/field-blend.js';
 import {fitDeclarationOutlines} from '../src/globe-math.js';
 import {GlobeCamera,DEG,RAD,SOLAR_DECLINATION,mercatorToLonLat,lonLatToMercator,EARTH_R,wrapLon} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 
@@ -10,12 +11,17 @@ export const photoFilm={width:2560,height:1440,fps:60};
 export const filmColumn={x:37,width:920};
 export const filmMapLeft=filmColumn.x+filmColumn.width+25;
 
-// Keep ordinary footage unpainted. Diplomacy uses the relationship palette.
+// Chapter flags describe the subject inside its final outline. Diplomacy
+// replaces the whole frame with the relationship palette.
 export const chapters=['terrain','water','landscape','divisions','population','ethnicity','economy','cities','diplomacy'] as const;
-export const stages=['blank',...chapters,'complete'] as const;
+// The first sweep removes only domestic political colour. Diplomacy is a
+// full-frame map reserved for its own chapter, never an opening overlay.
+const peelStages=['polity',...chapters.filter(stage=>stage!=='diplomacy').reverse(),'blank'] as const;
+export const stages=['blank',...chapters,'polity','complete'] as const;
 export type Stage=typeof stages[number];
-export type Chapter=Exclude<Stage,'blank'|'complete'>;
+export type Chapter=typeof chapters[number];
 export const layerNames:Record<Exclude<Stage,'complete'>,string>={
+ polity:'政权',
  blank:'白地',terrain:'地形',water:'水文',landscape:'景观',economy:'经济',cities:'城市',diplomacy:'外交',divisions:'区划',population:'人口',ethnicity:'民族',
 };
 export function filmLayers(stage:Stage){
@@ -23,10 +29,34 @@ export function filmLayers(stage:Stage){
  const visible=(layer:Stage)=>at>=stages.indexOf(layer);
  return {
   height:visible('terrain'),water:visible('water'),landscape:visible('landscape'),
-  economy:stage==='economy'||stage==='cities',cities:stage==='cities'||stage==='complete',
-  borders:visible('divisions'),population:stage==='population',ethnicity:stage==='ethnicity',regionFill:stage==='diplomacy',
+  economy:stage==='economy'||stage==='cities',cities:stage==='cities'||stage==='complete'||stage==='polity',
+  borders:visible('divisions'),population:stage==='population',ethnicity:stage==='ethnicity',regionFill:stage==='complete'||stage==='diplomacy',
   traffic:false,divides:false,events:false,terrainPrediction:false as const,
  };
+}
+// Paint the surrounding map independently of the chapter being peeled.
+// City labels are composited once, after clipping the subject.
+export function filmBackdropLayers(){
+ return {...filmLayers('complete'),cities:false};
+}
+// Adjust the current subject pass only. Respect disabled layers and leave
+// the saved preset, the surrounding countries and the next chapter intact.
+const emphasis:Partial<Record<Stage,Partial<FieldBlend>>>={
+ terrain:{height:1.9},water:{water:2,height:.55},landscape:{landscape:2,water:.45,height:.65},
+ divisions:{borders:2,water:.3,landscape:.44,height:.42},
+ population:{population:2,borders:.23,water:.48,height:.45,landscape:.22},
+ ethnicity:{ethnicity:2,borders:.36,water:.4,height:.42,landscape:.26},
+ economy:{economy:2,borders:.24,water:.4,height:.5,landscape:.24},
+ cities:{cities:1.6,economy:.4,borders:.38,height:.7,landscape:.6},diplomacy:{regionFill:1.5,height:.55},
+};
+export function chapterBlend(blend:FieldBlend,stage:Stage){
+ const factors=emphasis[stage];
+ if(!factors)return blend;
+ const result={...blend};
+ for(const key of Object.keys(factors) as (keyof FieldBlend)[]){
+  result[key]=Math.min(blendLimits[key],blend[key]*factors[key]!);
+ }
+ return result;
 }
 export interface FilmCity {name:string;lon:number;lat:number}
 export interface CityStats {
@@ -148,7 +178,7 @@ export function colorEthnicChart(chart:EthnicChart,scene:PhotoFilmScene){
 const moveSeconds=3.5;
 const explainStart=moveSeconds+3.5;
 // Fit the reverse sweep into the opening, leaving time for blank before terrain.
-const peelFrames=Math.floor((explainStart-moveSeconds)*photoFilm.fps/(stages.length-1));
+const peelFrames=Math.floor((explainStart-moveSeconds)*photoFilm.fps/peelStages.length);
 
 // Signed distance to the terminator is Earth radius times solar elevation.
 export const filmMinSunElevationDeg=9;
@@ -207,11 +237,19 @@ type Cue={start:number;stage:Stage;duration:number;mode:'opening'|'peel'|'explai
 export const markerSeconds=4;
 export const diplomaticBearing=5;
 const mapFade=.5,widenSeconds=2.5,regionalHold=.5;
-const travelSeconds=2.5,returnSeconds=2.5,fadeSeconds=.25;
+const markerLead=.25,travelSeconds=2.5,returnSeconds=2.5,fadeSeconds=.25;
+// Use a linear measure of the final territory, not the extent of nearby
+// countries or outlying islands. Older drafts may have only an overview.
+export function markerZoom(areaKm2:number|undefined,overview:Camera){
+ const spanKm=areaKm2!==undefined&&Number.isFinite(areaKm2)&&areaKm2>0
+  ?Math.sqrt(areaKm2)
+  :overview.scale*photoFilm.height*Math.cos(mercatorToLonLat(overview.x,overview.y).lat)/1000*.65;
+ return 1.5+3.5*Math.min(1,spanKm/1000);
+}
 export function filmTimeline(markers:FilmMarkers){
  const cues:Cue[]=[
   {start:0,stage:'complete',duration:0,mode:'opening'},
-  ...stages.slice(0,-1).reverse().map((stage,i)=>({start:(moveSeconds*photoFilm.fps+peelFrames*i)/photoFilm.fps,stage,duration:stage==='blank'?.28:.3,mode:'peel' as const})),
+  ...peelStages.map((stage,i)=>({start:(moveSeconds*photoFilm.fps+peelFrames*i)/photoFilm.fps,stage,duration:stage==='blank'?.28:.3,mode:'peel' as const})),
  ];
  let start=explainStart;
  for(const stage of chapters){
@@ -231,7 +269,7 @@ function focusAt(points:FilmMarker[],time:number,layer:Chapter){
  if(index>=points.length)return;
  const phase=time-index*markerSeconds,remaining=markerSeconds-phase;
  // Fade out inside this event so the next point owns its entire interval.
- const opacity=ease(phase/.3)*ease(remaining/fadeSeconds);
+ const opacity=ease(phase/.2)*ease(remaining/fadeSeconds);
  const hold=phase>=travelSeconds&&remaining>fadeSeconds;
  return {layer,hold,index,point:points[index],count:points.length,opacity};
 }
@@ -246,14 +284,32 @@ export function diplomaticCamera(scene:PhotoFilmScene,base:Camera){
   return {...fit,scale:Math.max(fit.scale,base.scale)*1.24};
  }catch{return base;}
 }
-export function checkMarkerView(rings:Point[][],points:FilmMarker[],camera=filmCamera(rings),bearing=0){
- const globe=new GlobeCamera();
- globe.pitch=0;globe.bearing=bearing*DEG;globe.syncFromMercator(camera);
+// Target the middle of the unobstructed map, regardless of adjacent events.
+// Solve on the sphere so the diplomatic bearing and high latitudes use the same anchor.
+function eventCamera(point:Point,base:Camera,bearing:number,zoom:number){
  const {width,height}=photoFilm;
- const frame=globe.frame(width,height);
+ const camera={x:point[0],y:point[1],scale:Math.max(.05,base.scale/zoom)};
+ const globe=new GlobeCamera();
+ globe.pitch=0;globe.bearing=bearing*DEG;
+ for(let i=0;i<4;i++){
+  globe.syncFromMercator(camera);
+  const aim=globe.unproject((width+filmMapLeft)/2,height*.55,globe.frame(width,height));
+  if(!aim.hit)break;
+  camera.x+=wrapLon((point[0]-aim.x)/EARTH_R)*EARTH_R;
+  camera.y+=point[1]-aim.y;
+ }
+ return camera;
+}
+export function checkMarkerView(rings:Point[][],points:FilmMarker[],camera=filmCamera(rings),bearing=0,areaKm2?:number){
+ const zoom=markerZoom(areaKm2,bearing?filmCamera(rings):camera);
+ const globe=new GlobeCamera();
+ globe.pitch=0;globe.bearing=bearing*DEG;
+ const {width,height}=photoFilm;
  for(const point of points){
-  const p=globe.projectLonLat(point.lon*DEG,point.lat*DEG,frame);
-  if(!p.visible||p.x<0||p.x>=width||p.y<0||p.y>=height)throw Error(point.name+' 不在参考图内，请核对标注经纬度');
+  const {x,y}=lonLatToMercator(point.lon*DEG,point.lat*DEG);
+  globe.syncFromMercator(eventCamera([x,y],camera,bearing,zoom));
+  const p=globe.projectMercator(x,y,globe.frame(width,height));
+  if(!(p.visible&&p.x>filmMapLeft&&p.x<width&&p.y>0&&p.y<height))throw Error(point.name+' 无法取景，请核对标注经纬度');
  }
 }
 function ease(t:number){
@@ -261,10 +317,27 @@ function ease(t:number){
  return t*t*t*(10+t*(6*t-15));
 }
 
-// The event boundary is the motion cue. Do not delay it with a second tracking filter.
-// Bake the motion at video cadence so seeking or replaying a frame is deterministic.
-function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,frames:Camera[]){
- const {fps,width,height}=photoFilm;
+// Ramp velocity at either end of a pan and cruise through the middle.
+// Integrating the cosine ramp gives zero acceleration at both joins.
+function panProgress(t:number){
+ const ramp=.25;
+ if(t>1-ramp)return 1-panProgress(1-t);
+ if(t>=ramp)return (t-ramp/2)/(1-ramp);
+ return (t-ramp*Math.sin(Math.PI*t/ramp)/Math.PI)/(2*(1-ramp));
+}
+function fly(from:Camera,to:Camera,t:number,pullback=0){
+ if(t<=0)return from;
+ if(t>=1)return to;
+ const u=panProgress(t);
+ // Keep the pan path independent of the small, symmetric change in zoom.
+ // Scale is metres per pixel, so a 6% drop in magnification divides by .94.
+ const scale=from.scale+(to.scale-from.scale)*u;
+ const k=from.scale===to.scale?u:u*(from.scale+scale)/(from.scale+to.scale);
+ const zoom=1-pullback*Math.sin(Math.PI*t)**2;
+ return {x:from.x+(to.x-from.x)*k,y:from.y+(to.y-from.y)*k,scale:scale/zoom};
+}
+function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,frames:Camera[],bearing:number,zoom:number){
+ const {fps}=photoFilm;
  const stops=points.map((point,i)=>({
   ...lonLatToMercator(point.lon*DEG,point.lat*DEG),time:start+i*markerSeconds,
  }));
@@ -274,52 +347,26 @@ function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,fram
   const x=stops[i-1]?.x??base.x;
   stops[i].x=x+delta(x,stops[i].x);
  }
- // Share the framing with adjacent sites. Keep the focus in the open space right of the cards.
- const aims=stops.map((p,i)=>{
-  let dx=0,dy=0,span=0;
-  for(const other of [stops[i-1],stops[i+1]]){
-   if(!other)continue;
-   const x=other.x-p.x,y=other.y-p.y;
-   const d=Math.hypot(x,y);
-   const weight=Math.min(.19,height*base.scale*.072/Math.max(1,d));
-   dx+=x*weight;dy+=y*weight;
-   span=Math.max(span,d/(base.scale*height));
-  }
-  // Give more room to widely separated sites; don't zoom in and out for nearby stops.
-  const scale=base.scale/(1.68-.32*Math.min(1,span));
-  return {x:p.x+dx-filmMapLeft*.4*scale,y:p.y+dy,scale};
- });
- // Move immediately from rest with one ease-in/out curve for pan and zoom.
- // Shorter pans settle sooner. Zero endpoint velocities keep adjacent events continuous.
- const settled=end-.25;
+ const aims=stops.map(p=>eventCamera([p.x,p.y],base,bearing,zoom));
  const pullback=start+points.length*markerSeconds-fadeSeconds;
  for(let i=0;i<stops.length;i++){
   const from=aims[i-1]??base,to=aims[i],begin=stops[i].time;
-  const dx=to.x-from.x,dy=to.y-from.y;
-  const distance=Math.hypot(dx,dy)/(height*to.scale);
-  const travel=Math.min(travelSeconds,1.95+distance);
+  const distance=Math.hypot(to.x-from.x,to.y-from.y);
+  const reduction=i===0?0:.06*Math.min(1,distance/(1.5*photoFilm.height*from.scale));
   const until=stops[i+1]?.time??pullback;
-  // Keep the exact overview at the first cue, including its identity for the renderer.
-  for(let frame=Math.round(begin*fps)+(i===0?1:0);frame<until*fps;frame++){
-   const t=Math.min(1,(frame/fps-begin)/travel);
-   const progress=(t*(2-t))**2;
-   frames[frame]=t===1?to:{
-    x:from.x+dx*progress,y:from.y+dy*progress,
-    scale:from.scale*(to.scale/from.scale)**progress,
-   };
+  for(let frame=Math.round(begin*fps);frame<until*fps;frame++){
+   frames[frame]=fly(from,to,(frame/fps-begin-markerLead)/(travelSeconds-markerLead),reduction);
   }
  }
- // Start pulling back with the last fade. Position and scale move together.
  const last=aims[aims.length-1];
- for(let frame=Math.round(pullback*fps);frame<settled*fps;frame++){
-  const out=ease((frame/fps-pullback)/(settled-pullback));
-  const scale=last.scale*(base.scale/last.scale)**out;
-  const k=(scale-last.scale)/(base.scale-last.scale);
-  frames[frame]={x:last.x+delta(last.x,base.x)*k,y:last.y+(base.y-last.y)*k,scale};
+ const target={...base,x:last.x+delta(last.x,base.x)};
+ for(let frame=Math.round(pullback*fps);frame<(end-.25)*fps;frame++){
+  frames[frame]=fly(last,target,(frame/fps-pullback)/(end-.25-pullback));
  }
 }
 
-export function filmTrack(base:Camera,timeline:Timeline,regional=base){
+export function filmTrack(base:Camera,timeline:Timeline,regional=base,areaKm2?:number){
+ const zoom=markerZoom(areaKm2,base);
  const {fps}=photoFilm;
  const frames:Camera[]=Array(timeline.restoreStart*fps).fill(base);
  const diplomacy=timeline.cues.find(c=>c.stage==='diplomacy'&&c.mode==='explain')!;
@@ -340,7 +387,7 @@ export function filmTrack(base:Camera,timeline:Timeline,regional=base){
   const start=cue.start+cue.duration,end=timeline.cues[i+1].start;
   const overview=cue.stage==='diplomacy'?regional:base;
   if(overview!==base)frames.fill(overview,Math.round(start*fps),Math.round(end*fps));
-  trackLayer(overview,cue.points,start,end,frames);
+  trackLayer(overview,cue.points,start,end,frames,overview===base?0:diplomaticBearing,zoom);
  }
  return (time:number)=>{
   const edge=Math.min(time,timeline.duration-time);

@@ -16,7 +16,7 @@ async function loadTs(relativePath){
 const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsAt,historicalTimelineEvents,parseHistoricalEventField,parseHistoricalProject,parseHistoricalTimeline}=await loadTs('../contracts/project.ts');
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
-const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
+const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmBackdropLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
 const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
 const {rankCities,urbanOwners,preserveCityNames}=await loadTs('../host/film-cities.ts');
 const {photoWorkers,streamPhotoFrames}=await loadTs('../host/film-frames.ts');
@@ -265,7 +265,7 @@ test('NOMOS-STUDIO-PHOTO-025 requires distinct map positions and supports marker
  assert.deepEqual(makeProfile('示例国',changed).markers.cities,points);
  const rings=[[[653043,5986275],[1674432,5986275],[1674432,7373236],[653043,7373236]]];
  checkMarkerView(rings,points);
- assert.throws(()=>checkMarkerView(rings,[{name:'图外',lon:-90,lat:0}]),/参考图/);
+ assert.doesNotThrow(()=>checkMarkerView(rings,[{name:'图外',lon:-90,lat:0}]));
 });
 
 test('NOMOS-STUDIO-PHOTO-030 requires a short explanation and repairs old markers without rewriting captions',()=>{
@@ -325,11 +325,11 @@ test('NOMOS-STUDIO-PHOTO-038 counts travel and reading within four seconds per m
   }
   assert.deepEqual(events,points.map(()=>240));
   assert.equal(frameAt(start+duration+points.length*4,tour).focus,undefined);
-  assert.match(writingHelp(stage,false),/共 4 秒，标注与运镜同时开始/);
+  assert.match(writingHelp(stage,false),/共 4 秒，标注先显示，0.25 秒后镜头移向目标/);
  }
 });
 
-test('NOMOS-STUDIO-PHOTO-026 NOMOS-STUDIO-PHOTO-048 moves on the first frame of each marker and settles for reading',()=>{
+test('NOMOS-STUDIO-PHOTO-026 NOMOS-STUDIO-PHOTO-048 introduces the marker before the camera starts moving',()=>{
  assert.match(filmTool.inputSchema.properties.markers.description,/4 秒/);
  const base={x:755246,y:6640220,scale:1136},at=filmTrack(base,timeline);
  for(const cue of timeline.cues.filter(c=>c.points)){
@@ -342,8 +342,9 @@ test('NOMOS-STUDIO-PHOTO-026 NOMOS-STUDIO-PHOTO-048 moves on the first frame of 
     const b=at(start+dt).camera;
     return Math.hypot(b.x-a.x,b.y-a.y)/a.scale;
    };
-   assert.ok(offset(1/60)>0&&offset(1/60)<1);
-   assert.ok(offset(.25)>8);
+   assert.equal(at(start+.25).camera,a);
+   assert.equal(filmFrame(start+.2).focus.opacity,1);
+   assert.ok(offset(.25+1/60)>0&&offset(.25+1/60)<1);
    assert.ok(offset(.5)>offset(.25));
    assert.equal(filmFrame(start+2.5).focus.hold,true);
    assert.deepEqual(at(start+2.5).camera,at(start+3.5).camera);
@@ -354,22 +355,150 @@ test('NOMOS-STUDIO-PHOTO-026 NOMOS-STUDIO-PHOTO-048 moves on the first frame of 
 test('NOMOS-STUDIO-PHOTO-027 follows smoothly within each layer and settles without a sudden stop',()=>{
  const base={x:755246,y:6640220,scale:1136},at=filmTrack(base,timeline);
  const {fps}=photoFilm;
- let maxSpeed=0,maxChange=0,previous=0;
- for(let i=8*fps;i<timeline.restoreStart*fps;i++){
-  const t=i/fps,a=at(t).camera,b=at(t+1/fps).camera;
-  const speed=Math.hypot(a.x-b.x,a.y-b.y)/a.scale;
-  maxSpeed=Math.max(maxSpeed,speed);
-  maxChange=Math.max(maxChange,Math.abs(speed-previous));
-  previous=speed;
-  if(filmFrame(t).focus?.hold)assert.ok(a.scale<base.scale);
+ // At fixed magnification the distance determines the mean speed. Bound
+ // peaks and acceleration relative to each leg, including starts and stops.
+ for(const cue of timeline.cues.filter(c=>c.points)){
+  const first=cue.start+cue.duration;
+  for(const [start,end] of [[first+.25,first+2.5],[first+4.25,first+6.5],[first+7.75,first+10.25]]){
+   const speeds=[];
+   for(let i=start*fps;i<end*fps;i++){
+    const a=at(i/fps).camera,b=at((i+1)/fps).camera;
+    speeds.push(Math.hypot(a.x-b.x,a.y-b.y)/a.scale);
+   }
+   const mean=speeds.reduce((a,b)=>a+b,0)/speeds.length;
+   assert.ok(mean>0&&Math.max(...speeds)<mean*1.38);
+   assert.ok(speeds[0]<.02&&speeds.at(-1)<.02);
+   assert.ok(speeds.every((v,i)=>!i||Math.abs(v-speeds[i-1])<mean*.07));
+  }
  }
- assert.ok(maxSpeed<8);
- assert.ok(maxChange<.2);
- assert.ok(previous<.01);
  assert.equal(at(timeline.restoreStart).camera,base);
  assert.notDeepEqual(at(11.5).camera,at(13).camera);
  const replay=filmTrack(base,timeline);
  for(const t of [87.4,12,103,23,16.5])assert.deepEqual(at(t),replay(t));
+});
+
+test('NOMOS-STUDIO-PHOTO-027 uses a shallow symmetric pullback only in transit between stops',()=>{
+ const base={x:755246,y:6640220,scale:1136},regional={...base,scale:2200};
+ const sites=[...points,{name:'远点',lon:-9.1,lat:38.7}];
+ const tour=filmTimeline(Object.fromEntries(chapters.map(stage=>[stage,sites])));
+ const at=filmTrack(base,tour,regional,1_200_000);
+ for(const cue of tour.cues.filter(c=>c.points)){
+  const overview=cue.stage==='diplomacy'?regional:base;
+  const start=cue.start+cue.duration,back=start+sites.length*4-.25;
+  let previous=overview.scale;
+  for(let i=start*format.fps;i<=(back+2.5)*format.fps;i++){
+   const t=i/format.fps,scale=at(t).camera.scale;
+   if(t<start+2.5)assert.ok(scale<=previous);
+   else if(t<=back){
+    const phase=(t-start)%4;
+    if(phase<=.25||phase>=2.5)assert.equal(scale,overview.scale/5);
+    else{
+     assert.ok(scale>overview.scale/5&&scale<=overview.scale/4.7);
+     assert.ok(phase<1.375?scale>=previous:scale<=previous+1e-9);
+    }
+   }
+   else assert.ok(scale>=previous&&scale<=overview.scale);
+   previous=scale;
+  }
+  assert.equal(previous,overview.scale);
+  const near=at(start+5.375).camera.scale,far=at(start+9.375).camera.scale;
+  assert.ok(near>overview.scale/5&&near<far);
+  // At 60 fps the peak falls halfway between frames 67 and 68.
+  assert.ok(overview.scale/far>=4.7&&overview.scale/far<4.7001);
+  assert.ok(Math.abs(at(start+9).camera.scale-at(start+9.75).camera.scale)<1e-9);
+  assert.notEqual(at(start+9).camera.x,at(start+10.5).camera.x);
+ }
+});
+
+test('NOMOS-STUDIO-PHOTO-063 introduces an off-screen event and frames its true location independently of adjacent stops',async()=>{
+ const {markerLayout}=await loadTs('../viewer/photo-video.ts');
+ const {GlobeCamera,DEG,lonLatToMercator}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
+ const base={...lonLatToMercator(2.35*DEG,48.85*DEG),scale:1500};
+ const paris={...points[0],lon:2.35,lat:48.85},madrid={...points[1],lon:-3.71,lat:40.42};
+ const tour=filmTimeline(Object.fromEntries(chapters.map(k=>[k,[paris,madrid]])));
+ const at=filmTrack(base,tour),globe=new GlobeCamera();
+ globe.pitch=0;
+ const ctx={save(){},restore(){},measureText(){return {width:600}}};
+ function marker(t){
+  const shot=at(t);
+  globe.syncFromMercator(shot.camera);
+  return markerLayout(ctx,frameAt(t,tour),globe,globe.frame(format.width,format.height));
+ }
+ const early=marker(12.2);
+ assert.ok(early&&!early.onMap&&early.opacity>.99);
+ assert.ok(early.p.y>format.height);
+ assert.ok(early.p.x+early.left>filmMapLeft&&early.p.x+early.left+early.width<format.width);
+ const held=marker(14.7);
+ assert.ok(held.onMap);
+ assert.ok(Math.abs(held.p.x-(format.width+filmMapLeft)/2)<2);
+ assert.ok(Math.abs(held.p.y-format.height*.55)<2);
+ assert.ok(Math.abs(held.left+held.p.x-early.left-early.p.x)<.01);
+ const other=filmTimeline(Object.fromEntries(chapters.map(k=>[k,[points[0],madrid]])));
+ const alternate=filmTrack(base,other)(14.7).camera;
+ for(const axis of ['x','y','scale'])assert.ok(Math.abs(alternate[axis]-at(14.7).camera[axis])<1e-6);
+});
+
+test('NOMOS-STUDIO-PHOTO-063 interpolates each world label once and preserves both sampled layouts',async()=>{
+ const {mixStamps}=await loadTs('../viewer/photo-video.ts');
+ const a=[{x:1,y:2,alpha:1},{x:3,y:4,alpha:.8}];
+ const b=[{x:3,y:4,alpha:.8},{x:4,y:4,alpha:1}];
+ const ref=structuredClone([a,b]);
+ assert.deepEqual(mixStamps(a,b,0),a);
+ assert.deepEqual(mixStamps(a,b,1),b);
+ for(let frame=0;frame<=15;frame++){
+  const stamps=mixStamps(a,b,frame/15);
+  const opacity=x=>stamps.find(s=>s.x===x)?.alpha??0;
+  assert.ok(Math.abs(opacity(3)-.8)<1e-9);
+  assert.ok(Math.abs(opacity(1)+opacity(4)-1)<1e-9);
+  if(frame>0&&frame<15)assert.equal(stamps.length,3);
+  stamps[0].alpha=0;
+ }
+ assert.deepEqual([a,b],ref);
+});
+
+test('NOMOS-STUDIO-PHOTO-064 sizes the zoom from the final area for both domestic and diplomatic stops',async()=>{
+ const {markerZoom}=await loadTs('../contracts/photo-video.ts');
+ const base={x:755246,y:6640220,scale:1136},regional={...base,scale:3200};
+ for(const [area,expected] of [[100,1.535],[1e4,1.85],[4e4,2.2],[25e4,3.25],[1e6,5],[1_202_120,5],[16e6,5]]){
+  assert.ok(Math.abs(markerZoom(area,base)-expected)<1e-9);
+  const at=filmTrack(base,timeline,regional,area);
+  for(const cue of timeline.cues.filter(c=>c.points)){
+   const overview=cue.stage==='diplomacy'?regional:base;
+   const start=cue.start+cue.duration;
+   assert.equal(at(start+.25).camera,overview);
+   for(const t of [start+3,start+7]){
+    assert.ok(Math.abs(overview.scale/at(t).camera.scale-expected)<1e-9);
+   }
+   const mid=overview.scale/at(start+5.375).camera.scale;
+   assert.ok(mid>=expected*.94&&mid<expected);
+  }
+ }
+ const tiny={...base,scale:4};
+ for(const missing of [undefined,0,-1,NaN,Infinity]){
+  assert.ok(markerZoom(missing,tiny)>=1.5&&markerZoom(missing,tiny)<1.52);
+ }
+ assert.ok(markerZoom(undefined,tiny)<markerZoom(undefined,base));
+});
+
+test('NOMOS-STUDIO-PHOTO-063 magnifies stops and limits layer emphasis to the current chapter',async()=>{
+ const {chapterBlend}=await loadTs('../contracts/photo-video.ts');
+ const base=Object.freeze({x:755246,y:6640220,scale:1136}),at=filmTrack(base,timeline,base,1_202_120);
+ for(const cue of timeline.cues.filter(c=>c.points)){
+  for(let i=0;i<cue.points.length;i++){
+   const zoom=base.scale/at(cue.start+cue.duration+4*i+3).camera.scale;
+   assert.ok(Math.abs(zoom-5)<1e-6);
+  }
+ }
+ const saved=Object.freeze({height:1,water:1,landscape:1,borders:.5,population:1,ethnicity:1,economy:1,cities:.5,regionFill:1});
+ for(const stage of chapters){
+  const layer=({terrain:'height',divisions:'borders',diplomacy:'regionFill'})[stage]??stage;
+  assert.ok(chapterBlend(saved,stage)[layer]>saved[layer]);
+  assert.equal(chapterBlend({...saved,[layer]:0},stage)[layer],0);
+ }
+ assert.equal(chapterBlend(saved,'complete'),saved);
+ assert.equal(chapterBlend(saved,'polity'),saved);
+ assert.equal(chapterBlend(saved,'population').economy,1);
+ assert.equal(chapterBlend(saved,'economy').population,1);
 });
 
 test('NOMOS-STUDIO-PHOTO-028 returns to the full country before every wipe and waits for the next marker',()=>{
@@ -408,7 +537,7 @@ test('NOMOS-STUDIO-PHOTO-027 takes the short arc and keeps markers clear of the 
   if(!focus?.hold)continue;
   globe.syncFromMercator(camera);
   const {x,y,visible}=globe.projectLonLat(focus.point.lon*DEG,focus.point.lat*DEG,globe.frame(2560,1440));
-  assert.ok(visible&&x>800&&x<2520&&y>202&&y<1400);
+  assert.ok(visible&&Math.abs(x-(format.width+filmMapLeft)/2)<2&&Math.abs(y-format.height*.55)<2);
   held++;
  }
  assert.equal(held,chapters.length*2*75);
@@ -899,13 +1028,13 @@ test('NOMOS-STUDIO-PHOTO-019 keeps the slower move clear of the wipes and captio
  assert.equal(filmFrame(duration-3.5).card,0);
 });
 
-test('NOMOS-STUDIO-PHOTO-018 peels in 21-frame steps then explains the same layers in reverse',()=>{
+test('NOMOS-STUDIO-PHOTO-018 peels political colour first and reserves diplomacy for the explanation',()=>{
  const {fps,duration}=photoFilm;
  const frames=Array.from({length:fps*duration},(_,i)=>filmFrame(i/fps));
  assert.equal(frames.length,7170);
  const changes=frames.filter((f,i)=>f.stage!==frames[i-1]?.stage);
- const order=['complete','diplomacy','cities','economy','ethnicity','population','divisions','landscape','water','terrain','blank'];
- assert.deepEqual(changes.map(f=>f.stage),[...order,...order.slice(0,-1).reverse()]);
+ const order=['complete','polity','cities','economy','ethnicity','population','divisions','landscape','water','terrain','blank'];
+ assert.deepEqual(changes.map(f=>f.stage),[...order,...chapters,'complete']);
  for(const [i,f] of changes.entries()){
   if(!i)continue;
   assert.equal(f.previous,changes[i-1].stage);
@@ -1003,7 +1132,7 @@ test('NOMOS-STUDIO-PHOTO-047 finds opposite shores across the date line, never b
 
 test('NOMOS-STUDIO-PHOTO-047 returns to the regional overview and retains the ordinary opening pose',()=>{
  const base={x:500000,y:6500000,scale:500},wide={x:400000,y:6500000,scale:1000};
- const at=filmTrack(base,timeline,wide);
+ const at=filmTrack(base,timeline,wide,1_200_000);
  const start=timeline.cues.find(c=>c.stage==='diplomacy'&&c.mode==='explain').start;
  assert.equal(at(start-1/60).camera,base);
  assert.equal(at(start+.5).camera,base);
@@ -1012,8 +1141,9 @@ test('NOMOS-STUDIO-PHOTO-047 returns to the regional overview and retains the or
  assert.equal(filmFrame(start+3.49).focus,undefined);
  assert.equal(filmFrame(start+3.55).focus.index,0);
  assert.equal(at(start+3.5).camera,wide);
- assert.ok(at(start+3.5+1/60).camera.scale<wide.scale);
- assert.ok(at(start+4.25).camera.scale<wide.scale);
+ assert.equal(at(start+3.75).camera,wide);
+ assert.notDeepEqual(at(start+4.25).camera,wide);
+ assert.equal(at(start+6).camera.scale,wide.scale/5);
  for(let i=0;i<=150;i++){
   const t=i/60,shot=at(start+.5+t),back=at(timeline.restoreStart+2.5-t);
   assert.ok(Math.abs(shot.bearing-back.bearing)<1e-8);
@@ -1246,12 +1376,16 @@ test('NOMOS-STUDIO-PHOTO-035 adds province borders without paint over landscape 
  assert.equal(filmLayers(filmFrame(100.3).stage).economy,false);
 });
 
-test('NOMOS-STUDIO-PHOTO-059 keeps political paint off throughout the film except for diplomatic ratings',()=>{
- for(const stage of ['blank',...chapters,'complete']){
+test('NOMOS-STUDIO-PHOTO-059 peels only domestic colour, restoring it at the end',()=>{
+ const backdrop=filmBackdropLayers();
+ assert.deepEqual(backdrop,{...filmLayers('complete'),regionFill:true,cities:false});
+ assert.ok(backdrop.regionFill&&backdrop.height&&backdrop.borders);
+ assert.deepEqual(filmLayers('polity'),{...filmLayers('complete'),regionFill:false});
+ for(const stage of ['blank',...chapters,'polity']){
   assert.equal(filmLayers(stage).regionFill,stage==='diplomacy',stage);
  }
  const complete=filmLayers('complete');
- assert.ok(complete.height&&complete.water&&complete.landscape&&complete.cities&&complete.borders);
+ assert.ok(complete.regionFill&&complete.height&&complete.water&&complete.landscape&&complete.cities&&complete.borders);
  for(const stage of ['economy','cities','population','ethnicity']){
   assert.ok(filmLayers(stage)[stage]&&filmLayers(stage).borders);
  }

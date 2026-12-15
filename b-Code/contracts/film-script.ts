@@ -60,7 +60,7 @@ export function writingHelp(key:Round,edited:boolean,usa=false){
  const parts=[`本轮正文合计至少 ${minChars(key)} 字，标点计入，空白不计。最多 ${lineLimit(key)} 行，每行最多 17 个字符。`,roundHelp[key]];
  if(key!=='complete'){
   const subject=key==='divisions'?'，detail 用一句话补充本轮指定的省份内容':'的地名或地标，detail 用一句话点明这里与本层有关的特征、成因或作用';
-  parts.push(`结合本轮参考图和正文，按讲解顺序在 markers 填至少两个不同地点。每项含标题 name、小字解释 detail、经度 lon 和纬度 lat（度），可参考 cityLabels，也可选山口、河湾等。标题用 ${titleMin} 至 ${titleMax} 字${subject}，避免重复标题。小字解释至少 ${detailMin} 字，最多 ${detailLimit} 字。标题和解释均计标点、忽略空白，不计入正文。每个标注共 ${markerSeconds} 秒，标注与运镜同时开始，包含移动、阅读和淡出时间。`);
+  parts.push(`结合本轮参考图和正文，按讲解顺序在 markers 填至少两个不同地点。每项含标题 name、小字解释 detail、经度 lon 和纬度 lat（度），可参考 cityLabels，也可选山口、河湾等。标题用 ${titleMin} 至 ${titleMax} 字${subject}，避免重复标题。小字解释至少 ${detailMin} 字，最多 ${detailLimit} 字。标题和解释均计标点、忽略空白，不计入正文。每个标注共 ${markerSeconds} 秒，标注先显示，0.25 秒后镜头移向目标。目标可以位于初始画面外。总时长包含移动、阅读和淡出。`);
  }
  if(edited)parts.push(fictionalHelp[key]);
  if(key==='terrain')parts.push('大字卡自动显示 nationalArea 的领土面积 areaKm2（平方公里）、世界排名 rank 和面积最接近的现实国家 comparison。按最终选区与同版地图样本估算，正文不必复述。不要当成官方面积排名，不加回分出的海外领土。收到 areaWarning 时省略面积和排名。');
