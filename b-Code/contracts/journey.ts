@@ -90,10 +90,11 @@ export function parseShots(shots:HistoryShot[]|undefined,start:string,end:string
 const dayMs=86400000;
 const dayNumber=(date:string)=>Date.parse(date)/dayMs;
 type Anchor={frame:number;day:number};
-const clocks=new WeakMap<HistoryShot[],{fps:number;start:string;end:string;anchors:Anchor[]}>();
+type Clock={fps:number;start:string;end:string;anchors:Anchor[];sidebar:HistoricalTimeline['sidebar'];flagDays:Map<number,number>};
+const clocks=new WeakMap<HistoryShot[],Clock>();
 function clock(t:HistoricalTimeline){
  const shots=t.shots!,cached=clocks.get(shots);
- if(cached&&cached.fps===t.fps&&cached.start===t.startDate&&cached.end===t.endDate)return cached.anchors;
+ if(cached&&cached.fps===t.fps&&cached.start===t.startDate&&cached.end===t.endDate&&cached.sidebar===t.sidebar)return cached;
  const anchors:Anchor[]=[{frame:0,day:dayNumber(t.startDate)}];
  const end={frame:shots.at(-1)!.end-1,day:dayNumber(t.endDate)};
  for(const s of shots){
@@ -101,8 +102,19 @@ function clock(t:HistoricalTimeline){
    anchors.push({frame:s.start,day:dayNumber(s.date)});
  }
  anchors.push(end);
- clocks.set(shots,{fps:t.fps,start:t.startDate,end:t.endDate,anchors});
- return anchors;
+ // A compressed frame can cross several dates. Pin just the first frame
+ // showing a new flag to its effective day, preserving all event anchors.
+ const flagDays=new Map<number,number>();
+ for(const flag of t.sidebar?.flags??[]){
+  if(flag.from<=t.startDate||flag.from>=t.endDate)continue;
+  const day=dayNumber(flag.from),[a,b]=segment(anchors,'day',day);
+  if(day===b.day)continue;
+  const frame=Math.min(b.frame-1,firstFrame(a,b,day));
+  if(frame>a.frame&&interpolatedDay(a,b,frame)!==day)flagDays.set(frame,day);
+ }
+ const result={fps:t.fps,start:t.startDate,end:t.endDate,anchors,sidebar:t.sidebar,flagDays};
+ clocks.set(shots,result);
+ return result;
 }
 function segment(anchors:Anchor[],key:keyof Anchor,value:number){
  let lo=0,hi=anchors.length-1;
@@ -113,9 +125,16 @@ function segment(anchors:Anchor[],key:keyof Anchor,value:number){
  }
  return [anchors[lo],anchors[hi]];
 }
+function firstFrame(a:Anchor,b:Anchor,day:number){
+ return a.frame+Math.ceil((day-a.day)*(b.frame-a.frame)/(b.day-a.day));
+}
+function interpolatedDay(a:Anchor,b:Anchor,frame:number){
+ return a.day+Math.floor((frame-a.frame)*(b.day-a.day)/Math.max(1,b.frame-a.frame));
+}
 function dateAtFrame(t:HistoricalTimeline,frame:number){
- const [a,b]=segment(clock(t),'frame',frame);
- const day=a.day+Math.floor((frame-a.frame)*(b.day-a.day)/Math.max(1,b.frame-a.frame));
+ const {anchors,flagDays}=clock(t);
+ const [a,b]=segment(anchors,'frame',frame);
+ const day=flagDays.get(frame)??interpolatedDay(a,b,frame);
  return new Date(day*dayMs).toISOString().slice(0,10);
 }
 // Shape-preserving cubic interpolation. Match the velocity on either
@@ -165,6 +184,11 @@ export function journeyAt(t:HistoricalTimeline,time:number):JourneyFrame|undefin
 export function journeyTime(t:HistoricalTimeline,day:string){
  if(day<=t.startDate)return 0;
  if(day>t.endDate)return t.duration;
- const value=dayNumber(day),[a,b]=segment(clock(t),'day',value);
- return (a.frame+Math.ceil((value-a.day)*(b.frame-a.frame)/(b.day-a.day)))/t.fps;
+ const {anchors,flagDays}=clock(t);
+ const value=dayNumber(day),[a,b]=segment(anchors,'day',value);
+ let frame=firstFrame(a,b,value);
+ // Keep seeking a lower bound even beside a corrected frame.
+ while((flagDays.get(frame-1)??-Infinity)>=value)frame--;
+ while((flagDays.get(frame)??Infinity)<value)frame++;
+ return frame/t.fps;
 }

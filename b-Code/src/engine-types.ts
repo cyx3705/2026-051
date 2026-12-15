@@ -45,6 +45,7 @@ export interface ViewSettings extends MapAppearance {
 
 export type EventImage={event:string;title:string;src:string};
 export interface FrameConfig extends ViewSettings {
+ exportFrames?:{first:number;end:number};
  historySidebar?:import('../contracts/history-sidebar.js').HistorySidebar;
  eventImages?:EventImage[];
  globePitch?:number;

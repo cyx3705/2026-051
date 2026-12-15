@@ -28,6 +28,25 @@ export function historyInset(shot:HistoryShot|undefined,mode:LandView,images:Eve
  if(id==='lynn-canal')return still('林恩湾北端','山口及河谷临时划界，最终界线尚未确定',-135.57,59.38,124,18,6);
 }
 
+// Only prefetch cameras in the requested slice. Keep one future snapshot warm.
+// The normal display path awaits the same cached promise and retries a failed preload.
+export function insetLookahead(shots:HistoryShot[],range:{first:number;end:number},fps:number,
+ mode:LandView,images:EventImage[]|undefined,fill:boolean){
+ const cameras=shots.flatMap(shot=>{
+  if(shot.start<range.first||shot.start>=range.end)return [];
+  const item=historyInset(shot,mode,images,fill);
+  return item?.source.kind==='camera'?[{at:shot.start,item}]:[];
+ });
+ let next=0,started=-1;
+ return (frame:number)=>{
+  while(next<cameras.length&&cameras[next].at<=frame)next++;
+  const upcoming=cameras[next];
+  if(!upcoming||next===started||upcoming.at-frame>fps*12)return;
+  started=next;
+  return upcoming.item;
+ };
+}
+
 export function mountEventImages(panel:HTMLElement,signal:AbortSignal,redraw:()=>void,jump:(shot:HistoryShot)=>void){
  const box=panel.querySelector<HTMLElement>('[data-insert]')!;
  const select=box.querySelector<HTMLSelectElement>('select')!;

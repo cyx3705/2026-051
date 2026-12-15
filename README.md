@@ -10,7 +10,7 @@
 
 在 Core 的 `b-code-宿主/runtime/modes.json` 的 `modes` 数组加入 `../../../2026-051-NomosStudio/b-Code/modes/historical-map` 与 `../../../2026-051-NomosStudio/b-Code/modes/country-photo`。构建 Studio，启动 8051，再启动 Core 或刷新现有页面。底图默认使用 `http://127.0.0.1:8047`，可用 `NOMOS_RENDER_URL` 指定。数据通过 `NOMOS_DATA_DIR` 或同级 `../2026-050-NomosData/b-Data` 只读加载。
 
-打开 [美国西进](http://127.0.0.1:8047/?mode=historical-map&history=westward-expansion) 或 [拍照模式](http://127.0.0.1:8047/?mode=country-photo)。视频导出需要 Playwright 的 Chromium 和 PATH 中的 FFmpeg，输出至 `b-Code/exports`。
+打开 [美国西进](http://127.0.0.1:8047/?mode=historical-map&history=westward-expansion) 或 [拍照模式](http://127.0.0.1:8047/?mode=country-photo)。历史地图和单国介绍复用 052 宿主视频导出管线，需要 Playwright 的 Chromium 以及 PATH 中的 FFmpeg 和 FFprobe，输出至 `b-Code/exports`。
 
 历史地图模式在 Core 主图上提供项目面板、时间轴和导出。预览和导出共用宿主的政权配色、行政标注、各场开关与混合系数。更新时同时构建 Core 和 Studio，再刷新 8047 页面。
 

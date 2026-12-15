@@ -19,7 +19,15 @@ const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../
 const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmBackdropLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
 const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
 const {rankCities,urbanOwners,preserveCityNames}=await loadTs('../host/film-cities.ts');
-const {photoWorkers,streamPhotoFrames}=await loadTs('../host/film-frames.ts');
+test('NOMOS-HOST-VIDEO-001 both studio renderers use the common canvas exporter',async()=>{
+ const adapter=await readFile(new URL('../host/encode-video.ts',import.meta.url),'utf8');
+ assert.match(adapter,/b-code-宿主\/src\/video-export/);
+ assert.doesNotMatch(adapter,/node:child_process|toDataURL|image2pipe/);
+ for(const name of ['export-history','export-photo-video']){
+  const src=await readFile(new URL('../host/'+name+'.ts',import.meta.url),'utf8');
+  assert.match(src,/encodeVideo\(/);
+ }
+});
 test('MODE-HISTORY-053 only confirmed host clips supply audio, including the looping slice offset',async t=>{
  const {withHistoryMusic}=await loadTs('../host/music-clip.ts');
  const signal=new AbortController().signal;
@@ -233,41 +241,6 @@ test('NOMOS-STUDIO-PHOTO-043 filters settlement shapes by final boundaries with 
 const timeline=filmTimeline(markers);
 const photoFilm={...format,duration:timeline.duration};
 const filmFrame=t=>frameAt(t,timeline);
-
-test('NOMOS-STUDIO-PHOTO-037 bounds worker count and serializes out-of-order uploads before the encoder',async()=>{
- const gib=1024**3;
- assert.deepEqual([[1,2],[32,5],[12,8],[8,20],[32,20]].map(([cores,free])=>photoWorkers(cores,free*gib)),[1,1,2,2,3]);
- const options={width:128,height:72,fps:5,duration:2.6};
- const origin=new URL(process.env.NOMOS_RENDER_URL||'http://127.0.0.1:8047').origin;
- const received=[];
- await streamPhotoFrames(options,AbortSignal.timeout(5000),async data=>{
-  await new Promise(resolve=>setTimeout(resolve,1));
-  received.push(data[2]);
- },async (signal,render)=>render({evaluate:async (_, {index,stride,count,url})=>{
-  const send=i=>fetch(url+i,{method:'POST',headers:{origin},body:Buffer.from([255,216,i,255,217]),signal});
-  if(!index){
-   assert.equal((await send(count)).status,403);
-   assert.equal((await fetch(url+'0',{method:'POST',signal})).status,403);
-  }
-  for(let i=index;i<count;i+=3*stride){
-   const indices=[i+2*stride,i+stride,i].filter(n=>n<count);
-   for(const reply of await Promise.all(indices.map(send)))assert.equal(reply.status,204);
-  }
- }}));
- assert.deepEqual(received,Array.from({length:13},(_,i)=>i));
-});
-
-test('NOMOS-STUDIO-PHOTO-037 rejects missing and corrupt frames and propagates encoder failure',async()=>{
- const origin=new URL(process.env.NOMOS_RENDER_URL||'http://127.0.0.1:8047').origin;
- const options={width:128,height:72,fps:1,duration:1};
- const stream=bytes=>streamPhotoFrames(options,AbortSignal.timeout(5000),async()=>{throw Error('encoder stopped');},
-  (signal,render)=>render({evaluate:async(_, {url})=>{
-   if(bytes)await fetch(url+'0',{method:'POST',headers:{origin},body:Buffer.from(bytes),signal});
-  }}));
- await assert.rejects(stream(),/帧数不完整/);
- await assert.rejects(stream([1,2,3]),/JPEG 不完整/);
- await assert.rejects(stream([255,216,1,255,217]),/encoder stopped/);
-});
 
 function captions(stage,letter='字'){
  return letter.repeat(stage==='complete'?50:100).match(/.{1,15}/gu);
@@ -1802,6 +1775,32 @@ test('MODE-HISTORY-052 keeps the legend in the editor dock or the bottom of the 
  }
 });
 
+test('MODE-HISTORY-050 shows each new flag on its effective date without changing shots or other frames',async()=>{
+ const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
+ const {journeyAt,journeyTime}=await loadTs('../contracts/journey.ts');
+ const base={...t,sidebar:undefined,shots:t.shots.slice()};
+ const at=(project,n)=>journeyAt(project,n/t.fps);
+ const changes=new Set(t.sidebar.flags.map(f=>f.from));
+ let prior='';
+ for(let n=0;n<t.shots.at(-1).end;n++){
+  const cue=at(t,n),old=at(base,n);
+  assert.ok(cue.date>=prior);
+  if(cue.date!==old.date){
+   assert.ok(changes.has(cue.date));
+   assert.deepEqual(cue.camera,old.camera);
+   assert.equal(cue.shot,old.shot);
+  }
+  prior=cue.date;
+ }
+ for(const day of [...changes].reverse()){
+  const n=Math.round(journeyTime(t,day)*t.fps);
+  assert.equal(at(t,n).date,day);
+  if(n)assert.ok(at(t,n-1).date<day);
+  const next=new Date(Date.parse(day)+86400000).toISOString().slice(0,10);
+  assert.ok(journeyAt(t,journeyTime(t,next)).date>=next);
+ }
+});
+
 test('MODE-HISTORY-045 matches the period and flag to the displayed date in either direction',async()=>{
  const {sidebarAt}=await loadTs('../contracts/history-sidebar.ts');
  const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
@@ -2837,4 +2836,18 @@ test('MODE-HISTORY-043 northern claims belong to the host polity without extra m
   assert.ok(gain?.mesh&&gain.gainKm2>0,s.claim);
  }
  for(const date of ['1842-08-09','1846-06-15'])assert.ok(USA.find(p=>p.start===date)?.lossMesh,date);
+});
+
+test('NOMOS-HOST-VIDEO-001 preloads one historical inset within the exported range only',async()=>{
+ const {insetLookahead}=await loadTs('../viewer/history-insets.ts');
+ const shots=[0,500,570,900].map(start=>({start,phase:'read',ids:['westward-st-croix'],date:String(start)}));
+ const range={first:20,end:900};
+ const next=insetLookahead(shots,range,30,'changes',[],true);
+ assert.equal(next(139),undefined);
+ assert.equal(next(140).source.date,'500');
+ assert.equal(next(499),undefined);
+ assert.equal(next(500).source.date,'570');
+ assert.equal(next(580),undefined);
+ assert.equal(insetLookahead(shots,range,30,'changes',[],false)(140),undefined);
+ assert.equal(insetLookahead(shots,range,30,'changes',[{event:'westward-st-croix',src:'image'}],true)(140),undefined);
 });

@@ -21,9 +21,9 @@ export async function exportHistory(input:{project:unknown;view:FrameConfig;musi
   duration=Math.min(seconds,payload.duration-startFrame/fps);
  }
  const appearance=await readRenderAppearance(NOMOS_RENDER_URL,signal,input.view);
- return withHistoryMusic(input.musicClipId,startFrame/fps,signal,music=>encodeVideo({width,height,duration,fps,appearance,startFrame,music,frameFormat:payload.shots?'jpeg':'png',path:'/?render=1&mode=historical-map',
+ return withHistoryMusic(input.musicClipId,startFrame/fps,signal,music=>encodeVideo({width,height,duration,fps,appearance,startFrame,music,path:'/?render=1&mode=historical-map',
   filename:'historical-map-'+Date.now()+'.mp4',
   prepare:page=>page.evaluate(({project,config})=>(window as unknown as Player).nomosRender.loadVideoProject(project,config),
-    {project,config:{...input.view,...appearance,width,height,fps}}),
+    {project,config:{...input.view,...appearance,width,height,fps,exportFrames:{first:startFrame,end:startFrame+Math.ceil(duration*fps-1e-8)}}}),
  },signal,progress));
 }

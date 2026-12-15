@@ -1,6 +1,6 @@
 import {journeyAt,journeyTime,type JourneyFrame} from '../contracts/journey.js';
 import {createInsetLibrary,drawInset,type PreparedInset} from './inset.js';
-import {historyInset} from './history-insets.js';
+import {historyInset,insetLookahead} from './history-insets.js';
 import {drawJourney} from './history-caption.js';
 import {prepareSidebar,projectSidebar} from './sidebar-assets.js';
 import {mountSidebar,restoreSidebar} from './sidebar-editor.js';
@@ -46,6 +46,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
  let loaded:{timeline:HistoricalTimeline;view:MapViewSettings;config:FrameConfig;shot:HistoricalShot;
   land?:Awaited<ReturnType<typeof loadLandLayer>>}|undefined;
  const inserts=createInsetLibrary(signal);
+ let lookahead:ReturnType<typeof insetLookahead>|undefined;
  let picture:PreparedInset|undefined;
  let cue:JourneyFrame|undefined;
  const restore=map.prepareFrame(frame=>{
@@ -85,7 +86,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
    loaded=undefined;cue=undefined;picture=undefined;
    const {payload:timeline}=parseHistoricalProject(input);
    if(timeline.direction&&!timeline.shots)throw Error('请通过历史地图宿主加载已编排的镜头表');
-   const {eventImages,historySidebar,...mapConfig}=config;
+   const {eventImages,historySidebar,exportFrames,...mapConfig}=config;
    timeline.sidebar=await prepareSidebar(historySidebar??projectSidebar(timeline));
    const view=historicalFrameView(mapConfig);
    const requested=(config as FrameConfig&{landView?:LandView}).landView;
@@ -99,12 +100,16 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
    const [areas,land]=await Promise.all([footprints,showLand?loadLandLayer(signal,style,footprints):undefined,
     document.fonts.ready,logo.decode()]);
    const lighting=historicalFilmLighting(timeline,shot.camera,home?areas?.[home]:undefined);
+   lookahead=exportFrames&&timeline.shots?insetLookahead(timeline.shots,exportFrames,timeline.fps,
+    timeline.landView??'off',eventImages,view.layers?.regionFill??map.renderer.state.regionFill):undefined;
    loaded={timeline,view:{...view,...lighting},config,shot,land};
   },
   async renderAt(time){
    if(!loaded)throw Error('历史地图项目尚未加载');
    const {timeline,view,config,shot}=loaded;
    const {width,height}=config;
+   const upcoming=lookahead?.(Math.round(time*timeline.fps));
+   if(upcoming)void inserts.prepare(upcoming,height,view).catch(()=>{});
    cue=journeyAt(timeline,time);
    const date=cue?.date??historicalDateAt(timeline,time);
    if(map.renderer.state.historyDate!==date)await map.seekHistoryDate(date,signal);
