@@ -49,7 +49,7 @@ export async function mount(ctx:NomosModeContext){
    const {layers,...view}=map.getView();
    // Prediction sources are selected by the project. Only copy display toggles.
    const {terrainPrediction,...visibility}=layers??{};
-   return {...view,layers:{...visibility,eventOverlay:true}};
+   return {...view,administrativeLabelScale:camera.scale,layers:{...visibility,eventOverlay:true}};
   },
   exit:hostControls.close,
  });

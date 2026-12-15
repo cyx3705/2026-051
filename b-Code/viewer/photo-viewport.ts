@@ -2,7 +2,7 @@ import type {StillFrameConfig} from '../../../2026-052-NomosCore/b-code-底座�
 import type {PhotoEdit} from '../contracts/country-photo.js';
 import type {PhotoPlan} from '../src/photo-plan.js';
 
-type ViewportFrame=StillFrameConfig&{photoDate?:string;photoEdits?:PhotoEdit[];bearing?:number};
+type ViewportFrame=StillFrameConfig&{photoDate?:string;photoEdits?:PhotoEdit[];customNames?:Record<string,string>;bearing?:number};
 type StillWindow=Window&{nomosRender?:{
  renderAt(time:number,frame:ViewportFrame):Promise<HTMLCanvasElement>;
  renderPhoto(plan:PhotoPlan):Promise<HTMLCanvasElement>;

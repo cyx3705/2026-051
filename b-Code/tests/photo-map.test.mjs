@@ -7,6 +7,30 @@ async function moduleFrom(path){
  return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
 }
 
+test('NOMOS-STUDIO-PHOTO-065 associates changed countries with the chosen name for stills and video',async()=>{
+ const {photoMap}=await moduleFrom('../viewer/photo-map.ts');
+ const {filmOwnerNames,filmLayers}=await moduleFrom('../contracts/photo-video.ts');
+ const edits=[{level:0,source:'France',destination:'photo-new'}];
+ const customNames={'photo-new':'Union'};
+ const scene={subjectId:'photo-new',photoEdits:edits,customNames};
+ const map=photoMap(edits,customNames);
+ assert.equal(map.ownerNames[map.ownerAt(1,1,'France')],'Union');
+ assert.equal(photoMap(edits,customNames),map);
+ const subjectLabel={name:'波旁联合王国',nativeName:'Royaume-Uni des Bourbons'};
+ assert.equal(filmOwnerNames(scene),customNames);
+ for(const label of [{subjectLabel},{profile:subjectLabel}]){
+  assert.equal(filmOwnerNames({...scene,...label},'zh')['photo-new'],subjectLabel.name);
+  assert.equal(filmOwnerNames({...scene,...label},'en')['photo-new'],subjectLabel.nativeName);
+ }
+ assert.equal(filmOwnerNames({...scene,photoEdits:[],subjectLabel}),customNames);
+ assert.equal(customNames['photo-new'],'Union');
+ for(const [stage,national,local] of [['complete',true,true],['polity',false,true],
+   ['divisions',false,true],['terrain',false,false],['diplomacy',true,true]]){
+  const layers=filmLayers(stage);
+  assert.deepEqual([layers.regionFill,layers.borders],[national,local]);
+ }
+});
+
 test('NOMOS-STUDIO-HOST-002 preserves independent flags from Core and legacy views',async()=>{
  const {historicalLayerSettings,viewerSettingsToView}=await moduleFrom('../src/engine-types.ts');
  for(const regionFill of [true,false])for(const borders of [true,false]){

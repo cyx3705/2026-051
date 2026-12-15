@@ -42,6 +42,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
  let selected:CountryPhotoCountry|undefined;
  let edits:PhotoEdit[]=[];
  let customCountries:PhotoCustomCountry[]=[];
+ let customNames:Record<string,string>={};
  let ready=false,busy=false;
 
  for(const [id,[width,height]] of Object.entries(countryPhotoSizes)){
@@ -81,6 +82,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
  }
  function resetDrafts(){
   customCountries=[];
+  customNames={};
   drafts.length=1;
   newCountry.hidden=true;
   newButton.setAttribute('aria-expanded','false');
@@ -123,6 +125,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
    selected={id,name};
    byId.set(id,selected);
    customCountries.push({id,name});
+   customNames={...customNames,[id]:name};
    drafts.add(new Option(name,id));
    newCountry.hidden=true;
    newButton.setAttribute('aria-expanded','false');
@@ -259,6 +262,7 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
   get highlight(){return highlight.checked;},
   get mergeLevel(){return action;},
   get edits(){return edits;},
+  get customNames(){return customNames;},
   selectCountry,
   async pickIslands(select:(signal:AbortSignal)=>Promise<PhotoPolygons>){
    if(!ready||busy||action!=='islands')return;

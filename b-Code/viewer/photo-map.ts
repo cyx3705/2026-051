@@ -22,10 +22,15 @@ function photoShape(geometry:PhotoPolygons){
  return shape;
 }
 
-export function photoMap(edits?:readonly PhotoEdit[]):TerritoryOverrideMap|undefined{
+export function photoMap(edits?:readonly PhotoEdit[],ownerNames?:Record<string,string>):TerritoryOverrideMap|undefined{
  if(!edits?.length)return;
  const cached=maps.get(edits);
- if(cached)return cached;
+ if(cached){
+  if(!ownerNames||cached.ownerNames===ownerNames)return cached;
+  const named={...cached,ownerNames};
+  maps.set(edits,named);
+  return named;
+ }
  const indexes:SettlementIndex[]=[];
  const {countries:countryOwners,regions}=photoOwnership(edits);
  const countries=regions.map(({destination:id,geometry})=>{
@@ -35,7 +40,7 @@ export function photoMap(edits?:readonly PhotoEdit[]):TerritoryOverrideMap|undef
  });
  const baseOwner=(id:string)=>countryOwners.get(id)??id;
  const map:TerritoryOverrideMap={
-  countries,countryOwners,ownerIds:[...new Set([...countries.map(c=>c.id),...countryOwners.values()])],affectedIds:new Set(),
+  countries,countryOwners,ownerNames,ownerIds:[...new Set([...countries.map(c=>c.id),...countryOwners.values()])],affectedIds:new Set(),
   boundaries:[],provinceBorders:[],
   ownerAt(x,y,fallback=''){
    for(let i=countries.length-1;i>=0;i--){

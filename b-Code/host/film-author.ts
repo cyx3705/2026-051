@@ -56,10 +56,11 @@ const jobs=new Map<string,Job>();
 const busy=new Set<string>();
 export const filmBusy=()=>jobs.size>0;
 const folder=(id:string)=>join(root,identifier(id));
-const referenceLayout='event-focus-063';
-const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v9':referenceLayout;
+const referenceLayout='administrative-labels-065';
+const layoutFor=(country:string)=>usCensusArea(country)?'us-tracts-2020-v10':referenceLayout;
 async function prepareRegions(scene:PhotoFilmScene,draft:Draft,dir:string,signal:AbortSignal){
  draft.edited=editedSubject(scene);
+ if(draft.edited)scene.subjectLabel={name:draft.name,nativeName:draft.script.nativeName};
  scene.diplomacyMap=(await diplomaticAtlas(scene,NOMOS_RENDER_URL,signal)).discover();
  draft.neighbors=scene.diplomacyMap.neighbors;
  scene.diplomacyReference=draft.script.diplomacy;
@@ -267,7 +268,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(failure&&action==='status')throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
   const draft:Draft=await load(file);
   const usa=!draft.edited&&usCensusArea(draft.country);
-  const needsCensusReview=usa&&!/^us-tracts-2020-v[1-9]$/.test(draft.referenceLayout??'');
+  const needsCensusReview=usa&&!/^us-tracts-2020-v(?:[1-9]|10)$/.test(draft.referenceLayout??'');
   if(needsCensusReview){
    // Preserve old text and markers. Review the updated distribution before exporting.
    if(action!=='read'&&action!=='status')throw Error('请先 read 民族轮，按 2020 普查小区核对原稿');
@@ -302,7 +303,9 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   }
   const musicFile=(token:string)=>join(dir,identifier(token)+'.audio');
   if(action==='fill'){
+   const previousName=draft.script.nativeName;
    draft.script=fillRound(draft.script,a);
+   if(draft.edited&&previousName!==draft.script.nativeName)draft.referenceLayout=undefined;
    if(a.cityNames!==undefined)draft.cityStats=renameCities(draft.cityStats,a.cityNames);
    const key=roundKey(a.stage);
    if(key==='water'&&(a.rivers!==undefined||a.riverSource!==undefined)){

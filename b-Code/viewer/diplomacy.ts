@@ -44,7 +44,9 @@ export function drawNeighbors(ctx:CanvasRenderingContext2D,globe:GlobeCamera,fra
   const p=globe.projectLonLat(n.lon*DEG,n.lat*DEG,frame);
   if(!p.visible)continue;
   const score=chart?.ratings.find(r=>r.iso===n.iso)?.score;
-  const text=n.name+(score===undefined?'':'  '+scoreText(score)),half=ctx.measureText(text).width/2+9;
+  // Core already paints the appropriate administrative tier at this zoom.
+  if(score===undefined)continue;
+  const text=scoreText(score),half=ctx.measureText(text).width/2+9;
   const rect={left:p.x-half,right:p.x+half,top:p.y-27,bottom:p.y+27};
   if(rect.left<filmMapLeft||rect.right>ctx.canvas.width||rect.top<0||rect.bottom>ctx.canvas.height||
    occupied.some(r=>rect.left<r.right&&rect.right>r.left&&rect.top<r.bottom&&rect.bottom>r.top))continue;

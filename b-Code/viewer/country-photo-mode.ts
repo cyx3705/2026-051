@@ -39,7 +39,7 @@ export async function mount(ctx:NomosModeContext){
   });
   async function renderAt(_time:number,frame:FrameConfig&{bearing?:number}){
    globe.bearing=frame.bearing??0;
-   state.countryPaintMap=photoMap(frame.photoEdits);
+   state.countryPaintMap=photoMap(frame.photoEdits,frame.customNames);
    if(!cache||cachedDate!==frame.photoDate){
     await map.seekHistoryDate(frame.photoDate??null,signal);
     cache=await loadPhotoCities(map,ctx.apiBase,frame.photoDate,signal);
@@ -80,7 +80,7 @@ export async function mount(ctx:NomosModeContext){
    lastEdits=photoMode.edits;
   }
   map.setView({highlightCountry:photoMode?.highlight?photoMode.selected??null:null,highlightColor:[171,146,91]});
-  map.setCountryPaintMap(photoMap(photoMode?.edits));
+  map.setCountryPaintMap(photoMap(photoMode?.edits,photoMode?.customNames));
  }
  const photoCoverage=(query:URLSearchParams)=>({...regionLineCoverage(query),level:query.get('closureLevel')});
  type PhotoLineWindow={coverage:ReturnType<typeof photoCoverage>;data:Awaited<ReturnType<typeof requestRegions>>};
@@ -158,7 +158,7 @@ export async function mount(ctx:NomosModeContext){
  },()=>normalizeDisplayQuality(state.displayQuality),()=>map.getView(),async signal=>{
   const {width,height}=state;
   const png=await viewportPng({...map.getView(),width,height,bearing:globe.bearing,globePitch:globe.pitch*RAD,
-   photoEdits:photoMode.edits,photoDate:photoMode.date},signal);
+   photoEdits:photoMode.edits,photoDate:photoMode.date,customNames:photoMode.customNames},signal);
   return {png,width,height};
  });
 

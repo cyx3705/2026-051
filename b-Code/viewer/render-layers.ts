@@ -6,7 +6,7 @@ import {createHistoricalBorderRenderer,territoryBounds} from './borders.js';
 import {createHistoricalRegionLayer} from './region-layer.js';
 import {sharedAdministrativeEdges} from '../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.js';
 import {normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
-import {drawPolities} from '../../../2026-052-NomosCore/b-code-图引擎/src/polity-labels.js';
+import {drawPolities,polityShape} from '../../../2026-052-NomosCore/b-code-图引擎/src/polity-labels.js';
 import {applyFrameBlend,applyMapFilter} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-compositor.js';
 import {defaultBlend} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/field-blend.js';
 import {mapAppearance} from '../contracts/map-appearance.js';
@@ -58,6 +58,10 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
   bendStrength:config.range??state.bendStrength,bendScale:config.bendScale??state.bendScale,fractalIntensity:config.intensity??state.fractalIntensity,
   sourceStrength:config.sourceStrength??state.sourceStrength,crossSamples:config.crossSamples??state.crossSamples,
   boundaryYear:config.boundaryYear??state.boundaryYear,boundaryScale:config.boundaryScale??state.boundaryScale,
+  administrativeLabels:true,
+  // Only the viewport export rescales an existing camera to the video height.
+  administrativeLabelScale:timeline.terrainPrediction&&config.camera&&Number.isFinite(config.administrativeLabelScale)&&
+   config.administrativeLabelScale!>0?config.administrativeLabelScale:undefined,
   exportMode:true,deterministicFields:true};
  const gains=applyFrameBlend(frame);
  const scale=Math.min(1,renderbufferLimit/width,renderbufferLimit/height);
@@ -92,6 +96,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
  let countyEdges:ReturnType<typeof sharedAdministrativeEdges>|undefined;
  let renderedCountyEdges:typeof countyEdges;
  let customEdges:typeof countyEdges;
+ let customNames:{countries:ReturnType<typeof polityShape>[]} | undefined;
  let previousPeriod:false|ReturnType<typeof historicalBoundaryAt>;
  let countries:CountryFillGPU|undefined;
  async function prepareLines(date:string,paintReference:boolean){
@@ -112,7 +117,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
   dispose(){regions?.dispose();exportCities.dispose();},
   finishMap(ctx){applyMapFilter(ctx,frame);},
   drawNames(ctx,date){
-   const snapshot=frame.regionFill?regions?.labelSnapshot(date):undefined;
+   const snapshot=frame.regionFill?regions?.labelSnapshot(date)??customNames:undefined;
    drawPolities(ctx,shot,{...frame,regionYear:calendarYear(date)},globeFrame,snapshot,gains.regionFill);
   },
   async drawTerritories(ctx,project,date){
@@ -123,6 +128,7 @@ export async function prepareHistoricalLayers({camera:shot,globe:shotGlobe}:Hist
    const period=!regions&&historicalBoundaryAt(project,date);
    if(period!==previousPeriod){
     previousPeriod=period;
+    customNames=period?{countries:period.territories.map(t=>polityShape(t.id,t.rings))}:undefined;
     customEdges=period?sharedAdministrativeEdges(period.territories.map(t=>({...t,bounds:territoryBounds(t)}))):undefined;
    }
    countyEdges=regions?.countyEdges(date)??customEdges;

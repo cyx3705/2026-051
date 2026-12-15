@@ -20,6 +20,7 @@ export interface ViewSettings extends MapAppearance {
  globeAtmosphere?:boolean;
  sunLon?:number;
  camera?:Camera;
+ administrativeLabelScale?:number;
  layers?:Record<string,boolean>;
  displayQuality?:number;
  contourDetail?:boolean;
@@ -55,6 +56,7 @@ export interface FrameConfig extends ViewSettings {
  showArrows?:boolean;
  cityTimeline?:boolean;
  photoEdits?:PhotoEdit[];
+ customNames?:Record<string,string>;
  photoDate?:string;
 }
 

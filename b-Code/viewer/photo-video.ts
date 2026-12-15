@@ -1,7 +1,7 @@
 import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/nomos-map.js';
 import type {CityStamp} from '../../../2026-052-NomosCore/b-code-图引擎/src/city-surface.js';
-import {chapterBlend} from '../contracts/photo-video.js';
+import {chapterBlend,filmOwnerNames} from '../contracts/photo-video.js';
 import {DEG,GlobeCamera,GlobeEyeAdaptation,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
@@ -565,7 +565,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   ink.restore();
   return ink.canvas;
  }
- state.countryPaintMap=photoMap(scene.photoEdits);
+ state.countryPaintMap=photoMap(scene.photoEdits,filmOwnerNames(scene,state.polityLanguage));
  if(!gpu)throw Error('视频需要 WebGL2 地图渲染');
  const logo=new Image();logo.src='/logo.svg';
  const flag=profile?.flagImage?new Image():undefined;
@@ -648,7 +648,9 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    if(frame.globeFrame)meterShot(frame.globeFrame);
    // Edits still supply border ownership on the unpainted subject pass.
    frame.externalTerritories=!layers.regionFill;
-   frame.administrativeLabels=false;
+   // Unpainted chapters still own their province labels. Core chooses the
+   // visible tier from this pass's actual camera, layers and date.
+   frame.administrativeLabels=layers.regionFill||layers.borders;
    if(frame.blend)frame.blend=chapterBlend(frame.blend,stage);
    lineFrame=stage==='divisions'||stage==='water'?frame:undefined;
    if(diplomatic)Object.assign(frame,{countryOverrides:palette});

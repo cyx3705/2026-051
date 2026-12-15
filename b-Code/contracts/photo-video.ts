@@ -130,6 +130,7 @@ export interface CountryProfile {
 }
 export interface PhotoFilmScene {
  customNames?:Record<string,string>;
+ subjectLabel?:{name:string;nativeName?:string};
  diplomacyMap?:DiplomacyMap;
  diplomacyReference?:Diplomacy;
  usCensus?:EthnicChart;
@@ -143,6 +144,14 @@ export interface PhotoFilmScene {
  baseRings?:number;
  rings:Point[][];
  displayQuality:number;
+}
+// Older edited films only carry the chosen title in the finished profile.
+export function filmOwnerNames(scene:PhotoFilmScene,language:'en'|'zh'='en'){
+ const {subjectId,customNames,photoEdits}=scene;
+ const subject=scene.subjectLabel??scene.profile;
+ if(!subjectId||!subject||!photoEdits?.length)return customNames;
+ const name=language==='zh'?subject.name:subject.nativeName;
+ return name?{...customNames,[subjectId]:name}:customNames;
 }
 // DATA-023 removes covered patches and ambiguous nationwide anchors upstream.
 // Test anchors against the final selection, including holes and transfers.

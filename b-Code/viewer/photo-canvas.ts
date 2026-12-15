@@ -1,7 +1,7 @@
 import type {PhotoPlan} from '../src/photo-plan.js';
 import type {FrameConfig} from '../src/engine-types.js';
 
-export async function renderPhotoCanvas({config,strips,title,titleFont,titleSize,titleX,titleY,photoEdits,photoDate}:PhotoPlan,
+export async function renderPhotoCanvas({config,strips,title,titleFont,titleSize,titleX,titleY,photoEdits,photoDate,customNames}:PhotoPlan,
  renderAt:(time:number,frame:FrameConfig)=>Promise<HTMLCanvasElement>){
  const canvas = document.createElement('canvas');
  canvas.width = config.width;
@@ -10,7 +10,7 @@ export async function renderPhotoCanvas({config,strips,title,titleFont,titleSize
  if (!ctx) throw Error('无法创建 PNG 合成画布');
 
  for (const {frame, x0, x1, left} of strips) {
-  const tile=await renderAt(0,{...frame,photoEdits,photoDate});
+  const tile=await renderAt(0,{...frame,photoEdits,photoDate,customNames});
   if (tile?.width !== frame.width || tile.height !== frame.height) throw Error('引擎输出画布尺寸错误');
   ctx.drawImage(tile, x0 - left, 0, x1 - x0, frame.height, x0, 0, x1 - x0, frame.height);
  }

@@ -164,6 +164,7 @@ export async function planCountryPhoto({
   }
   return {frame, x0, x1, left};
  });
- return {config,strips,title,titleFont,titleSize,titleX,titleY,photoEdits,photoDate};
+ const customNames=Object.fromEntries(customCountries.map(c=>[c.id,c.name]));
+ return {config,strips,title,titleFont,titleSize,titleX,titleY,photoEdits,photoDate,customNames};
 }
 export type PhotoPlan=Awaited<ReturnType<typeof planCountryPhoto>>;
