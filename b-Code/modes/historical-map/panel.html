@@ -9,8 +9,9 @@
   <label>显示质量<input type="range" min="0.5" max="2.5" step="0.05" data-history-quality></label>
  </details>
  <div data-history-timeline hidden>
-  <strong data-history-title></strong>
+  <div class="history-project-title"><strong data-history-title></strong><span data-na-label hidden></span></div>
   <p data-history-range></p>
+  <div data-na-blues hidden></div>
   <details data-history-layers>
   <summary>地图专题与地块史料</summary>
   <label>地图专题<select data-na-view>
@@ -21,7 +22,6 @@
    <option value="frontiers">争议边界</option>
    <option value="off">仅看政区</option>
   </select></label>
-  <div data-na-blues hidden></div>
   <p data-na-key></p>
   <details data-na-inspect>
    <summary>逐条查阅地块和史料</summary>

@@ -18,6 +18,8 @@ type BoundaryPoint=[number,number];
 export interface HistoricalTerritory {id:string;rings:BoundaryPoint[][]}
 export interface HistoricalBoundaryPeriod {from:string;until:string;territories:HistoricalTerritory[]}
 export interface HistoricalEvent {
+ series?:string;
+ additionalSources?:string[];
  groupTitle?:string;
  id:string;
  date:string;
@@ -101,7 +103,7 @@ function parseEvents(value:unknown,bounds?:{startDate:string;endDate:string}):Hi
  const ids=new Set<string>();
  return value.map((entry:unknown)=>{
   if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error('无效的历史事件');
-  const {id,date,until,title,groupTitle,description,coordinates,source}=entry as HistoricalEvent;
+  const {id,date,until,title,groupTitle,description,coordinates,source,series,additionalSources}=entry as HistoricalEvent;
   if(typeof id!=='string'||!id.trim()||ids.has(id.trim()))throw Error('历史事件 ID 须唯一且非空');
   if(typeof title!=='string'||!title.trim())throw Error('历史事件缺少标题');
   if(description!==undefined&&(typeof description!=='string'||!description.trim()))throw Error('历史事件描述须为非空文字：'+id);
@@ -111,8 +113,13 @@ function parseEvents(value:unknown,bounds?:{startDate:string;endDate:string}):Hi
   if(!Array.isArray(coordinates)||coordinates.length!==2||!coordinates.every(Number.isFinite)||
    Math.abs(coordinates[0])>180||Math.abs(coordinates[1])>85.05112878)throw Error('历史事件须提供有效的经纬度：'+id);
   if(typeof source!=='string'||URL.parse(source)?.protocol!=='https:')throw Error('历史事件须提供 HTTPS 史料链接：'+id);
+  if(series!==undefined&&(typeof series!=='string'||!series.trim()))throw Error('历史事件系列无效：'+id);
+  if(additionalSources!==undefined&&(!Array.isArray(additionalSources)||
+    !additionalSources.every(url=>typeof url==='string'&&URL.parse(url)?.protocol==='https:')))
+   throw Error('事件补充史料须为 HTTPS 链接：'+id);
   ids.add(id.trim());
   return {id:id.trim(),date,title:title.trim(),...(typeof groupTitle==='string'&&groupTitle?{groupTitle}:{}),...(description===undefined?{}:{description:description.trim()}),
+   ...(series===undefined?{}:{series}),...(additionalSources===undefined?{}:{additionalSources}),
    coordinates,source,...(until===undefined?{}:{until})};
  }).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
@@ -120,7 +127,16 @@ function parseEvents(value:unknown,bounds?:{startDate:string;endDate:string}):Hi
 export function parseHistoricalEventField(value:unknown){
  const field=value as {schemaVersion?:unknown;events?:unknown}|null;
  if(field?.schemaVersion!==1)throw Error('无效的历史事件场版本');
- return {schemaVersion:1 as const,events:parseEvents(field.events)};
+ const events=parseEvents(field.events);
+ const length=(s:string)=>[...s.replace(/\s/g,'')].length;
+ for(const e of events){
+  if(e.series!=='us-westward')continue;
+  const text=e.description??'';
+  if(length(e.title)<5||length(e.title)>18||length(text)<65||length(text)>96||
+    /[\r\n]/.test(e.title+text)||!/[。！？]$/.test(text))
+   throw Error('西进事件场文案无效 '+e.id+'，标题 5–18 字，正文 65–96 字，单行并以句末标点结束');
+ }
+ return {schemaVersion:1 as const,events};
 }
 
 export function historicalTimelineEvents(timeline:HistoricalTimeline,shared:readonly HistoricalEvent[]){

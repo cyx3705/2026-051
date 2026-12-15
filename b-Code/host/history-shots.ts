@@ -4,7 +4,7 @@ import type {Camera,Point} from '../src/engine-types.js';
 import {DATA} from '../src/paths.js';
 import {DEG,GlobeCamera,fitDeclarationOutlines,lonLatToMercator} from '../src/globe-math.js';
 import {historicalTimelineEvents,westwardPolityId,type HistoricalTimeline} from '../contracts/project.js';
-import {readHistoryNotes,readHistorySidebar,type HistoryNotes} from './history-notes.js';
+import {readHistorySidebar} from './history-sidebar.js';
 import {eventLetters,mapCenter,type HistoryShot} from '../contracts/journey.js';
 import {readHistoricalEventField} from './events.js';
 import {historyEntries,type ChangeSources,type Extent} from './history-entries.js';
@@ -107,19 +107,10 @@ function planEvents(shots:HistoryShot[],resolution:Point){
  }
 }
 
-export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources,periods:Extent[],notes:HistoryNotes={}){
+export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources,periods:Extent[]){
  const d=t.direction!;
  if(!periods?.length)throw Error('缺少本土取景数据 '+d.home);
  const rows=historyEntries(t,periods,data);
- // Film copy stays local to this project. Never apply a note to another
- // effective date or overwrite the shared historical event catalogue.
- for(const row of rows){
-  const note=notes[row.id];
-  if(note?.date!==row.date)continue;
-  row.heading=note.title;
-  row.detail=note.detail;
-  row.source??=note.sources[0];
- }
  const cache=new Map<Extent,Camera>();
  function period(day:string){
   const p=day<periods[0].start?periods[0]:periods.find(p=>p.start<=day&&day<p.until);
@@ -163,15 +154,18 @@ export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources,peri
 }
 
 export async function resolveHistory(t:HistoricalTimeline){
- t.events??=historicalTimelineEvents(t,(await readHistoricalEventField()).events);
+ const westward=t.direction?.home==='USA'&&t.regionCountry===westwardPolityId;
+ // A saved preview can contain an older copy of the event array.
+ if(westward||!t.events){
+  const field=await readHistoricalEventField();
+  t.events=historicalTimelineEvents({...t,events:undefined},field.events);
+ }
  if(t.direction){
   const [areas,polity,parcels,provinces,states]=await Promise.all(['history-footprints','polity-subdivision',
    'westward-parcels','province-history','history-state-changes'].map(async file=>
     JSON.parse(await readFile(join(DATA,'区域场',file+'.json'),'utf8'))));
-  const westward=t.direction.home==='USA'&&t.regionCountry===westwardPolityId;
-  const notes=westward?await readHistoryNotes():{};
   if(westward)t.sidebar??=await readHistorySidebar();
-  compileHistoryShots(t,{polity,parcels,provinces,states},areas[t.direction.home],notes);
+  compileHistoryShots(t,{polity,parcels,provinces,states},areas[t.direction.home]);
  }
  return t;
 }

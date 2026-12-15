@@ -2,10 +2,10 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {DATA,ROOT} from '../src/paths.js';
 import {viewerSettingsToView,type VideoHostMode} from '../src/engine-types.js';
-import {historicalModeId,parseHistoricalProject,parseHistoricalTimeline,westwardPolityId,westwardProjectPath} from '../contracts/project.js';
+import {historicalEventsPath,historicalModeId,parseHistoricalProject,parseHistoricalTimeline,westwardPolityId,westwardProjectPath} from '../contracts/project.js';
 import {westwardTerrainInputs} from './westward-terrain.js';
 import {resolveHistory,footprintFile} from './history-shots.js';
-import {notesFile,sidebarFile} from './history-notes.js';
+import {sidebarFile} from './history-sidebar.js';
 
 function regionDirectory(dataDir:string,_kind:string){return join(dataDir,'区域场');}
 
@@ -41,7 +41,7 @@ export const historicalVideoMode:VideoHostMode={
     ...(timeline.regionCountry===westwardPolityId?['polity-subdivision.json','province-history.json','north-america-history.json','westward-frontiers.json','history-state-changes.json','westward-parcels.json'].map(file=>join(DATA,'区域场',file)):[]),
     ...(timeline.terrainPrediction?westwardTerrainInputs:[]),
     ...(timeline.direction?[footprintFile]:[]),
-    ...(timeline.direction?.home==='USA'&&timeline.regionCountry===westwardPolityId?[notesFile,sidebarFile]:[]),
+    ...(timeline.direction?.home==='USA'&&timeline.regionCountry===westwardPolityId?[join(DATA,historicalEventsPath),sidebarFile]:[]),
    ],viewerEntry:'historical-map.js'},
   };
  },

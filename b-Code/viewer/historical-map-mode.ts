@@ -85,6 +85,7 @@ export async function mount(ctx:NomosModeContext){
   if(directed&&directed.date===f.state.historyDate)inspector.departure(f,directed);
  });
  const overlay=map.registerLayer('annotations',f=>{
+  inspector.syncLegend(!!f.state.regionFill);
   if(active&&f.state.regionFill)inspector.draw(f.ctx,f,f.width,f.height,currentDate(),
    directed?.date===currentDate()?directed:undefined);
   if(active&&directed&&directed.date===f.state.historyDate&&f.globeFrame){

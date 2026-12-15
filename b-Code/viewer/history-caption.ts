@@ -8,7 +8,7 @@ import {flagImage} from './sidebar-assets.js';
 import {DEG,type GlobeCamera,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 
 type Context=CanvasRenderingContext2D;
-const panelWidth=588,header=136,contextHeight=196,baseHeight=header+contextHeight+eventLetters.length*228+12;
+const panelWidth=588,header=78,keyHeight=58,contextHeight=196,baseHeight=header+contextHeight+keyHeight+eventLetters.length*228+12;
 const clamp=(x:number,a=0,b=1)=>Math.max(a,Math.min(x,b));
 const ease=(x:number)=>{const t=clamp(x);return t*t*(3-2*t);};
 
@@ -195,25 +195,29 @@ export function drawSidebarFlag(ctx:Context,flag:SidebarFlag){
 }
 export function drawJourney(ctx:Context,t:HistoricalTimeline,cue:JourneyFrame,globe:GlobeCamera,frame:GlobeFrame,
  width:number,height:number,events:boolean,polity:boolean,legend:ControlLegend,panelTop?:number,sidebar:HistorySidebar|undefined=t.sidebar){
+ // The editor has a permanent legend in its lower-right controls.
+ const editing=panelTop!==undefined;
+ if(editing&&!events)return;
  const layout=eventPanelLayout(width,height,panelTop);
  const {scale,k,left}=layout;
- const showKey=polity&&legend.length>0&&(t.landView==='changes'||t.landView==='cessions');
+ const showKey=!editing&&polity&&legend.length>0&&(t.landView==='changes'||t.landView==='cessions');
  const context=events&&sidebar?sidebarAt(sidebar,cue.date):undefined;
- const extra=context?contextHeight:0;
- const top=(showKey?header:78)+extra,total=events?layout.height/(scale*k):top+12;
- const body=total-top-12;
+ const top=header+(context?contextHeight:0),footer=showKey?keyHeight:0;
+ const total=events?layout.height/(scale*k):top+footer+12;
+ const body=total-top-footer-12;
+ const panelY=events?layout.top:height-layout.top-total*scale*k;
  const items=events?eventSlots(cue):[];
  ctx.save();ctx.scale(scale,scale);
  ctx.textBaseline='middle';ctx.textAlign='left';
  if(events)pins(ctx,items,globe,frame,scale,left/scale,height/scale);
- ctx.translate(left/scale,layout.top/scale);ctx.scale(k,k);
+ ctx.translate(left/scale,panelY/scale);ctx.scale(k,k);
  drawMapPanel(ctx,panelWidth,total);
  ctx.font=font(34,700);ctx.fillStyle=ink;ctx.fillText(sidebar?.title??t.title,30,45,280);
  ctx.font=font(22);ctx.textAlign='right';ctx.fillStyle=muted;
  ctx.fillText(sidebar?.label??'领土变迁',panelWidth-30,46,224);ctx.textAlign='left';
  ctx.fillStyle=line;ctx.fillRect(30,77,panelWidth-60,1);
  if(context){
-  ctx.save();ctx.translate(30,78+contextHeight/2);
+  ctx.save();ctx.translate(30,header+contextHeight/2);
   const {flag,period}=context;
   if(flag){ctx.save();ctx.translate(0,-60);drawSidebarFlag(ctx,flag);ctx.restore();}
   if(period){
@@ -223,13 +227,13 @@ export function drawJourney(ctx:Context,t:HistoricalTimeline,cue:JourneyFrame,gl
   ctx.restore();
  }
  if(showKey){
-  ctx.save();ctx.translate(0,extra);
-  if(context){ctx.fillStyle=line;ctx.fillRect(30,77,panelWidth-60,1);}
+  ctx.save();ctx.translate(0,top+body);
+  if(events){ctx.fillStyle=gold;ctx.fillRect(10,-1,panelWidth-20,1);}
   ctx.font=font(22);ctx.strokeStyle=line;ctx.lineWidth=1;
   for(const [i,[color,name]] of legend.entries()){
    const x=32+i*194;
-   ctx.fillStyle=color;ctx.fillRect(x,97,25,18);ctx.strokeRect(x,97,25,18);
-   ctx.fillStyle=ink;ctx.fillText(name,x+34,106,125);
+   ctx.fillStyle=color;ctx.fillRect(x,19,25,18);ctx.strokeRect(x,19,25,18);
+   ctx.fillStyle=ink;ctx.fillText(name,x+34,28,125);
   }
   ctx.restore();
  }

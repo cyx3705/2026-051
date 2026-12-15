@@ -213,6 +213,8 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
  const select=panel.querySelector<HTMLSelectElement>('[data-na-view]')!;
  const key=panel.querySelector<HTMLElement>('[data-na-key]')!;
  const blueKey=panel.querySelector<HTMLElement>('[data-na-blues]')!;
+ const blueLabel=panel.querySelector<HTMLElement>('[data-na-label]')!;
+ blueKey.replaceChildren();
  for(const [color,title] of style.legend){
   const slot=document.createElement('span'),chip=document.createElement('i');
   chip.style.background=color;slot.append(chip,title);blueKey.append(slot);
@@ -294,9 +296,15 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
   else if(exactId&&items.some(eventFor))list.selectedIndex=items.findIndex(r=>!!eventFor(r));
   choose(false);redraw();
  }
+ function syncLegend(fill:boolean){
+  const hidden=!fill||!style.legend.length||!threeBlues(mode());
+  if(blueKey.hidden!==hidden)blueKey.hidden=blueLabel.hidden=hidden;
+  const label=project?.sidebar?.label??'领土变迁';
+  if(blueLabel.textContent!==label)blueLabel.textContent=label;
+ }
  function refresh(){
   const view=mode();
-  blueKey.hidden=!!project?.shots||!threeBlues(view);
+  syncLegend(true);
   select.value=view;key.textContent=explanation[view];inspect.hidden=view==='off';
   selected=undefined;find.value='';redraw();
   if(project?.regionCountry!==westwardPolityId)return;
@@ -315,6 +323,7 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
  show.addEventListener('click',()=>choose(true),{signal});
  inspect.addEventListener('toggle',()=>{if(!inspect.open){selected=undefined;redraw();}},{signal});
  return {
+  syncLegend,
   set(value?:HistoricalTimeline){project=value;refresh();},
   flash(frame:MapState,cue?:JourneyFrame){layer?.flash?.(frame,project,cue);},
   departure(f:MapLayerDrawContext,cue:JourneyFrame){layer?.departure?.(f,project,cue);},

@@ -1,6 +1,6 @@
 import type {Point} from '../src/engine-types.js';
 import {DEG,mercatorToLonLat} from '../src/globe-math.js';
-import type {HistoricalTimeline,HistoricalEvent} from '../contracts/project.js';
+import {westwardPolityId,type HistoricalTimeline,type HistoricalEvent} from '../contracts/project.js';
 import {secessions,type HistoryEntry,type HistoryFootprint as Extent} from '../contracts/journey.js';
 
 export type {Extent};
@@ -26,17 +26,7 @@ const labels:Record<string,string>={
  'adams-onis-signing':'边界谈判','guadalupe-hidalgo':'和平条约','gadsden-signing':'购地签约',
  'oklahoma-organic-act':'领地组织法','cherokee-outlet':'土地开放公告',gadsden:'购地生效','san-juan':'边界仲裁',vermont:'加入联邦',
 };
-const names:Record<string,string>={
- '1824-05-26':'国会划定阿肯色领地西界',
- '1777-01-15':'佛蒙特宣布独立','1863-08-05':'西弗吉尼亚州接纳伯克利县','1863-11-02':'西弗吉尼亚州接纳杰斐逊县',
- '1865-06-02':'内战末期的南部疆界变化',
-};
-const sources:Record<string,string>={
- '1777-01-15':'https://outside.vermont.gov/dept/sos/VSARA/Publications/2023_Vermont_LegislativeDirectory_StateManual.pdf#page=14',
- '1824-05-26':'https://www.govinfo.gov/content/pkg/STATUTE-4/pdf/STATUTE-4.pdf#page=90',
- '1863-08-05':'https://tile.loc.gov/storage-services/service/rbc/rbpe/rbpe18/rbpe189/18900500/18900500.pdf#page=5',
- '1863-11-02':'https://tile.loc.gov/storage-services/service/rbc/rbpe/rbpe18/rbpe189/18900500/18900500.pdf#page=5',
-};
+const datedTerritoryChanges=new Set(['1777-01-15','1824-05-26','1865-06-02']);
 function lonLat(x:number,y:number):Point{
  const p=mercatorToLonLat(x,y);return [p.lon/DEG,p.lat/DEG];
 }
@@ -60,6 +50,16 @@ export function historyEntries(t:HistoricalTimeline,periods:Extent[],data:Change
  const inRange=(date:string)=>date>=t.startDate&&date<=t.endDate;
  const inside=([x,y]:Point)=>d.windows.some(([w,s,e,n])=>x>=w&&x<=e&&y>=s&&y<=n);
  const {polity,parcels,provinces,states}=data;
+ const westward=d.home==='USA'&&t.regionCountry===westwardPolityId;
+ const byId=new Map(events.map(e=>[e.id,e]));
+ // Resolve copy independently of the representative map point. For example,
+ // an agreement signed abroad still points at the affected territory.
+ function copy(id:string,date:string,fallback:string){
+  const e=byId.get(id);
+  if(westward&&(e?.series!=='us-westward'||e.date!==date||!e.description))
+   throw Error('西进事件场缺少对应记录或日期不符 '+id+' '+date);
+  return e?.date===date?{heading:e.title,detail:e.description,source:e.source}:{heading:fallback};
+ }
  const changed=(p:Extent)=>anchor(p.mesh||p.lossMesh,polity.origin);
  for(const e of events){
   if(!inRange(e.date))continue;
@@ -76,7 +76,7 @@ export function historyEntries(t:HistoricalTimeline,periods:Extent[],data:Change
    if(p)coordinates=changed(p);
    else continue;
   }
-  entries.push({id:e.id,date:e.date,heading:e.title,category,coordinates,source:e.source,detail:e.description,records:[]});
+  entries.push({id:e.id,date:e.date,...copy(e.id,e.date,e.title),category,coordinates,records:[]});
  }
  if(d.home!=='USA')return entries.sort((a,b)=>a.date.localeCompare(b.date));
 
@@ -89,15 +89,11 @@ export function historyEntries(t:HistoricalTimeline,periods:Extent[],data:Change
   const key=e.date+' '+e.source;
   let row=deeds.get(key)??entries.find(r=>r.date===e.date&&(r.source===e.source||r.id==='westward-treaty-fort-stanwix'));
   if(!row){
-   const sentences=(e.description??'').split('。').filter(s=>s&&!/^[RS]\d|^涉及|^图示|^按地图|^同日|^地块位于/.test(s));
-   const detail=sentences.find(s=>s.includes('仅作年代定位'))??sentences[0];
-   const treaty=detail?.match(/^(?:\d{4}年(?:\d+月\d+日)?)?([\u4e00-\u9fa5]{2,7}条约)/)?.[1];
-   const heading=treaty??e.title.replace(/^[RS]\d+\w*\s*/i,'');
-   row={id:e.id,date:e.date,heading,category:'谈判实控',
-    coordinates:e.coordinates,source:e.source,records:[],detail:detail?detail+'。':undefined};
+   row={id:e.id,date:e.date,...copy(e.id,e.date,e.title.replace(/^[RS]\d+\w*\s*/i,'')),
+    category:'谈判实控',coordinates:e.coordinates,records:[]};
    entries.push(row);
   }
-  row.category=row.detail?.includes('仅作年代定位')?'地图分期':'谈判实控';
+  row.category=e.description?.includes('仅作年代定位')?'地图分期':'谈判实控';
   row.records.push(e.id);deeds.set(key,row);
  }
  const first=new Map<string,Province>(),adjustments=new Map<string,Province[]>();
@@ -113,7 +109,7 @@ export function historyEntries(t:HistoricalTimeline,periods:Extent[],data:Change
   const existing=entries.find(e=>e.date===date&&['westward-vermont','westward-texas'].includes(e.id));
   const founding=date<'1791',state=p.label[4];
   const row=existing??{date,id:'state-'+p.code,coordinates,records:[] as string[],
-   heading:state+(founding?'批准美国宪法':'加入联邦'),category:founding?'最初十三州':'建州领土'};
+   ...copy('state-'+p.code,date,state+(founding?'批准美国宪法':'加入联邦')),category:founding?'最初十三州':'建州领土'};
   row.records.push('state:'+p.code);
   if(!existing)entries.push(row);
  }
@@ -121,7 +117,7 @@ export function historyEntries(t:HistoricalTimeline,periods:Extent[],data:Change
   const admission=entries.find(e=>e.date===date&&e.records.some(k=>k.startsWith('state:')));
   const p=list[0],mesh=states[date];
   const row=admission??{date,id:'boundary-'+date,category:'州界调整',records:[] as string[],
-   heading:names[date]??list.map(p=>p.label[4]).join('、')+'边界调整',source:sources[date],
+   ...copy('boundary-'+date,date,list.map(p=>p.label[4]).join('、')+'边界调整'),
    coordinates:mesh?anchor(mesh,polity.origin):lonLat(p.label[0],p.label[1])};
   row.records.push(...list.map(s=>'boundary:'+s.code+':'+date));
   if(!admission)entries.push(row);
@@ -135,9 +131,9 @@ export function historyEntries(t:HistoricalTimeline,periods:Extent[],data:Change
   const coordinates=changed(p);
   if(!inside(coordinates))continue;
   const state=first.get(secessions[date])?.label[4];
-  const heading=state?state+'宣布脱离联邦':names[date]??'美国本土疆界变化';
-  entries.push({id:'extent-'+date,date,heading,category:state?'南北战争':names[date]?'领土变动':'地图分期',
-   records:[record],coordinates,source:state?'https://www.nps.gov/gett/learn/historyculture/civil-war-timeline.htm':sources[date]});
+  const id='extent-'+date;
+  entries.push({id,date,...copy(id,date,state?state+'宣布脱离联邦':'美国本土疆界变化'),
+   category:state?'南北战争':datedTerritoryChanges.has(date)?'领土变动':'地图分期',records:[record],coordinates});
  }
  return entries.sort((a,b)=>a.date.localeCompare(b.date));
 }
