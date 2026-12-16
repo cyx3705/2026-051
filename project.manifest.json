@@ -55,6 +55,7 @@
     "buildUrbanOwners": "node b-Code/tools/Build-Urban-Owners.mjs",
     "buildArea": "node b-Code/tools/Build-Area.mjs",
     "buildGdp": "node b-Code/tools/Build-Gdp.mjs <NY.GDP.MKTP.CD.csv> <SP.POP.TOTL.csv>",
+    "renderWestwardCover": "npm --prefix b-Code run render:cover -- --folder \"z-正片/1-美国西进\"",
     "renderCountryCover": "npm --prefix b-Code run render:cover -- --folder \"z-单国介绍/<成片目录名>\"",
     "package": null,
     "renderCountryMap": "npm --prefix b-Code run render:map -- --country ITA --dusk --sunset-at 1.15 --title-at 0.06,0.53 --width 7372 --height 8192 --elevation <path-to-ITA-z9.json>",

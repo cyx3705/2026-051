@@ -6,6 +6,7 @@ import {DEG,GlobeCamera,fitDeclarationOutlines,lonLatToMercator} from '../src/gl
 import {historicalTimelineEvents,westwardPolityId,type HistoricalTimeline} from '../contracts/project.js';
 import {readHistorySidebar} from './history-sidebar.js';
 import {eventLetters,mapCenter,type HistoryShot} from '../contracts/journey.js';
+import {planEventPins} from '../contracts/history-markers.js';
 import {readHistoricalEventField} from './events.js';
 import {historyEntries,type ChangeSources,type Extent} from './history-entries.js';
 
@@ -59,11 +60,9 @@ function groupBounds(points:Point[],i:number){
  return group;
 }
 
-function planEvents(shots:HistoryShot[],resolution:Point){
+function planEvents(shots:HistoryShot[],resolution:Point,events:HistoricalTimeline['events']){
  const reads=shots.filter(s=>s.entry),points=reads.map(s=>s.entry!.coordinates);
- const count=eventLetters.length;
  const [width,height]=resolution,unit=Math.min(width/1920,height/1080);
- const globe=new GlobeCamera();globe.pitch=0;
  for(const [i,s] of reads.entries()){
   if(i===0)continue;
   const group=groupBounds(points,i);
@@ -76,35 +75,7 @@ function planEvents(shots:HistoryShot[],resolution:Point){
   const shift=Math.hypot(camera.x-old.x,camera.y-old.y)/old.scale;
   s.camera=shift<unit*35&&Math.abs(camera.scale/old.scale-1)<.045?old:camera;
  }
- // Pick the pointer direction once, taking into account the other markers
- // for the entire time this event owns its slot, including future arrivals.
- const poses=shots.map(s=>{
-  globe.syncFromMercator(s.camera);
-  return globe.frame(width,height);
- });
- const offset=shots.indexOf(reads[0]);
- for(const [i,s] of reads.entries()){
-  const neighbors:Point[]=[];
-  for(let j=Math.max(0,i-count+1);j<i+count&&j<reads.length;j++){
-   if(j===i)continue;
-   for(let k=Math.max(i,j);k<=Math.min(i,j)+count&&k+offset<poses.length;k++){
-    const project=([lon,lat]:Point)=>globe.projectLonLat(lon*DEG,lat*DEG,poses[k+offset]);
-    const a=project(points[i]),b=project(points[j]);
-    const x=(b.x-a.x)/unit,y=(b.y-a.y)/unit;
-    if(Math.hypot(x,y)>145)continue;
-    neighbors.push([x,y]);
-    const pin=reads[j].entry!.pin;
-    if(pin)neighbors.push([x+36*Math.sin(pin.angle),y-36*Math.cos(pin.angle)]);
-   }
-  }
-  let best=Infinity,angle=0;
-  for(const n of [0,1,-1,2,-2,3,-3,4]){
-   const a=n*Math.PI/4,x=36*Math.sin(a),y=-36*Math.cos(a);
-   const cost=neighbors.reduce((sum,[u,v])=>sum+Math.max(0,55-Math.hypot(x-u,y-v))**2,Math.abs(n)*12);
-   if(cost<best){best=cost;angle=a;}
-  }
-  s.entry!.pin={slot:i%count,angle};
- }
+ planEventPins(shots,resolution,events);
 }
 
 export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources,periods:Extent[]){
@@ -149,7 +120,7 @@ export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources,peri
  const tail=rows.slice(-eventLetters.length).map(r=>r.coordinates);
  if(tail.some(([x,y])=>x<d.windows[0][0]||x>d.windows[0][2]||y<d.windows[0][1]||y>d.windows[0][3]))
   shots.at(-1)!.camera=fit([...period(t.endDate).outline,...tail],t.resolution,home(t.endDate).scale);
- planEvents(shots,t.resolution);
+ planEvents(shots,t.resolution,t.events);
  t.shots=shots;t.duration=cursor/t.fps;
 }
 

@@ -2,7 +2,8 @@
   "modeId": "historical-map",
   "schemaVersion": 1,
   "payload": {
-    "title": "美国西进",
+    "title": "昭昭天命",
+    "opening": {"enabled": true, "duration": 9, "subtitle": "美国西进运动", "titleSide": "right", "cover": "westward"},
     "startDate": "1775-04-19",
     "endDate": "1900-12-31",
     "direction": {

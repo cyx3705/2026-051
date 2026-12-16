@@ -1,3 +1,4 @@
+import {intersectsEvent} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/event-kinds.js';
 import type {Camera} from '../src/engine-types.js';
 import type {GlobeCamera,GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {apiFetch} from '../src/viewer-runtime.js';
@@ -27,12 +28,12 @@ export function createMapHistoricalEvents(view:{
    if(project&&date>=project.startDate&&date<=project.endDate){
     return historicalEventsAt(project,date,historicalTimelineEvents(project,entries));
    }
-   return entries.filter(event=>event.date<=date&&(event.until?date<event.until:event.date===date));
+   return entries.filter(event=>intersectsEvent(event,date,date));
   }
   const year=view.year();
   if(year===null)return [];
   const from=calendarYearStart(year),until=calendarYearStart(year+1);
-  return entries.filter(event=>event.date<until&&(event.until?event.until>from:event.date>=from));
+  return entries.filter(event=>event.date<until&&intersectsEvent(event,from));
  }
 
  function scheduleMonthExpiry(){

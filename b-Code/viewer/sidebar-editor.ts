@@ -1,11 +1,15 @@
 import {paragraph,sidebarAt,sidebarTextLimit,type HistorySidebar,type SidebarFlag} from '../contracts/history-sidebar.js';
 import {journeyAt,journeyTime} from '../contracts/journey.js';
-import type {HistoricalTimeline} from '../contracts/project.js';
+import {westwardPolityId,type HistoricalTimeline} from '../contracts/project.js';
 import {drawSidebarFlag,drawSidebarText} from './history-caption.js';
 import {prepareSidebar} from './sidebar-assets.js';
 import {readPicture} from './inset.js';
 
-const storageKey=(t:HistoricalTimeline)=>'nomos.sidebar.v1.'+JSON.stringify([t.direction?.home,t.title,t.startDate,t.endDate]);
+function storageKey(t:HistoricalTimeline){
+ // The original westward project shipped with the working title in its storage key.
+ const westward=t.regionCountry===westwardPolityId&&t.direction?.home==='USA'&&t.title==='昭昭天命';
+ return 'nomos.sidebar.v1.'+JSON.stringify([t.direction?.home,westward?'美国西进':t.title,t.startDate,t.endDate]);
+}
 export async function restoreSidebar(t:HistoricalTimeline){
  if(!t.sidebar)return;
  try{

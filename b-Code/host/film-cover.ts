@@ -158,19 +158,26 @@ export async function generateFilmCovers(dir:string,signal:AbortSignal){
  const browser=await chromium.launch({channel:'chromium'});
  const close=()=>void browser.close();
  signal.addEventListener('abort',close);
- const files=coverFiles.map(f=>join(dir,f));
- const temp=files.map(f=>f+'.'+randomUUID()+'.tmp');
  try{
   signal.throwIfAborted();
   const page=await browser.newPage({offline:true});
   const images=await page.evaluate(paint,art);
+  return await writeCovers(dir,images,signal);
+ }finally{
+  signal.removeEventListener('abort',close);
+  await browser.close();
+ }
+}
+
+export async function writeCovers(dir:string,images:string[],signal:AbortSignal){
+ const files=coverFiles.map(f=>join(dir,f));
+ const temp=files.map(f=>f+'.'+randomUUID()+'.tmp');
+ try{
   for(const [i,file] of temp.entries())await writeFile(file,Buffer.from(images[i],'base64'),{signal});
   signal.throwIfAborted();
   for(const [i,file] of files.entries())await rename(temp[i],file);
   return files;
  }finally{
-  signal.removeEventListener('abort',close);
-  await browser.close();
   await Promise.all(temp.map(f=>rm(f,{force:true})));
  }
 }

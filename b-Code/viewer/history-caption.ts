@@ -1,11 +1,15 @@
+import {EventFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-frame.js';
+import {withHorizonFade} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-projection.js';
 import {drawMapPanel,font,ink,paper,muted,gold,line,panelMargins} from './map-panel.js';
 import type {ControlLegend} from './north-america.js';
 import {eventLetters,type JourneyFrame} from '../contracts/journey.js';
+import {eventMoment} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-time.js';
+import {drawLetterPin,drawEventSymbol} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-symbols.js';
 import type {HistoricalTimeline} from '../contracts/project.js';
 import {sidebarAt,type HistorySidebar,type SidebarEvent,type SidebarFlag} from '../contracts/history-sidebar.js';
 import {drawWestwardFlag} from './westward-context.js';
 import {flagImage} from './sidebar-assets.js';
-import {DEG,type GlobeCamera,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {DEG,lonLatToMercator,type GlobeCamera,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 
 type Context=CanvasRenderingContext2D;
 const panelWidth=588,header=78,keyHeight=58,contextHeight=196,baseHeight=header+contextHeight+keyHeight+eventLetters.length*228+12;
@@ -29,7 +33,14 @@ export function eventSlots(cue:JourneyFrame){
   const detailOpacity=i!==0?1:previous?leave:ease((enter-.12)/.88);
   const badgeOpacity=i===0&&!cue.outgoing?opacity:1;
   const emphasis=i===0?ease(enter):i===1?1-ease(phase/.85):0;
-  return {shot,slot,letter:eventLetters[slot],opacity,detailOpacity,badgeOpacity,emphasis};
+  // The seal belongs to this reading only. Its clock starts when the old
+  // text leaves, even for two consecutive readings on the same date.
+  const kind=shot.entry?.pin?.kind;
+  const delay=duration*split;
+  const motion=kind&&shot===cue.shot&&shot.phase==='read'
+   ?eventMoment(cue.elapsed,delay,cue.elapsed+cue.remaining-delay,'pin'):undefined;
+  const progress=motion?.animT??(shot===cue.shot?0:1),seal=motion?.alpha??0;
+  return {shot,slot,letter:eventLetters[slot],opacity,detailOpacity,badgeOpacity,emphasis,kind,progress,seal};
  }).sort((a,b)=>a.slot-b.slot);
 }
 type Item=ReturnType<typeof eventSlots>[number];
@@ -113,26 +124,13 @@ function mark(ctx:Context,letter:string,size:number){
 }
 
 function pins(ctx:Context,items:Item[],globe:GlobeCamera,frame:GlobeFrame,scale:number,right:number,h:number){
- for(const {shot,letter,opacity} of items){
+ for(const {shot,letter,opacity,kind,progress,seal} of items){
   if(!shot.entry||!opacity)continue;
   const [lon,lat]=shot.entry.coordinates;
-  const q=globe.projectLonLat(lon*DEG,lat*DEG,frame);
+  const q=withHorizonFade(globe.projectLonLat(lon*DEG,lat*DEG,frame));
   if(!q.visible||q.x<0||q.x>right*scale||q.y<0||q.y>h*scale)continue;
-  const p={x:q.x/scale,y:q.y/scale},a=shot.entry.pin?.angle??0;
-  ctx.save();ctx.globalAlpha*=opacity;
-  ctx.translate(p.x,p.y);ctx.rotate(a);ctx.lineJoin='round';
-  ctx.scale(.92,.92);
-  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-21,-22);ctx.lineTo(-21,-59);
-  ctx.lineTo(21,-59);ctx.lineTo(21,-22);ctx.closePath();
-  ctx.shadowColor='#12161466';ctx.shadowBlur=5;ctx.shadowOffsetY=2;
-  ctx.fillStyle='rgba(30,36,33,.80)';
-  ctx.fill();ctx.shadowColor='transparent';
-  ctx.strokeStyle='#f9f3e1';ctx.lineWidth=2;ctx.stroke();
-  ctx.strokeStyle='#cfb782';ctx.lineWidth=1;
-  ctx.beginPath();ctx.moveTo(-16,-47);ctx.lineTo(-16,-54);ctx.lineTo(-9,-54);
-  ctx.moveTo(16,-47);ctx.lineTo(16,-54);ctx.lineTo(9,-54);ctx.stroke();
-  ctx.translate(0,-39);ctx.rotate(-a);ctx.fillStyle='#fffaf0';mark(ctx,letter,25);
-  ctx.restore();
+  drawLetterPin(ctx,[q.x/scale,q.y/scale],{kind,opacity:opacity*q.limb,progress,seal,angle:shot.entry.pin?.angle??0},
+   ()=>mark(ctx,letter,25));
  }
 }
 
@@ -156,8 +154,13 @@ function row(ctx:Context,item:Item,rowHeight:number,edits?:SidebarEvent[]){
  ctx.strokeStyle='#ddc593';ctx.lineWidth=1;ctx.strokeRect(-15,-15,30,30);
  ctx.fillStyle=paper;mark(ctx,letter,21);ctx.restore();
  ctx.globalAlpha=alpha*opacity;
+ if(item.kind){
+  ctx.save();ctx.translate(panelWidth-46,37);ctx.scale(.82,.82);
+  ctx.globalAlpha*=.76+.24*emphasis;
+  drawEventSymbol(ctx,item.kind,{inkOnly:true,radius:18});ctx.restore();
+ }
  ctx.fillStyle=ink;ctx.font=font(27,700);
- ctx.fillText(edit?.title??s.heading,82,37,panelWidth-112);
+ ctx.fillText(edit?.title??s.heading,82,37,panelWidth-(item.kind?156:112));
  const detail=edit?.detail??s.entry?.detail;
  if(detail&&detailOpacity){
   ctx.globalAlpha=alpha*detailOpacity;
@@ -194,7 +197,9 @@ export function drawSidebarFlag(ctx:Context,flag:SidebarFlag){
  ctx.restore();
 }
 export function drawJourney(ctx:Context,t:HistoricalTimeline,cue:JourneyFrame,globe:GlobeCamera,frame:GlobeFrame,
- width:number,height:number,events:boolean,polity:boolean,legend:ControlLegend,panelTop?:number,sidebar:HistorySidebar|undefined=t.sidebar){
+ width:number,height:number,events:boolean,polity:boolean,legend:ControlLegend,panelTop?:number,sidebar:HistorySidebar|undefined=t.sidebar,
+ pass=new EventFrame('project',{eventsOverlay:events})){
+ events=events&&pass.source==='project'&&pass.opacity>0;
  // The editor has a permanent legend in its lower-right controls.
  const editing=panelTop!==undefined;
  if(editing&&!events)return;
@@ -206,10 +211,19 @@ export function drawJourney(ctx:Context,t:HistoricalTimeline,cue:JourneyFrame,gl
  const total=events?layout.height/(scale*k):top+footer+12;
  const body=total-top-footer-12;
  const panelY=events?layout.top:height-layout.top-total*scale*k;
- const items=events?eventSlots(cue):[];
+ const items=events?eventSlots(cue).filter(({shot,kind})=>{
+  if(!shot.entry)return true;
+  const [lon,lat]=shot.entry.coordinates;
+  const {x,y}=lonLatToMercator(lon*DEG,lat*DEG);
+  return !!pass.submit('project',{id:shot.ids[0],occurrence:shot.start,kind,style:'pin',anchor:[x,y]});
+ }):[];
  ctx.save();ctx.scale(scale,scale);
  ctx.textBaseline='middle';ctx.textAlign='left';
- if(events)pins(ctx,items,globe,frame,scale,left/scale,height/scale);
+ if(events){
+  ctx.save();ctx.globalAlpha*=pass.opacity;
+  pins(ctx,items,globe,frame,scale,left/scale,height/scale);
+  ctx.restore();
+ }
  ctx.translate(left/scale,panelY/scale);ctx.scale(k,k);
  drawMapPanel(ctx,panelWidth,total);
  ctx.font=font(34,700);ctx.fillStyle=ink;ctx.fillText(sidebar?.title??t.title,30,45,280);
@@ -241,6 +255,7 @@ export function drawJourney(ctx:Context,t:HistoricalTimeline,cue:JourneyFrame,gl
   ctx.fillStyle=gold;ctx.fillRect(10,top-1,panelWidth-20,1);
   ctx.save();ctx.beginPath();ctx.rect(9,top,panelWidth-18,body);ctx.clip();
   ctx.translate(0,top);
+  ctx.globalAlpha*=pass.opacity;
   for(const item of items)row(ctx,item,body/eventLetters.length,sidebar?.events);
   ctx.restore();
  }

@@ -1,5 +1,7 @@
+import {isEventKind} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/event-kinds.js';
 import type {Bounds,Camera,Point} from '../src/engine-types.js';
 import type {HistoricalTimeline} from './project.js';
+import type {EventPin} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-pins.js';
 import {EARTH_R,wrapLon,lonLatToMercator,DEG,GlobeCamera} from '../src/globe-math.js';
 import {fly} from './camera-motion.js';
 
@@ -34,7 +36,7 @@ export function previewCamera(camera:Camera,[w,h]:[number,number],width:number,h
  }
  return view;
 }
-export type HistoryEntry={coordinates:[number,number];detail?:string;source?:string;records:string[];pin?:{slot:number;angle:number}};
+export type HistoryEntry={coordinates:[number,number];detail?:string;source?:string;records:string[];pin?:EventPin};
 const phases=['opening','advance','approach','read','group','return','overview','ending'] as const;
 export type HistoryShot={
  start:number;end:number;date:string;camera:Camera;phase:typeof phases[number];
@@ -77,7 +79,7 @@ export function parseShots(shots:HistoryShot[]|undefined,start:string,end:string
    throw Error('无效的过渡镜头 '+cursor);
   const e=s.entry;
   if(e?.pin!==undefined&&(!Number.isInteger(e.pin?.slot)||e.pin.slot<0||e.pin.slot>=eventLetters.length||
-   !Number.isFinite(e.pin.angle)))throw Error('无效的事件指针 '+cursor);
+   !Number.isFinite(e.pin.angle)||(e.pin.kind!==undefined&&!isEventKind(e.pin.kind))))throw Error('无效的事件指针 '+cursor);
   if(e!==undefined&&(!Array.isArray(e?.coordinates)||e.coordinates.length!==2||!e.coordinates.every(Number.isFinite)||
     Math.abs(e.coordinates[0])>180||Math.abs(e.coordinates[1])>90||!Array.isArray(e.records)||
     !e.records.every(id=>typeof id==='string')||(e.detail!==undefined&&typeof e.detail!=='string')||

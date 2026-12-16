@@ -4,6 +4,7 @@ import {DATA,ROOT} from '../src/paths.js';
 import {viewerSettingsToView,type VideoHostMode} from '../src/engine-types.js';
 import {historicalEventsPath,historicalModeId,parseHistoricalProject,parseHistoricalTimeline,westwardPolityId,westwardProjectPath} from '../contracts/project.js';
 import {westwardTerrainInputs} from './westward-terrain.js';
+import {filmDuration} from '../contracts/history-opening.js';
 import {resolveHistory,footprintFile} from './history-shots.js';
 import {sidebarFile} from './history-sidebar.js';
 
@@ -29,7 +30,7 @@ export const historicalVideoMode:VideoHostMode={
   await resolveHistory(timeline);
   const persistedView=viewerSettingsToView(settings);
   return {
-   title:timeline.regionCountry?timeline.title:`${timeline.title}（流程样片）`,duration:timeline.duration,fps:timeline.fps,resolution:timeline.resolution,
+   title:timeline.regionCountry?timeline.title:`${timeline.title}（流程样片）`,duration:filmDuration(timeline),fps:timeline.fps,resolution:timeline.resolution,
    includeIntro:false,identity:timeline,persistedView,
    async stage(folder){
     const file='historical-timeline.json';

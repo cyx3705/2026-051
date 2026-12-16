@@ -39,7 +39,7 @@ export function historicalFrameView(config:FrameConfig):MapViewSettings{
  const {layers={},historyDate:_,camera,...view}=config as FrameConfig&{historyDate?:string|null};
  const flags:MapLayerFlags={...layers};
  for(const key of ['height','landscape','economy','population','ethnicity','water','traffic','divides','events'] as const){
-  const legacy=layers[key==='events'?'eventOverlay':key+'Overlay'];
+  const legacy=layers[key+'Overlay']??(key==='events'?layers.eventOverlay:undefined);
   if(flags[key]===undefined&&typeof legacy==='boolean')flags[key]=legacy;
  }
  if(flags.regionFill===undefined&&typeof config.regionFill==='boolean')flags.regionFill=config.regionFill;

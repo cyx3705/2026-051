@@ -16,6 +16,9 @@ const affected:Record<string,string>={
  [paris]:paris,'westward-guadalupe-hidalgo':'westward-mexican-cession','westward-gadsden-signing':'westward-gadsden',
 };
 const labels:Record<string,string>={
+ 'staten-landing':'独立战争','long-island-withdrawal':'独立战争','manhattan-control':'独立战争',
+ 'newport-occupation':'独立战争','newport-evacuation':'撤离与接管','dewitts-corner':'原住民土地转移',
+ 'new-york-evacuation':'撤离与接管','staten-evacuation':'撤离与接管',
  'lexington-concord':'独立战争',[independence]:'宣布独立',[paris]:'领土宣称与划界','louisiana-purchase':'领土取得 · 签约','adams-onis':'条约生效',
  'lower-louisiana':'南部交接','upper-louisiana':'北部交接','east-florida':'东部交接','west-florida':'西部交接',
  'st-croix':'边界勘定','oregon-london':'划界谈判','oregon-renewal':'边界协定',aroostook:'边界争端',
