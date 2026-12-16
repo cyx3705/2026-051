@@ -1,10 +1,10 @@
-import {beginEventFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-frame.js';
+import {beginEventFrame} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {filmPosition,filmDuration,openingFrames,openingCamera,type OpeningStage} from '../contracts/history-opening.js';
 import {drawCredits,drawOpening,openingBlend} from './history-opening.js';
 import {creditsFrames,type CreditsStage} from '../contracts/history-credits.js';
 import {ensureRenderSurface} from '../../../2026-052-NomosCore/b-code-图引擎/src/render-surface.js';
 import {westwardPlate} from '../contracts/westward-cover.js';
-import {drawMapHud} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
+import {drawMapHud} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {journeyAt,journeyTime,type JourneyFrame} from '../contracts/journey.js';
 import {createInsetLibrary,drawInset,type PreparedInset} from './inset.js';
 import {eventIllustrations,insetLookahead,insetTrack} from './history-insets.js';
@@ -16,7 +16,7 @@ import type {FrameConfig,VideoRenderAPI,ViewSettings} from '../src/engine-types.
 import {DEG,GlobeCamera,lonLatToMercator,mercatorToLonLat} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX, normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import {createSettledHud,hudGroundScale} from '../src/viewer-runtime.js';
-import type {MapFieldStyle} from '../../../2026-052-NomosCore/b-code-宿主/contracts/mode-plugin.js';
+import type {MapFieldStyle} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/mode-plugin.js';
 import {isWestward,westwardId} from '../contracts/westward.js';
 import {createTerritoryEffects} from './history-changes.js';
 import {loadHistoryFootprints,loadLandLayer} from './north-america.js';

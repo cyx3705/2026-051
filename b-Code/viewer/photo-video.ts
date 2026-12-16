@@ -3,7 +3,7 @@ import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/no
 import type {CityStamp} from '../../../2026-052-NomosCore/b-code-图引擎/src/city-surface.js';
 import {chapterBlend,filmOwnerNames} from '../contracts/photo-video.js';
 import {DEG,GlobeCamera,GlobeEyeAdaptation,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
-import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
+import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
 import {diplomaticPalette} from '../contracts/diplomacy.js';
 import {drawDiplomaticChart,drawNeighbors} from './diplomacy.js';

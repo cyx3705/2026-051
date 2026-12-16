@@ -2,7 +2,7 @@ import {eventLetters,previewCamera,type HistoryShot} from './journey.js';
 import {eventPanelLayout} from './history-panel.js';
 import type {Camera,Point} from '../src/engine-types.js';
 import type {HistoricalEvent} from './project.js';
-import {layoutEventPins} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-pins.js';
+import {layoutEventPins} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 
 // Reuse the director's editor windows when migrating older camera tracks.
 export function cameraWindows(resolution:Point){

@@ -1,4 +1,4 @@
-import type {NomosModeContext} from '../../../2026-052-NomosCore/b-code-宿主/contracts/mode-plugin.js';
+import type {NomosModeContext} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/mode-plugin.js';
 import css from './mode.css';
 import {countryAt} from './country-at.js';
 import {EARTH_R,wrapLon} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';

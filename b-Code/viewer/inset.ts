@@ -4,7 +4,7 @@ export {insetLayout};
 import type {FrameConfig} from '../src/engine-types.js';
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 import {DEG,lonLatToMercator} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
-import {renderPageUrl} from '../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.js';
+import {renderPageUrl} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
 
 export type CameraStill={kind:'camera';date:string;lon:number;lat:number;heightKm:number;pitch:number;bearing:number};
 export type Picture={kind:'image';src:string};

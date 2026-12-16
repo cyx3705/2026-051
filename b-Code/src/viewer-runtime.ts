@@ -6,13 +6,13 @@ export {CountryFillGPU,HistoricalViewportDetail,fetchHistoricalPreview,fetchPack
 export {type PackedCountries} from '../../../2026-052-NomosCore/b-code-图引擎/src/country-geometry.js';
 export {deferBackgroundUploads} from '../../../2026-052-NomosCore/b-code-图引擎/src/frame-upload.js';
 export {regionTime,regionReference,type RegionReferenceFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/region-window.js';
-export {NomosCities} from '../../../2026-052-NomosCore/b-code-图引擎/src/cities.js';
+export {NomosCities} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 export {type NomosGPU} from '../../../2026-052-NomosCore/b-code-图引擎/src/gpu.js';
 export {type NomosLineFields} from '../../../2026-052-NomosCore/b-code-图引擎/src/line-fields.js';
 export {SolarGaze} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 export {composeMapLayers} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-compositor.js';
 export {drawTerrainRelief,ensureRenderSurface} from '../../../2026-052-NomosCore/b-code-图引擎/src/render-surface.js';
-export {createSettledHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
+export {createSettledHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 
 export interface ProjectedEventBox {
  id:string;text:string;wx:number;wy:number;x:number;y:number;alpha:number;designScale:number;

@@ -63,7 +63,9 @@ export function extendArcticWater(terrain:OffscreenCanvas|HTMLCanvasElement,glob
  const y=Math.max(0,Math.floor(Math.min(...samples.map(p=>p.y))*sy)-2);
  const right=Math.min(terrain.width,Math.ceil(Math.max(...samples.map(p=>p.x))*sx)+2);
  const bottom=Math.min(terrain.height,Math.ceil(Math.max(...samples.map(p=>p.y))*sy)+2);
- const ctx=terrain.getContext('2d')!,image=ctx.getImageData(x,y,right-x,bottom-y);
+ const ctx=terrain.getContext('2d');
+ if(!ctx||!('getImageData' in ctx))return;
+ const image=ctx.getImageData(x,y,right-x,bottom-y);
  const {data,width,height}=image;
  const water=samples.map(p=>{
   const u=Math.floor(p.x*sx)-x,v=Math.floor(p.y*sy)-y;

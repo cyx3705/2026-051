@@ -5,7 +5,7 @@ import type {MapState} from '../src/engine-types.js';
 import {createChangeOverlay,createDepartureEffect,type ChangeData} from './history-changes.js';
 import type {MapLayerDrawContext} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 import type {JourneyFrame,HistoryFootprint} from '../contracts/journey.js';
-import type {MapFieldStyle} from '../../../2026-052-NomosCore/b-code-宿主/contracts/mode-plugin.js';
+import type {MapFieldStyle} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/mode-plugin.js';
 export type ControlLegend=MapFieldStyle['legend'];
 import {project,type Geometry,type Pose} from './land-geometry.js';
 type Entry={date:string;kind:string;until?:string;sources:string[];nation?:string;variant?:string;differentSchedule?:boolean;ioa?:string;note?:string;proposal?:string};

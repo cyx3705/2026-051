@@ -1,5 +1,5 @@
 import type {VideoRenderAPI} from '../src/engine-types.js';
-import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.js';
+import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
 import {NOMOS_RENDER_URL} from '../src/paths.js';
 import {readWestwardProject} from './video-mode.js';
 import {withVideoPage} from './encode-video.js';

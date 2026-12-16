@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,readFile,rm,writeFile,readdir} from 'node:fs/promises';
+import {glob,mkdir,mkdtemp,readFile,rm,writeFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -19,9 +19,17 @@ const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../
 const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmBackdropLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
 const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
 const {rankCities,urbanOwners,preserveCityNames}=await loadTs('../host/film-cities.ts');
+test('NOMOS-MAP-ENGINE-002 mode sources only use the old host for built assets and runtime data',async()=>{
+ const cwd=join(import.meta.dirname,'..');
+ for await(const file of glob(['{src,viewer,contracts,host,tools}/**/*.{ts,mjs}', 'build.mjs'],{cwd})){
+  const code=await readFile(join(cwd,file),'utf8');
+  assert.doesNotMatch(code,/b-code-宿主[\\/]+(?!dist[\\/]|runtime[\\/])/,file);
+ }
+});
+
 test('NOMOS-HOST-VIDEO-001 both studio renderers use the common canvas exporter',async()=>{
  const adapter=await readFile(new URL('../host/encode-video.ts',import.meta.url),'utf8');
- assert.match(adapter,/b-code-宿主\/src\/video-export/);
+ assert.match(adapter,/b-code-共享组件\/server\/video-export/);
  assert.doesNotMatch(adapter,/node:child_process|toDataURL|image2pipe/);
  for(const name of ['export-history','export-photo-video']){
   const src=await readFile(new URL('../host/'+name+'.ts',import.meta.url),'utf8');
@@ -1485,7 +1493,7 @@ test('NOMOS-STUDIO-PHOTO-036 ranks continuous centres before rounding, independe
 
 test('NOMOS-STUDIO-PHOTO-039 aligns the expanded scale panel with the cards without stretching the ruler',async()=>{
  const {photoHudPanel:panel}=await loadTs('../viewer/photo-video.ts');
- const {drawMapHud}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.ts');
+ const {drawMapHud}=await loadTs('../../../2026-052-NomosCore/b-code-共享组件/map/index.ts');
  const logo={naturalWidth:100,naturalHeight:100};
  const draw=(time,custom)=>{
   const strokes=[],fills=[],texts=[];
@@ -2222,7 +2230,7 @@ test('MODE-HISTORY-058 classifies each westward reading once, independently of e
 
 test('MODE-HISTORY-058 each seal has a distinct drawing and animates its own strokes, with no persistent canvas state',async()=>{
  const {markerTitles}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/contracts/event-kinds.ts');
- const {drawEmblem}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/event-emblems.ts');
+ const {drawEmblem}=await loadTs('../../../2026-052-NomosCore/b-code-共享组件/map/index.ts');
  function trace(kind,t){
   const ops=[];
   let depth=0;
@@ -2252,7 +2260,7 @@ test('MODE-HISTORY-058 keeps each emblem with its letter through later arrivals,
  const {eventSlots,eventPanelLayout}=await loadTs('../viewer/history-caption.ts');
  const {GlobeCamera,DEG}=await loadTs('../src/globe-math.ts');
  const kinds=new Map(t.events.map(e=>[e.id,e.kind]));
- const {sealOffset,sealRadius}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/event-pins.ts');
+ const {sealOffset,sealRadius}=await loadTs('../../../2026-052-NomosCore/b-code-共享组件/map/index.ts');
  const globe=new GlobeCamera();globe.pitch=0;
  const [w,h]=t.resolution,edge=eventPanelLayout(w,h).left;
  const at=n=>eventSlots(journeyAt(t,n/t.fps));
@@ -2323,7 +2331,7 @@ test('MODE-HISTORY-060 holds a three-event forecast across ABC swaps and protect
  const {journeyAt,parseShots,eventLetters}=await loadTs('../contracts/journey.ts');
  const {eventSlots,eventPanelLayout}=await loadTs('../viewer/history-caption.ts');
  const {GlobeCamera,DEG}=await loadTs('../src/globe-math.ts');
- const {sealOffset,sealRadius}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/event-pins.ts');
+ const {sealOffset,sealRadius}=await loadTs('../../../2026-052-NomosCore/b-code-共享组件/map/index.ts');
  const reads=t.shots.filter(s=>s.entry),moves=reads.filter(s=>s.moveFrames);
  assert.equal(eventLetters,'ABC');
  assert.equal(reads.length,409);
@@ -2406,7 +2414,7 @@ test('MODE-HISTORY-036 keeps letter pins between the open editor docks',async()=
  const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
  const {journeyAt,previewCamera}=await loadTs('../contracts/journey.ts');
  const {eventPanelLayout,eventSlots}=await loadTs('../viewer/history-caption.ts');
- const {sealOffset,sealRadius}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/event-pins.ts');
+ const {sealOffset,sealRadius}=await loadTs('../../../2026-052-NomosCore/b-code-共享组件/map/index.ts');
  const {GlobeCamera,DEG}=await loadTs('../src/globe-math.ts');
  const globe=new GlobeCamera();globe.pitch=0;
  for(const [w,h] of [[1536,864],[1280,720],[1920,1080]]){
@@ -3107,7 +3115,7 @@ test('MODE-HISTORY-042 keeps US claims, negotiating lines, occupation and awards
 test('MODE-HISTORY-049 aligns inset edges with the loaded HUD and sidebar, clearing editor tools',async()=>{
  const {insetLayout}=await loadTs('../viewer/inset.ts');
  const {eventPanelLayout}=await loadTs('../viewer/history-caption.ts');
- const {createCornerHud}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.ts');
+ const {createCornerHud}=await loadTs('../../../2026-052-NomosCore/b-code-共享组件/map/index.ts');
  const required=(value,expected)=>assert.ok(Math.abs(value-expected)<1e-6,[value,expected]);
  const ctx=new Proxy({},{get:(target,key)=>target[key]??(()=>{})});
  const canvas={style:{},getContext:()=>ctx,getAttribute(){},setAttribute(){}};

@@ -43,7 +43,7 @@ test('NOMOS-STUDIO-HOST-002 preserves independent flags from Core and legacy vie
 });
 
 test('NOMOS-STUDIO-PHOTO-061 freezes the saved preset for all workers without copying scene settings',async t=>{
- const {readRenderAppearance,renderPageUrl}=await moduleFrom('../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.ts');
+ const {readRenderAppearance,renderPageUrl}=await moduleFrom('../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.ts');
  const origin='http://localhost';
  const first={mapStyle:'jade',paperLightness:0,contrast:.91,saturation:0,polityLanguage:'zh',blend:{regionFill:2,water:0}};
  const saved={...first,camera:{x:3},historyDate:'1900-01-01',sunLon:112,layers:{cities:false}};

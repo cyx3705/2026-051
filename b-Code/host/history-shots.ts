@@ -8,7 +8,7 @@ import {isWestward} from '../contracts/westward.js';
 import {readWestwardChanges} from './westward-entries.js';
 import {readHistorySidebar} from './history-sidebar.js';
 import {eventLetters,eventSwapFraction,eventSwapSeconds,mapCenter,moveCamera,type HistoryShot} from '../contracts/journey.js';
-import {sealOffset,sealRadius} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-pins.js';
+import {sealOffset,sealRadius} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {cameraWindows,planEventPins} from '../contracts/history-markers.js';
 import {cardWidth,eventPanelLayout,insetLayout} from '../contracts/history-panel.js';
 import {readHistoricalEventField} from './events.js';

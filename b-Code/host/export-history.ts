@@ -1,6 +1,6 @@
 import {encodeVideo} from './encode-video.js';
 import {withHistoryMusic} from './music-clip.js';
-import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.js';
+import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
 import {NOMOS_RENDER_URL} from '../src/paths.js';
 import type {VideoRenderAPI,FrameConfig} from '../src/engine-types.js';
 import {parseHistoricalProject} from '../contracts/project.js';

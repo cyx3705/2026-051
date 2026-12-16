@@ -1,12 +1,12 @@
-import {EventFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-frame.js';
-import {withHorizonFade} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-projection.js';
+import {EventFrame} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
+import {withHorizonFade} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {drawMapPanel,font,ink,paper,muted,gold,line} from './map-panel.js';
 import {eventPanelLayout,panelWidth,header,keyHeight,contextHeight} from '../contracts/history-panel.js';
 export {eventPanelLayout};
 import type {ControlLegend} from './north-america.js';
 import {eventLetters,eventSwapFraction,eventSwapSeconds,type JourneyFrame} from '../contracts/journey.js';
-import {eventMoment} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-time.js';
-import {drawLetterPin,drawEventSymbol} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-symbols.js';
+import {eventMoment} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
+import {drawLetterPin,drawEventSymbol} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import type {HistoricalTimeline} from '../contracts/project.js';
 import {sidebarAt,type HistorySidebar,type SidebarEvent,type SidebarFlag} from '../contracts/history-sidebar.js';
 import {drawWestwardFlag} from './westward-context.js';

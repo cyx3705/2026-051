@@ -1,5 +1,5 @@
 import {chromium,type Page} from 'playwright';
-import {withRenderPage,exportCanvasVideo,type PageOptions,type MovieOptions} from '../../../2026-052-NomosCore/b-code-宿主/src/video-export.js';
+import {withRenderPage,exportCanvasVideo,type PageOptions,type MovieOptions} from '../../../2026-052-NomosCore/b-code-共享组件/server/video-export.js';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 
 type View=Omit<PageOptions,'origin'|'vulkan'>&{photoGraphics?:boolean};

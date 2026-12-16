@@ -1,4 +1,4 @@
-import {beginEventFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-frame.js';
+import {beginEventFrame} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {openingCamera,type OpeningStage} from '../contracts/history-opening.js';
 import {drawCredits,drawOpening,openingBlend} from './history-opening.js';
 import type {CreditsStage} from '../contracts/history-credits.js';

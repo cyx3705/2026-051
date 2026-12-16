@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {readRenderAppearance,renderPageUrl} from '../../../2026-052-NomosCore/b-code-宿主/contracts/render-appearance.js';
+import {readRenderAppearance,renderPageUrl} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
 import {mapAppearance} from '../contracts/map-appearance.js';
 import {readFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
