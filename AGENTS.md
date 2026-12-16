@@ -29,6 +29,8 @@
 - 不执行 Git commit、tag、push、正式发布或外部部署，除非用户明确要求。
 - 新增活动目录、外部依赖或验证命令时，同步更新 `project.manifest.json` 和相关现行文档。
 
+- **NOMOS-MAP-ENGINE-002** NomosCore 的图引擎直接托管模式。挂载配置位于 `b-code-图引擎/runtime/modes.json`。依赖 Core 的公开契约与共享组件，构建产物只从 `b-code-图引擎/dist/` 加载。禁止引用或重建 Core 旧宿主目录，含脚本和测试。
+
 ## 实施与验证
 
 - 优先沿用仓库现有结构和工具；只在确有复用价值时增加抽象。

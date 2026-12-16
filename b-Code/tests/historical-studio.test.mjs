@@ -19,11 +19,19 @@ const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../
 const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmBackdropLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
 const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
 const {rankCities,urbanOwners,preserveCityNames}=await loadTs('../host/film-cities.ts');
-test('NOMOS-MAP-ENGINE-002 mode sources only use the old host for built assets and runtime data',async()=>{
+test('NOMOS-MAP-ENGINE-002 modes never depend on the retired Core host directory',async()=>{
  const cwd=join(import.meta.dirname,'..');
- for await(const file of glob(['{src,viewer,contracts,host,tools}/**/*.{ts,mjs}', 'build.mjs'],{cwd})){
+ const patterns=[
+  '../project.manifest.json',
+  '../README.md',
+  '../AGENTS.md',
+  '../b-Office/现行约定.md',
+  '*.{ps1,mjs,ts,json}',
+  '{src,viewer,contracts,host,tools,tests}/**/*.{ts,mts,cts,tsx,js,mjs,cjs,ps1,json}'
+ ];
+ for await(const file of glob(patterns,{cwd})){
   const code=await readFile(join(cwd,file),'utf8');
-  assert.doesNotMatch(code,/b-code-宿主[\\/]+(?!dist[\\/]|runtime[\\/])/,file);
+  assert.ok(!code.toLowerCase().includes('b-code-'+'宿主'),file);
  }
 });
 
