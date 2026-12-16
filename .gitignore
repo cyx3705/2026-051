@@ -83,8 +83,26 @@ Thumbs.db
 /z-单国介绍/
 /b-Code/dist/
 /b-Code/exports/
-/b-Data/
 /z-*/**/*.mp4
-/z-正片/**/*全片配乐*.m4a
 /z-*/**/cover.jpg
 /z-*/**/cover-4x3.jpg
+
+# NOMOS-GIT-001 begin
+# Local-only resources. Keep after the shared z-* exceptions.
+/[bB]-[mM][oO][dD][uU][lL][eE]/
+[mM][oO][dD][eE][lL]/
+[mM][oO][dD][eE][lL][sS]/
+[dD][aA][tT][aA]/
+[bB][gG][mM]/
+[bB][aA][cC][kK][uU][pP]/
+[bB][aA][cC][kK][uU][pP][sS]/
+模型/
+[abzABZ]-[mM][oO][dD][eE][lL]/
+[abzABZ]-[mM][oO][dD][eE][lL][sS]/
+[abzABZ]-[dD][aA][tT][aA]/
+[abzABZ]-[bB][gG][mM]/
+[abzABZ]-[bB][aA][cC][kK][uU][pP]/
+[abzABZ]-[bB][aA][cC][kK][uU][pP][sS]/
+[abzABZ]-模型/
+/z-正片/**/*全片配乐*.m4a
+# NOMOS-GIT-001 end

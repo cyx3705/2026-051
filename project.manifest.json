@@ -17,12 +17,19 @@
     "status": "active"
   },
   "paths": {
+    "gitHooksDir": ".githooks",
     "activeRoots": [
       ".agents/skills",
       "b-Office",
       "b-Code",
       "z-正片",
       "z-单国介绍"
+    ],
+    "localOnlyRoots": [
+      "b-Data",
+      "b-Backup",
+      "z-BGM",
+      "b-Module"
     ],
     "sourceRoots": [
       "b-Code"
@@ -50,6 +57,7 @@
     "build": "npm --prefix b-Code run build",
     "check": "npm --prefix b-Code run check",
     "test": "npm --prefix b-Code test",
+    "checkLocalResources": "git -c core.hooksPath=.githooks hook run pre-commit",
     "verify": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\b-Code\\Test-ProjectContract.ps1 -Instantiation",
     "run": "node b-Code/dist/server.js",
     "buildUrbanOwners": "node b-Code/tools/Build-Urban-Owners.mjs",
