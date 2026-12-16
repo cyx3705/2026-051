@@ -3,24 +3,29 @@ import {join} from 'node:path';
 import type {Camera,Point} from '../src/engine-types.js';
 import {DATA} from '../src/paths.js';
 import {DEG,GlobeCamera,fitDeclarationOutlines,lonLatToMercator} from '../src/globe-math.js';
-import {historicalTimelineEvents,westwardPolityId,type HistoricalTimeline} from '../contracts/project.js';
+import {historicalTimelineEvents,type HistoricalTimeline} from '../contracts/project.js';
+import {isWestward} from '../contracts/westward.js';
+import {readWestwardChanges} from './westward-entries.js';
 import {readHistorySidebar} from './history-sidebar.js';
-import {eventLetters,mapCenter,type HistoryShot} from '../contracts/journey.js';
-import {planEventPins} from '../contracts/history-markers.js';
+import {eventLetters,eventSwapFraction,eventSwapSeconds,mapCenter,moveCamera,type HistoryShot} from '../contracts/journey.js';
+import {sealOffset,sealRadius} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-pins.js';
+import {cameraWindows,planEventPins} from '../contracts/history-markers.js';
+import {cardWidth,eventPanelLayout,insetLayout} from '../contracts/history-panel.js';
 import {readHistoricalEventField} from './events.js';
-import {historyEntries,type ChangeSources,type Extent} from './history-entries.js';
+import {historyEntries,type Entry,type ChangeSources,type Extent} from './history-entries.js';
 
 export const footprintFile=join(DATA,'区域场','history-footprints.json');
 
 // Measure on the globe: the centre of the map is left of the optical axis.
 // Reserve more clearance for pins than for an unmarked shoreline.
-function fit(points:Point[],[width,height]:Point,minScale=0):Camera{
+function fit(points:Point[],[width,height]:Point,minScale=0,tight=false):Camera{
  const projected=points.map(([lon,lat]):Point=>{
   const p=lonLatToMercator(lon*DEG,lat*DEG);
   return [p.x,p.y];
  });
  let camera=fitDeclarationOutlines(projected,{width:width*.68,height:height*.9,globe:true},120000,true);
  if(!camera)throw Error('本土无法完整取景');
+ const [spanX,spanY]=!minScale?[.66,.86]:tight?[.54,.68]:[.47,.63];
  const globe=new GlobeCamera();globe.pitch=0;
  for(let i=0;i<12;i++){
   globe.syncFromMercator(camera);
@@ -33,7 +38,7 @@ function fit(points:Point[],[width,height]:Point,minScale=0):Camera{
    top=Math.min(top,p.y);bottom=Math.max(bottom,p.y);
   }
   const dx=(left+right)/2-width*mapCenter.x,dy=(top+bottom)/2-height*mapCenter.y;
-  const ratio=Math.max((right-left)/(width*(minScale ? .55 : .66)),(bottom-top)/(height*(minScale ? .68 : .86)));
+  const ratio=Math.max((right-left)/(width*spanX),(bottom-top)/(height*spanY));
   const scale=Math.max(minScale,camera.scale*ratio);
   if(Math.abs(dx)+Math.abs(dy)<.2&&Math.abs(scale/camera.scale-1)<.001)break;
   const p=globe.unproject(width/2+dx,height/2+dy,frame);
@@ -42,43 +47,125 @@ function fit(points:Point[],[width,height]:Point,minScale=0):Camera{
  return camera;
 }
 
-// At each join keep both the departing pin and the active ones,
-// plus the next two arrivals. Give more distant changes a tapered margin
-// so an isolated outlier does not trigger a sudden change of direction.
-function groupBounds(points:Point[],i:number){
- const first=i-eventLetters.length,last=i+2;
- const group=points.slice(Math.max(0,first),last+1);
- const xs=group.map(p=>p[0]),ys=group.map(p=>p[1]);
- const lo=[Math.min(...xs),Math.min(...ys)],hi=[Math.max(...xs),Math.max(...ys)];
- // Allow extra room behind us while the departing marker fades.
- for(const [index,weight] of [[first-1,.65],[last+1,.42],[first-2,.14],[last+2,.14]]){
-  const p=points[index];
-  if(!p)continue;
-  const partial=(k:number)=>p[k]*weight+(1-weight)*Math.max(lo[k],Math.min(hi[k],p[k]));
-  group.push([partial(0),partial(1)]);
- }
- return group;
-}
-
-function planEvents(shots:HistoryShot[],resolution:Point,events:HistoricalTimeline['events']){
+// MODE-HISTORY-060. The forecast is independent of the three visible slots.
+const forecast=6;
+function planEvents(shots:HistoryShot[],resolution:Point,events:HistoricalTimeline['events'],fps:number,rows:Entry[]){
  const reads=shots.filter(s=>s.entry),points=reads.map(s=>s.entry!.coordinates);
  const [width,height]=resolution,unit=Math.min(width/1920,height/1080);
- for(const [i,s] of reads.entries()){
-  if(i===0)continue;
-  const group=groupBounds(points,i);
-  // A pin near the Columbia is well south of the northern claim limit.
-  // Keep the coast in frame across the whole move, including the HUD margin.
-  if(reads.slice(Math.max(0,i-1),i+1).some(r=>r.ids[0]?.startsWith('westward-oregon-')))
-   group.push([-133.2,54+40/60],[-110,42]);
-  const camera=fit(group,resolution,s.camera.scale/4);
-  const old=reads[i-1].camera;
-  const shift=Math.hypot(camera.x-old.x,camera.y-old.y)/old.scale;
-  s.camera=shift<unit*35&&Math.abs(camera.scale/old.scale-1)<.045?old:camera;
+ const right=eventPanelLayout(width,height).left;
+ // The full sweep of the emblem includes the letter and the outgoing seal.
+ const clearance=sealOffset+sealRadius+3;
+ const previews=cameraWindows(resolution);
+ const globe=new GlobeCamera();globe.pitch=0;
+ function bounds(i:number,ahead:number){
+  const first=Math.max(0,i-eventLetters.length);
+  const group=points.slice(first,i+ahead+1);
+  for(const row of rows.slice(Math.max(0,i-1),i+ahead+1))if(row.focus)group.push(...row.focus);
+  return group;
  }
- planEventPins(shots,resolution,events);
+ function contains(camera:Camera,group:Point[],padding:number){
+  globe.syncFromMercator(camera);
+  const frame=globe.frame(width,height);
+  return group.every(([lon,lat])=>{
+   const p=globe.projectLonLat(lon*DEG,lat*DEG,frame);
+   return p.visible&&Math.min(p.x,right-p.x,height-p.y,p.y-(p.x<(560+clearance)*unit?96*unit:0))>=padding*unit;
+  });
+ }
+ let arrived=-Infinity;
+ for(let i=1;i<reads.length;i++){
+  const s=reads[i],previous=reads[i-1].camera;
+  const group=bounds(i,forecast),floor=s.camera.scale/4;
+  // At a fast swap the preceding slot is still fading as the move begins.
+  if(i>eventLetters.length&&s.start-reads[i-1].start<1.7*fps)group.push(points[i-eventLetters.length-1]);
+  const urgent=!contains(previous,bounds(i,2),clearance);
+  const settled=s.start-arrived>=8*fps;
+  if(!settled&&!urgent){s.camera=previous;continue;}
+  const normal=fit(group,resolution,floor);
+  const target=previous.scale>=normal.scale*1.30?normal:fit(group,resolution,floor,true);
+  const push=previous.scale>=target.scale*1.30&&settled&&
+   reads.at(-1)!.end-s.start>=8*fps&&contains(target,group,clearance);
+  // The outer buffer lets an isolated near-edge arrival pass without a correction.
+  if(!push&&!urgent&&contains(previous,group,162)){
+   s.camera=previous;
+   continue;
+  }
+  s.camera=push?target:fit(group,resolution,previous.scale);
+  const {x,y,scale}=s.camera;
+  if(!urgent&&Math.hypot(x-previous.x,y-previous.y,800*unit*(scale-previous.scale))<60*unit*previous.scale){
+   s.camera=previous;
+   continue;
+  }
+  arrived=s.start;
+ }
+ // Reserve the bottom-left inset for the entire hold, without adding a
+ // camera key when the image changes. Shift first, then widen if necessary.
+ const illustrated=new Set(events?.filter(e=>e.illustration).map(e=>e.id));
+ const box=insetLayout(width,height,true,true);
+ // Allow for the HUD width and the sweep across the top-right corner.
+ const margin=(clearance+sealRadius+10)*unit;
+ const insetRight=box.x+cardWidth*box.scale+margin,insetTop=box.y-margin;
+ for(let start=1;start<reads.length;){
+  const base=reads[start].camera;
+  let end=start+1;
+  while(reads[end]?.camera===base)end++;
+  const marked=new Set<Point>();
+  // During the approach the previous reading still owns the inset.
+  for(let i=start-1;i<end;i++){
+   const active=reads.slice(Math.max(0,i-eventLetters.length+1),i+1);
+   if(active.some(s=>illustrated.has(s.ids[0])))
+    for(const s of active)marked.add(s.entry!.coordinates);
+  }
+  const previous=reads[start-1].camera.scale;
+  const avoidSmallPush=(scale:number)=>scale<previous&&scale*1.30>previous?previous:scale;
+  if(marked.size||avoidSmallPush(base.scale)!==base.scale){
+   const group=points.slice(Math.max(0,start-eventLetters.length),Math.max(start+forecast+1,end+2));
+   const scales=new Set(Array.from({length:16},(_,step)=>avoidSmallPush(base.scale*(1+step*.04))));
+   for(const scale of scales){
+    const view={...base,scale};
+    globe.syncFromMercator(view);
+    const frame=globe.frame(width,height);
+    let dx=0,dy=0;
+    for(const [lon,lat] of marked){
+     const p=globe.projectLonLat(lon*DEG,lat*DEG,frame);
+     if(p.x>=insetRight||p.y<=insetTop)continue;
+     if(insetRight-p.x<p.y-insetTop)dx=Math.max(dx,insetRight-p.x+10*unit);
+     else dy=Math.max(dy,p.y-insetTop+10*unit);
+    }
+    if(scale===base.scale&&!dx&&!dy)break;
+    const p=globe.unproject(width/2-dx,height/2+dy,frame);
+    const candidate={x:p.x,y:p.y,scale:view.scale};
+    if(p.hit&&contains(candidate,group,clearance)){
+     for(let j=start;j<end;j++)reads[j].camera=candidate;
+     break;
+    }
+   }
+  }
+  start=end;
+ }
+ let last=shots[0].start;
+ for(const [i,s] of shots.entries()){
+  if(!i)continue;
+  const a=shots[i-1].camera,b=s.camera;
+  if(a===b){s.moveFrames=0;continue;}
+  const distance=Math.hypot(b.x-a.x,b.y-a.y,800*unit*(b.scale-a.scale));
+  const travel=distance*(a.scale===b.scale?1/a.scale:Math.log(b.scale/a.scale)/(b.scale-a.scale))/unit;
+  const minimum=Math.ceil(fps*travel/390);
+  let span=Math.min(s.start-last,Math.max(minimum,Math.round(fps*2.55)));
+  // Delay departure until the retiring badge can finish its fade in clear space.
+  const outgoing=shots[i-1-eventLetters.length]?.entry;
+  if(outgoing&&shots[i-1].entry){
+   const duration=s.start-shots[i-1].start;
+   const remaining=duration-Math.min(eventSwapSeconds*fps,duration*.75)*eventSwapFraction;
+   while(span>minimum&&span>remaining&&
+    !contains(moveCamera(a,b,1-remaining/span),[outgoing.coordinates],clearance))span--;
+  }
+  s.moveFrames=span;
+  last=s.start;
+ }
+ planEventPins(shots,resolution,events,previews);
 }
 
-export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources,periods:Extent[]){
+export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources|undefined,periods:Extent[]){
  const d=t.direction!;
  if(!periods?.length)throw Error('缺少本土取景数据 '+d.home);
  const rows=historyEntries(t,periods,data);
@@ -111,8 +198,7 @@ export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources,peri
   const days=(Date.parse(next)-Date.parse(row.date))/86400000;
   // Entries share the reading window. Each arrival buys time even
   // on the same day, but empty years add only a bounded travel interval.
-  const major=row.records.some(r=>r.startsWith('extent:'))||row.id==='lexington-concord';
-  const seconds=(major?d.major:d.read)/2+Math.min(2.5,Math.sqrt(days)/14);
+  const seconds=(row.major?d.major:d.read)/2+Math.min(2.5,Math.sqrt(days)/14);
   push('read',row.date,seconds,row);
  }
  push('ending',t.endDate,2);
@@ -120,23 +206,34 @@ export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources,peri
  const tail=rows.slice(-eventLetters.length).map(r=>r.coordinates);
  if(tail.some(([x,y])=>x<d.windows[0][0]||x>d.windows[0][2]||y<d.windows[0][1]||y>d.windows[0][3]))
   shots.at(-1)!.camera=fit([...period(t.endDate).outline,...tail],t.resolution,home(t.endDate).scale);
- planEvents(shots,t.resolution,t.events);
+ planEvents(shots,t.resolution,t.events,t.fps,rows);
  t.shots=shots;t.duration=cursor/t.fps;
 }
 
 export async function resolveHistory(t:HistoricalTimeline){
- const westward=t.direction?.home==='USA'&&t.regionCountry===westwardPolityId;
- // A saved preview can contain an older copy of the event array.
- if(westward||!t.events){
+ const d=t.direction,westward=isWestward(t)&&d?.home==='USA';
+ if(westward||d?.series||!t.events){
+  if(d&&!westward&&!d.series)throw Error('历史专题须指定事件系列或提供项目事件');
   const field=await readHistoricalEventField();
-  t.events=historicalTimelineEvents({...t,events:undefined},field.events);
+  t.events=historicalTimelineEvents({...t,events:undefined},field.events)
+   .filter(e=>westward?!e.series||e.series==='us-westward':!d?.series||e.series===d.series);
  }
- if(t.direction){
-  const [areas,polity,parcels,provinces,states]=await Promise.all(['history-footprints','polity-subdivision',
-   'westward-parcels','province-history','history-state-changes'].map(async file=>
-    JSON.parse(await readFile(join(DATA,'区域场',file+'.json'),'utf8'))));
-  if(westward)t.sidebar??=await readHistorySidebar();
-  compileHistoryShots(t,{polity,parcels,provinces,states},areas[t.direction.home]);
+ if(!d)return t;
+ const read=async(name:string)=>JSON.parse(await readFile(join(DATA,'区域场',name+'.json'),'utf8'));
+ const areas=await read('history-footprints').catch(e=>{
+  if(westward||e.code!=='ENOENT')throw e;
+  return {};
+ });
+ let data:ChangeSources|undefined;
+ if(westward){
+  data=await readWestwardChanges(read);
+  t.sidebar??=await readHistorySidebar();
  }
+ // A window supplies camera bounds only, never a political boundary.
+ const periods:Extent[]=areas[d.home]??(westward?[]:[{
+  start:t.startDate,until:'9999-12-31',mesh:'',lossMesh:'',
+  outline:d.windows.flatMap(([w,s,e,n]):Point[]=>[[w,s],[w,n],[e,s],[e,n]]),
+ }]);
+ compileHistoryShots(t,data,periods);
  return t;
 }

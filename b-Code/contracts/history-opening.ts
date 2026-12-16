@@ -3,6 +3,7 @@ import {DEG,EARTH_R,lonLatToMercator,wrapLon} from '../src/globe-math.js';
 import {fly} from './camera-motion.js';
 import {westwardCamera,westwardCoverDate} from './westward-cover.js';
 import type {HistoricalTimeline} from './project.js';
+import {creditsFrames,creditsStage} from './history-credits.js';
 
 export interface HistoryOpening {
  enabled?:boolean;
@@ -30,7 +31,7 @@ export function openingFrames(t:HistoricalTimeline){
  return t.opening&&t.opening.enabled!==false?Math.round((t.opening.duration??9)*t.fps):0;
 }
 export function filmDuration(t:HistoricalTimeline){
- return t.duration+openingFrames(t)/t.fps;
+ return t.duration+(openingFrames(t)+creditsFrames(t))/t.fps;
 }
 
 export function historyExportRange(t:HistoricalTimeline,slice?:{eventId:string;seconds:number}){
@@ -49,6 +50,11 @@ function ease(t:number){
 export function filmPosition(t:HistoricalTimeline,time:number){
  const count=openingFrames(t),index=Math.max(0,Math.round(time*t.fps));
  const bodyFrame=index-count;
+ if(t.credits&&bodyFrame>=Math.round(t.duration*t.fps)){
+  const end=Math.round(t.duration*t.fps);
+  return {index,bodyFrame:end-1,bodyTime:(end-1)/t.fps,opening:undefined,
+   credits:creditsStage(bodyFrame-end,t.fps)};
+ }
  // Keep linear legacy timelines at their original sub-frame time.
  if(bodyFrame>=0)return {index,bodyFrame,bodyTime:count?bodyFrame/t.fps:time,opening:undefined};
  const u=9*index/Math.max(1,count-1);

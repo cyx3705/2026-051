@@ -4,6 +4,7 @@ import type {Camera} from '../src/engine-types.js';
 import {defaultBlend,type FieldBlend} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/field-blend.js';
 import {font} from './map-panel.js';
 import {drawWestwardCover} from './westward-cover.js';
+import {creditsLayout,type HistoryCredits,type CreditsStage} from '../contracts/history-credits.js';
 
 type Context=CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D;
 
@@ -50,6 +51,46 @@ function rule(ctx:Context,y:number,span:number,rose:boolean){
   }
  }
  ctx.rotate(Math.PI/4);ctx.fillRect(-3,-3,6,6);ctx.restore();
+}
+
+export function drawCredits(ctx:Context,groups:HistoryCredits,stage:CreditsStage,w:number,h:number,left=0,right=w){
+ ctx.save();
+ ctx.globalAlpha=stage.black;
+ ctx.fillStyle='#000';
+ ctx.fillRect(0,0,w,h);
+ if(stage.black===1){
+  const scale=h/1080;
+  const width=(right-left)*.9/scale;
+  ctx.translate((left+right)/2,0);
+  ctx.scale(scale,scale);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  function line(text:string,y:number,face:string,color:string,tracking=0){
+   if(y< -48||y>1128)return;
+   ctx.fillStyle=color;ctx.font=face;
+   if(tracking)tracked(ctx,text,y,tracking,width);
+   else ctx.fillText(text,0,y,width);
+  }
+  const {first,heading,entry,gap}=creditsLayout;
+  line('参考资料',stage.y,font(64,700),'#f6ead2',16);
+  if(stage.y> -100)rule(ctx,stage.y+75,Math.min(255,width/2),true);
+  let y=stage.y+first;
+  for(const group of groups){
+   line(group.heading,y,font(36,600),'#e4c285',7);
+   y+=heading;
+   for(const [name,source] of group.entries){
+    line(name,y,font(34,500),'#f5eedf');
+    line(source,y+42,'24px Georgia, serif','#c0b7a5');
+    y+=entry;
+   }
+   y+=gap;
+  }
+  // Soften the edges without changing the speed of the type.
+  const edges=ctx.createLinearGradient(0,0,0,1080);
+  edges.addColorStop(0,'#000');edges.addColorStop(.095,'#0000');
+  edges.addColorStop(.905,'#0000');edges.addColorStop(1,'#000');
+  ctx.fillStyle=edges;ctx.fillRect(-(left+right)/2/scale,0,w/scale,1080);
+ }
+ ctx.restore();
 }
 
 export function drawOpening(ctx:Context,t:HistoricalTimeline,first:Camera,stage:OpeningStage,

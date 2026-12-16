@@ -1,4 +1,6 @@
-import {drawMapPanel,font,ink,muted,line,panelMargins} from './map-panel.js';
+import {drawMapPanel,font,ink,muted,line} from './map-panel.js';
+import {insetLayout,aspect,cardWidth,pad,imageWidth,imageHeight,type InsetBounds} from '../contracts/history-panel.js';
+export {insetLayout};
 import type {FrameConfig} from '../src/engine-types.js';
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 import {DEG,lonLatToMercator} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
@@ -6,12 +8,12 @@ import {renderPageUrl} from '../../../2026-052-NomosCore/b-code-宿主/contracts
 
 export type CameraStill={kind:'camera';date:string;lon:number;lat:number;heightKm:number;pitch:number;bearing:number};
 export type Picture={kind:'image';src:string};
-export type Inset={title:string;caption?:string;source:CameraStill|Picture};
+export type ArchiveStill={kind:'archive';sha256:string};
+export type Inset={title:string;caption?:string;source:CameraStill|Picture|ArchiveStill;opacity?:number};
 export type PreparedInset=Inset&{image:HTMLImageElement|HTMLCanvasElement};
 type StillFrame=FrameConfig&{bearing:number;photoDate:string};
 type StillApi={renderAt(t:number,frame:StillFrame):Promise<HTMLCanvasElement>};
 type StillWindow=Window&{nomosRender?:StillApi};
-const aspect=1.5;
 
 export function stillFrame(s:CameraStill,height:number):StillFrame{
  const center=lonLatToMercator(s.lon*DEG,s.lat*DEG);
@@ -70,6 +72,16 @@ export async function decodePicture(src:string){
  return img;
 }
 
+// Only a digest may enter the same-origin image path. The catalogue link
+// belongs to the editor and is never fetched while rendering.
+export async function decodeArchive(sha256:string){
+ if(!/^[a-f0-9]{64}$/.test(sha256))throw Error('无效的史料图编号');
+ const image=new Image();
+ image.src='/api/map/events/illustrations/'+sha256+'.jpg';
+ try{await image.decode();}catch{throw Error('无法读取本地事件场史料图 '+sha256.slice(0,12));}
+ return image;
+}
+
 // Copy each finished exposure before the next call reuses the render surface.
 export function createInsetLibrary(signal:AbortSignal){
  let camera:Promise<StillApi>|undefined,url='';
@@ -90,8 +102,8 @@ export function createInsetLibrary(signal:AbortSignal){
   const key=s.kind==='image'?s.src:JSON.stringify([size,s]);
   let ready=cache.get(key);
   if(!ready){
-   if(s.kind==='image'){
-    ready=decodePicture(s.src);
+   if(s.kind!=='camera'){
+    ready=s.kind==='archive'?decodeArchive(s.sha256):decodePicture(s.src);
     void ready.catch(()=>{if(cache.get(key)===ready)cache.delete(key);});
    }
    else{
@@ -119,41 +131,35 @@ export function createInsetLibrary(signal:AbortSignal){
  return {prepare,clear};
 }
 
-type InsetBounds={
- hud?:{x:number;width:number};
- dock?:Pick<DOMRect,'top'|'right'|'bottom'>;
- right?:number;
-};
-const cardWidth=432,pad=24,imageWidth=cardWidth-2*pad,imageHeight=imageWidth/aspect;
-
-export function insetLayout(width:number,height:number,withTitle:boolean,withCaption:boolean,bounds:InsetBounds={}){
- const {side,vertical}=panelMargins(width);
- let top=withTitle?72:pad,foot=withCaption?60:pad;
- const {hud,dock,right=width}=bounds;
- let x=hud?.x??side,bottom=height-vertical;
- let scale=(hud?.width??cardWidth*width/1920)/cardWidth;
- // In the editor, stack above the left dock when possible. Short
- // viewports leave room beside it, aligned with its lower edge.
- if(dock&&dock.right>x&&dock.top<bottom){
-  const gap=12,room=dock.top-2*gap-vertical-64*width/1920;
-  if((top+imageHeight+foot)*scale>room){
-   const header=withTitle?64:pad,footer=withCaption?48:pad;
-   if((header+imageHeight+footer)*scale<=room){top=header;foot=footer;}
-   else{x=dock.right+gap;bottom=dock.bottom;}
-  }
-  if(x<dock.right)bottom=dock.top-gap;
+// Fade the complete card as one layer. Drawing paper, image and ink with
+// separate partial opacities would let the map bleed through unevenly.
+let scratch:HTMLCanvasElement|undefined;
+export function drawInset(ctx:CanvasRenderingContext2D,item:PreparedInset,width:number,height:number,bounds?:InsetBounds){
+ const {title,caption,opacity=1}=item;
+ const {x,y,scale,top,foot,cardHeight}=insetLayout(width,height,!!title,!!caption,bounds);
+ if(scale<=0||opacity<=0)return;
+ ctx.save();
+ if(opacity<1){
+  const left=Math.floor(x)-48,upper=Math.floor(y)-48;
+  const w=Math.ceil(cardWidth*scale)+98,h=Math.ceil(cardHeight*scale)+98;
+  const canvas=scratch??=document.createElement('canvas');
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  const layer=canvas.getContext('2d')!;
+  layer.clearRect(0,0,w,h);
+  layer.save();layer.translate(x-left,y-upper);layer.scale(scale,scale);
+  paintCard(layer,item,top,foot,cardHeight);
+  layer.restore();
+  ctx.globalAlpha*=opacity;
+  ctx.drawImage(canvas,left,upper);
+ }else{
+  ctx.translate(x,y);ctx.scale(scale,scale);
+  paintCard(ctx,item,top,foot,cardHeight);
  }
- const cardHeight=top+imageHeight+foot;
- scale=Math.min(scale,(right-x-side)/cardWidth,(bottom-vertical)/cardHeight);
- return {x,y:bottom-cardHeight*scale,scale,top,foot,cardHeight};
+ ctx.restore();
 }
 
-export function drawInset(ctx:CanvasRenderingContext2D,item:PreparedInset,width:number,height:number,bounds?:InsetBounds){
+function paintCard(ctx:CanvasRenderingContext2D,item:PreparedInset,top:number,foot:number,cardHeight:number){
  const {image,title,caption,source}=item;
- const {x,y,scale,top,foot,cardHeight}=insetLayout(width,height,!!title,!!caption,bounds);
- if(scale<=0)return;
- ctx.save();
- ctx.translate(x,y);ctx.scale(scale,scale);
  drawMapPanel(ctx,cardWidth,cardHeight);
  ctx.textAlign='left';ctx.textBaseline='middle';
  if(title){
@@ -173,5 +179,4 @@ export function drawInset(ctx:CanvasRenderingContext2D,item:PreparedInset,width:
   ctx.fillStyle='#403f37';ctx.font=font(22);
   ctx.fillText(caption,30,top+imageHeight+foot/2-3,cardWidth-60);
  }
- ctx.restore();
 }

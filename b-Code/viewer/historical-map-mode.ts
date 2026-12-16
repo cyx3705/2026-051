@@ -1,15 +1,18 @@
 import {beginEventFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-frame.js';
 import {openingCamera,type OpeningStage} from '../contracts/history-opening.js';
-import {drawOpening,openingBlend} from './history-opening.js';
+import {drawCredits,drawOpening,openingBlend} from './history-opening.js';
+import type {CreditsStage} from '../contracts/history-credits.js';
 import {journeyAt,journeyTime,previewCamera,type JourneyFrame} from '../contracts/journey.js';
 import {drawJourney,eventPanelLayout} from './history-caption.js';
 import {mountPanel,type NomosModeContext} from './mode.js';
 import html from '../modes/historical-map/panel.html';
 import {createHistoricalRenderer,frameHistoricalMap,mountHistoricalEditor} from './entry.js';
 import {stillCamera,createInsetLibrary,drawInset,type PreparedInset} from './inset.js';
-import {mountEventImages,historyInset} from './history-insets.js';
+import {mountEventImages,historyInset,archiveInset,eventIllustrations,insetTrack} from './history-insets.js';
 import {mountLandInspector} from './north-america.js';
-import {westwardPolityId,type HistoricalTimeline} from '../contracts/project.js';
+import {isWestward,westwardId,westwardPolityId} from '../contracts/westward.js';
+import {createTerritoryEffects} from './history-changes.js';
+import {historyProjectsEndpoint,westwardProjectEndpoint,type HistoryProjectInfo,type HistoricalTimeline} from '../contracts/project.js';
 
 declare const NOMOS_MAPLAB_LOGO:string;
 export async function mount(ctx:NomosModeContext){
@@ -38,14 +41,16 @@ export async function mount(ctx:NomosModeContext){
  const oldHudOpacity=hud?.style.opacity;
  const logo=new Image();logo.src=NOMOS_MAPLAB_LOGO;
  let opening:OpeningStage|undefined;
- function setOpening(value?:OpeningStage){
-  if(!opening&&!value)return;
-  opening=value;
-  if(hud)hud.style.opacity=opening?String(opening.hud):oldHudOpacity;
+ let credits:CreditsStage|undefined;
+ function setStage(value?:OpeningStage,end?:CreditsStage){
+  if(!opening&&!value&&!credits&&!end)return;
+  opening=value;credits=end;
+  if(hud)hud.style.opacity=credits?String(1-credits.black):opening?String(opening.hud):oldHudOpacity;
  }
- let pending:{date:string;cue?:JourneyFrame;opening?:OpeningStage}|undefined,seeking=false;
+ let pending:{date:string;cue?:JourneyFrame;opening?:OpeningStage;credits?:CreditsStage}|undefined,seeking=false;
  let directed:JourneyFrame|undefined;
  let active:HistoricalTimeline|undefined;
+ let changes:ReturnType<typeof createTerritoryEffects>;
  const inspector=mountLandInspector(panel,signal,style,map.invalidate,date=>{
   hostControls.pauseTimeline();editor.pauseTimeline();editor.syncDate(date);
   void seek(date,active?.shots?journeyAt(active,journeyTime(active,date)):undefined);
@@ -54,30 +59,39 @@ export async function mount(ctx:NomosModeContext){
  const cameraStatus=panel.querySelector<HTMLElement>('[data-camera-status]')!;
  let shown:PreparedInset|undefined,pendingKey:JourneyFrame['shot']|string|undefined;
  let ahead:JourneyFrame['shot']|undefined;
+ let art=eventIllustrations();
+ let track:{mode:HistoricalTimeline['landView'];fill:boolean;at:ReturnType<typeof insetTrack>}|undefined;
  function prefetch(cue:JourneyFrame){
   const mode=active?.landView??'off';
-  if(!state.regionFill||!active?.shots||!['changes','frontiers'].includes(mode))return;
+  if(!active?.shots)return;
   const start=cue.shot.start;
-  const next=active.shots.find(s=>s.start>start&&s.start<=start+60*active!.fps&&historyInset(s,mode));
+  const pictures=images.list();
+  const lookup=(s:JourneyFrame['shot'])=>historyInset(s,mode,pictures,!!state.regionFill)??archiveInset(s,art);
+  const next=active.shots.find(s=>s.start>start&&s.start<=start+60*active!.fps&&lookup(s));
   if(!next||next===ahead)return;
   ahead=next;
-  const item=historyInset(next,mode,images.list())!;
+  const item=lookup(next)!;
   // Retry a failed preload when the corresponding shot reaches the screen.
   void inserts.prepare(item,state.height,map.getView()).catch(()=>{if(ahead===next)ahead=undefined;});
  }
- const images=mountEventImages(panel,signal,map.invalidate,shot=>{
-  hostControls.pauseTimeline();editor.seek(shot.start/active!.fps);
+ const images=mountEventImages(panel,signal,()=>{track=undefined;ahead=undefined;map.invalidate();},shot=>{
+  hostControls.pauseTimeline();
+  const fps=active!.fps;
+  editor.seek((shot.start+Math.min(Math.round(.9*fps),Math.floor((shot.end-shot.start)*.6)))/fps);
  });
  function prepareInset(fill:boolean){
   const shot=directed?.shot;
-  const item=historyInset(shot,active?.landView??'off',images.list(),fill);
+  const mode=active?.landView??'off';
+  if(active&&(!track||track.fill!==fill||track.mode!==mode))
+   track={mode,fill,at:insetTrack(active,mode,images.list(),fill,art)};
+  const item=opening?undefined:track?.at(directed);
   if(!item){
    if(pendingKey!==undefined)cameraStatus.textContent='';
    shown=undefined;pendingKey=undefined;return;
   }
-  const current=item.source.kind==='image'?item.source.src:shot;
+  const current=item.source.kind==='image'?item.source.src:item.source.kind==='archive'?item.source.sha256:shot;
   if(pendingKey===current){
-   if(shown)shown.title=item.title;
+   if(shown){shown.title=item.title;shown.caption=item.caption;shown.opacity=item.opacity;}
    return;
   }
   shown=undefined;pendingKey=current;
@@ -103,7 +117,7 @@ export async function mount(ctx:NomosModeContext){
  });
  panel.addEventListener('toggle',()=>map.invalidate(),{signal,capture:true});
  const departure=map.registerLayer('territoryEffects',f=>{
-  if(!opening&&directed&&directed.date===f.state.historyDate)inspector.departure(f,directed);
+  if(!opening&&directed&&directed.date===f.state.historyDate){inspector.departure(f,directed);changes?.(f,directed);}
  });
  const overlay=map.registerLayer('annotations',f=>{
   inspector.syncLegend(!!f.state.regionFill);
@@ -138,6 +152,11 @@ export async function mount(ctx:NomosModeContext){
   drawJourney(f.ctx,active,directed,f.globe,f.globeFrame,f.width,f.height,!!f.state.eventsOverlay,
    !!f.state.regionFill,style.legend,panel.getBoundingClientRect().top,undefined,f.state.eventFrame);
   f.ctx.restore();
+  if(credits&&active.credits){
+   const left=tools?.getBoundingClientRect().right??0,right=panel.getBoundingClientRect().left;
+   if(right-left>f.width*.35)drawCredits(f.ctx,active.credits,credits,f.width,f.height,left,right);
+   else drawCredits(f.ctx,active.credits,credits,f.width,f.height);
+  }
  });
  function applyCamera(){
   if(!active||(!directed&&!opening))return;
@@ -154,8 +173,8 @@ export async function mount(ctx:NomosModeContext){
  resize.observe(panel);
  if(tools)resize.observe(tools);
  signal.addEventListener('abort',()=>resize.disconnect(),{once:true});
- async function seek(date:string,cue?:JourneyFrame,stage?:OpeningStage){
-  pending={date,cue,opening:stage};
+ async function seek(date:string,cue?:JourneyFrame,stage?:OpeningStage,end?:CreditsStage){
+  pending={date,cue,opening:stage,credits:end};
   if(seeking)return;
   seeking=true;
   try{
@@ -166,7 +185,7 @@ export async function mount(ctx:NomosModeContext){
     // Commit the prepared frame even when playback has queued a newer date.
     // Otherwise a continuous clock can starve the camera and caption updates.
     const changed=directed?.shot!==next.cue?.shot;
-    directed=next.cue;setOpening(next.opening);
+    directed=next.cue;setStage(next.opening,next.credits);
     if(changed&&directed){
      prepareInset(!!state.regionFill);
      prefetch(directed);
@@ -178,15 +197,22 @@ export async function mount(ctx:NomosModeContext){
   }catch(error){if(!signal.aborted)editor.reportRegionError(error as Error);}
   finally{seeking=false;}
  }
+ // An older Studio backend can still serve the original topic after a
+ // frontend refresh. Keep this fallback limited to a missing catalog route.
+ let legacy=false;
  const editor=mountHistoricalEditor(panel,{
   queryEvents:signal=>map.map.queryEvents({signal}),
   initialView:{globeLighting:state.globeLighting,sunLon:state.sunLon,displayQuality:state.displayQuality},
-  fetch:request,currentDate,dateChanged:(date,_,cue,stage)=>{inspector.clearSelection();void seek(date,cue,stage);},pauseMapTimeline:hostControls.pauseTimeline,
+  fetch:(path,init)=>request(legacy&&path.startsWith(historyProjectsEndpoint)?westwardProjectEndpoint:path,init),
+  currentDate,dateChanged:(date,_,cue,stage,end)=>{inspector.clearSelection();void seek(date,cue,stage,end);},pauseMapTimeline:hostControls.pauseTimeline,
   projectChanged(project){
-   active=project;directed=undefined;setOpening();
-   if(project?.regionCountry===westwardPolityId)project.landView??='changes';
+   active=project;directed=undefined;setStage();
+   changes=createTerritoryEffects(project);
+   if(isWestward(project))project.landView??='changes';
    inspector.set(project);
-   images.set(project?.shots);pendingKey=shown=ahead=undefined;
+   art=eventIllustrations(project);
+   track=undefined;
+   images.set(project?.shots,art);pendingKey=shown=ahead=undefined;
    cameraStatus.textContent='';
    if(!project)inserts.clear();
    if(!project)return;
@@ -209,7 +235,22 @@ export async function mount(ctx:NomosModeContext){
  });
  const click=map.on('click',async({x,y})=>{const id=await pick(x,y);if(id&&!signal.aborted)void editor.selectCountry(id);});
  const {countries,aliases}=await map.renderer.countries();
- editor.setCountries(countries.map(({id,name})=>({id,name:aliases?.[id]??name??id})));
- if(new URLSearchParams(location.search).has('history'))await editor.selectCountry(westwardPolityId);
- return {unmount(){setOpening();inserts.clear();resize.disconnect();click();overlay();eventSlot();departure();removeFlash();editor.dispose();}};
+ const names=countries.map(({id,name})=>({id,name:aliases?.[id]??name??id}));
+ try{
+  const response=await request(historyProjectsEndpoint,{signal});
+  legacy=response.status===404;
+  if(!legacy&&!response.ok)throw Error((await response.json()).error||'无法读取历史专题目录');
+  const projects:HistoryProjectInfo[]=legacy?
+   [{id:westwardId,home:'USA',country:westwardPolityId,title:'美国西进'}]:await response.json();
+  editor.setCountries(names,projects);
+  const history=new URLSearchParams(location.search).get('history');
+  if(history!==null){
+   const topic=projects.find(p=>p.id===(history||westwardId));
+   if(!topic)throw Error('未注册的历史专题 '+history);
+   await editor.selectCountry(topic.country,topic.id);
+  }
+ }catch(error){
+  if(!signal.aborted){editor.reportRegionError(error as Error);}
+ }
+ return {unmount(){setStage();inserts.clear();resize.disconnect();click();overlay();eventSlot();departure();removeFlash();editor.dispose();}};
 }

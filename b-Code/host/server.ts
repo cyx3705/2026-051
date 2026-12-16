@@ -11,10 +11,11 @@ import {filmPath} from './film-package.js';
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
 import {NOMOS_RENDER_URL as url} from '../src/paths.js';
-import { historicalEventsEndpoint, westwardProjectEndpoint } from '../contracts/project.js';
+import { historicalEventsEndpoint, historyProjectsEndpoint, westwardProjectEndpoint } from '../contracts/project.js';
 import { countryPhotoEndpoint, countryPhotoAreasEndpoint, countryPhotoFilename, parseCountryPhotoRequest, parsePhotoArea } from '../contracts/country-photo.js';
 import { listCountryPhotos, readHistoricalPhotoSnapshot, renderCountryPhoto } from '../host/country-photo.js';
 import { readHistoricalEventField } from '../host/events.js';
+import {listHistoryProjects,openHistoryProject} from './history-projects.js';
 import { readWestwardProject } from '../host/video-mode.js';
 async function body(req: IncomingMessage, limit = 1048576) {
   let size = 0;
@@ -54,7 +55,12 @@ createServer(async(req,res)=>{
       await pipeline(createReadStream(file),res);
       return;
     }
-    if(req.method==='POST'&&path===westwardProjectEndpoint){
+    if(req.method==='GET'&&path===historyProjectsEndpoint){
+      const id=new URL(req.url!,url).searchParams.get('id');
+      json(res,200,id===null?await listHistoryProjects():(await openHistoryProject(id)).project);
+      return;
+    }
+    if(req.method==='POST'&&(path===historyProjectsEndpoint||path===westwardProjectEndpoint)){
       const input=await body(req,16*1024*1024);
       if(res.destroyed)return;
       if(exporting||activePhoto||filmBusy()){json(res,409,{error:'已有视频或图片正在导出'});return;}

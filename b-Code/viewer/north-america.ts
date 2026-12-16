@@ -1,4 +1,5 @@
-import {calendarDayMs,westwardPolityId,type HistoricalEvent,type HistoricalTimeline,type LandView} from '../contracts/project.js';
+import {isWestward,secessions} from '../contracts/westward.js';
+import {calendarDayMs,type HistoricalEvent,type HistoricalTimeline,type LandView} from '../contracts/project.js';
 import {drawBorders,type BorderInk} from './northern-borders.js';
 import type {MapState} from '../src/engine-types.js';
 import {createChangeOverlay,createDepartureEffect,type ChangeData} from './history-changes.js';
@@ -183,13 +184,19 @@ async function asset(name:string,signal:AbortSignal){
  if(!response.ok)throw Error('缺少历史地图数据 '+name);
  return response.json();
 }
-export function loadHistoryFootprints(signal:AbortSignal):Promise<Record<string,HistoryFootprint[]>>{
- return asset('history-footprints',signal);
+export async function loadHistoryFootprints(signal:AbortSignal,optional=false):Promise<Record<string,HistoryFootprint[]>>{
+ const response=await fetch(new URL('./history-footprints.json',import.meta.url),{signal});
+ if(optional&&response.status===404)return {};
+ if(!response.ok)throw Error('缺少历史地图数据 history-footprints');
+ return response.json();
+}
+export function westwardChanges(periods:ChangeData['periods'],states:ChangeData['states']):ChangeData{
+ return {periods,states,departureDays:new Set(Object.keys(secessions))};
 }
 export async function loadLandLayer(signal:AbortSignal,style:MapFieldStyle,footprints=loadHistoryFootprints(signal)){
  const [atlas,parcels,areas,states]=await Promise.all([asset('north-america-history',signal),
   asset('westward-parcels',signal),footprints,asset('history-state-changes',signal)]);
- return createLandLayer(atlas,parcels.events,{periods:areas.USA,states},style);
+ return createLandLayer(atlas,parcels.events,westwardChanges(areas.USA,states),style);
 }
 
 
@@ -307,7 +314,7 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
   syncLegend(true);
   select.value=view;key.textContent=explanation[view];inspect.hidden=view==='off';
   selected=undefined;find.value='';redraw();
-  if(project?.regionCountry!==westwardPolityId)return;
+  if(!isWestward(project))return;
   if(layer){filter();return;}
   key.textContent='正在读取历史地块…';
   task??=loadLandLayer(signal,style).then(value=>{
@@ -324,12 +331,16 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
  inspect.addEventListener('toggle',()=>{if(!inspect.open){selected=undefined;redraw();}},{signal});
  return {
   syncLegend,
-  set(value?:HistoricalTimeline){project=value;refresh();},
+  set(value?:HistoricalTimeline){
+   project=value;
+   panel.querySelector<HTMLElement>('[data-history-layers]')!.hidden=!isWestward(project);
+   refresh();
+  },
   flash(frame:MapState,cue?:JourneyFrame){layer?.flash?.(frame,project,cue);},
   departure(f:MapLayerDrawContext,cue:JourneyFrame){layer?.departure?.(f,project,cue);},
   clearSelection(){selected=undefined;},
   draw(ctx:RenderContext,pose:Pose,width:number,height:number,date:string,cue?:JourneyFrame){
-   if(project&&date>=project.startDate&&date<=project.endDate)layer?.draw(ctx,pose,width,height,date,mode(),selected,false,cue);
+   if(isWestward(project)&&date>=project.startDate&&date<=project.endDate)layer?.draw(ctx,pose,width,height,date,mode(),selected,false,cue);
   },
  };
 }

@@ -2,8 +2,10 @@ import type {MapEventItem} from '../../../2026-052-NomosCore/b-code-底座服务
 import {isEventKind} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/event-kinds.js';
 import {planEventPins} from './history-markers.js';
 import {parseOpening,type HistoryOpening} from './history-opening.js';
+import {parseCredits,type HistoryCredits} from './history-credits.js';
 import {parseDirection,parseShots,journeyAt,type Direction,type HistoryShot} from './journey.js';
 import type {VideoProject} from '../src/engine-types.js';
+import {isWestward,westwardId} from './westward.js';
 import {westwardTerrainId} from './westward-terrain.js';
 import {validateSidebar,type HistorySidebar} from './history-sidebar.js';
 
@@ -12,7 +14,10 @@ export const westwardProjectPath='z-正片/1-美国西进/project.json';
 export const westwardProjectEndpoint='/westward-project';
 export const historicalEventsEndpoint='/historical-events';
 export const historicalEventsPath='事件场/historical-events.json';
-export const westwardPolityId='United States of America';
+export {westwardPolityId} from './westward.js';
+export const historyProjectsEndpoint='/history-projects';
+export type HistoryProjectInfo={id:string;country:string;home:string;title:string};
+export const validTopicId=(id:unknown):id is string=>typeof id==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(id);
 export const calendarDayMs=86_400_000;
 export const landViews=['changes','cessions','homelands','treaties','frontiers','off'] as const;
 export type LandView=typeof landViews[number];
@@ -26,7 +31,9 @@ export interface HistoricalEvent extends MapEventItem {
 }
 
 export interface HistoricalTimeline {
+ topicId?:string;
  opening?:HistoryOpening;
+ credits?:HistoryCredits;
  sidebar?:HistorySidebar;
  direction?:Direction;
  shots?:HistoryShot[];
@@ -100,6 +107,14 @@ function parseEvents(value:unknown,bounds?:{startDate:string;endDate:string}):Hi
  return value.map((entry:unknown)=>{
   if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error('无效的历史事件');
   const {id,date,until,title,groupTitle,description,coordinates,source,series,additionalSources,kind,canonicalId,geometryRef}=entry as HistoricalEvent;
+  const {illustration}=entry as HistoricalEvent;
+  if(illustration!==undefined){
+   const valid=(s:unknown,n:number)=>typeof s==='string'&&!!s.trim()&&[...s].length<=n&&!/[\r\n]/.test(s);
+   if(!illustration||typeof illustration.sha256!=='string'||!/^[a-f0-9]{64}$/.test(illustration.sha256)||
+    !valid(illustration.title,16)||!valid(illustration.caption,24)||!valid(illustration.credit,32)||
+    !valid(illustration.source,2048)||URL.parse(illustration.source)?.protocol!=='https:')
+    throw Error('无效的事件史料图 '+id);
+  }
   if(kind!==undefined&&!isEventKind(kind))throw Error('无效的事件标记类别 '+id);
   for(const ref of [canonicalId,geometryRef])if(ref!==undefined&&(typeof ref!=='string'||!ref.trim()))throw Error('无效的事件引用 '+id);
   if(typeof id!=='string'||!id.trim()||ids.has(id.trim()))throw Error('历史事件 ID 须唯一且非空');
@@ -118,6 +133,7 @@ function parseEvents(value:unknown,bounds?:{startDate:string;endDate:string}):Hi
   ids.add(id.trim());
   return {id:id.trim(),date,title:title.trim(),...(typeof groupTitle==='string'&&groupTitle?{groupTitle}:{}),...(description===undefined?{}:{description:description.trim()}),
    ...(kind?{kind}:{}),...(canonicalId?{canonicalId}:{}),...(geometryRef?{geometryRef}:{}),
+   ...(illustration?{illustration}:{}),
    ...(series===undefined?{}:{series}),...(additionalSources===undefined?{}:{additionalSources}),
    coordinates,source,...(until===undefined?{}:{until})};
  }).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
@@ -154,8 +170,12 @@ export function historicalEventsAt(timeline:HistoricalTimeline,date:string,event
 export function parseHistoricalTimeline(value:unknown):HistoricalTimeline{
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('缺少历史地图时间轴');
  const {title,startDate,endDate,fps,resolution,viewBounds,boundaries,events,regionCountry,terrainPrediction,landView}=value as HistoricalTimeline;
+ const {topicId}=value as HistoricalTimeline;
+ if(topicId!==undefined&&!validTopicId(topicId))throw Error('专题编号无效');
  const opening=parseOpening((value as HistoricalTimeline).opening);
+ const credits=parseCredits((value as HistoricalTimeline).credits);
  const direction=parseDirection((value as HistoricalTimeline).direction);
+ const westward=isWestward({topicId,regionCountry,direction});
  const sidebar=(value as HistoricalTimeline).sidebar;
  let shots=direction?parseShots((value as HistoricalTimeline).shots,startDate,endDate):undefined;
  // Authoring files acquire their duration when the host resolves the event field.
@@ -168,20 +188,23 @@ export function parseHistoricalTimeline(value:unknown):HistoricalTimeline{
  const [west,south,east,north]=viewBounds;
  if(west<-180||east>180||south<-84||north>84||west>=east||south>=north||east-west>160)throw Error('镜头范围超出可用经纬度');
  if(regionCountry!==undefined&&(typeof regionCountry!=='string'||!regionCountry.trim()))throw Error('区域场政权 ID 无效');
- if(terrainPrediction!==undefined&&((terrainPrediction!==westwardTerrainId&&terrainPrediction!=='westward-240m')||regionCountry!==westwardPolityId))throw Error('120 米预测高程仅适用于美国西进项目');
- if(landView!==undefined&&(!landViews.includes(landView)||regionCountry!==westwardPolityId))throw Error('无效的北美土地专题');
+ if(terrainPrediction!==undefined&&((terrainPrediction!==westwardTerrainId&&terrainPrediction!=='westward-240m')||!westward))throw Error('120 米预测高程仅适用于美国西进项目');
+ if(landView!==undefined&&(!landViews.includes(landView)||!westward))throw Error('无效的北美土地专题');
+ if(!westward&&opening?.cover==='westward')throw Error('西进封面仅适用于美国西进项目');
+ if(topicId===westwardId&&(!westward||direction&&direction.home!=='USA'))throw Error('美国西进专题国家不符');
  const parsedEvents=events===undefined?undefined:parseEvents(events,{startDate,endDate});
  const kinds=new Map(parsedEvents?.map(e=>[e.id,e.kind]));
  // Older project snapshots have space for the letter alone. Rebuild
  // bearings once, without changing the saved cameras or the input object.
- if(shots&&regionCountry===westwardPolityId&&direction?.home==='USA'&&
+ if(shots&&
   shots.some(s=>s.entry?.pin&&s.entry.pin.kind!==kinds.get(s.ids[0]))&&
   shots.every(s=>s.entry?s.phase==='read'&&s.entry.pin:s.phase==='opening'||s.phase==='ending')){
   shots=shots.map(s=>s.entry?{...s,entry:{...s.entry}}:s);
   planEventPins(shots,resolution,parsedEvents);
  }
- return {title:title.trim(),startDate,endDate,duration,fps,resolution,viewBounds,
+ return {title:title.trim(),startDate,endDate,duration,fps,resolution,viewBounds,...(topicId?{topicId}:{}),
   ...(opening?{opening}:{}),
+  ...(credits?{credits}:{}),
   ...(sidebar===undefined?{}:{sidebar:validateSidebar(sidebar)}),
   ...(direction?{direction}:{}),...(shots?{shots}:{}),
   ...(boundaries===undefined?{}:{boundaries:parseBoundaries(boundaries)}),
@@ -211,14 +234,15 @@ export function parseHistoricalProject(value:unknown):VideoProject&{payload:Hist
 export async function loadHistoricalProject(value:unknown,query:()=>Promise<{events:MapEventItem[]}>){
  const project=parseHistoricalProject(value);
  const t=project.payload;
- if(t.regionCountry!==westwardPolityId||t.direction?.home!=='USA'||
+ if(!isWestward(t)||t.direction?.home!=='USA'||
     !t.events?.some(e=>e.series==='us-westward'&&!e.kind))return project;
  const field=await query();
  const index=new Map(field.events.map(e=>[e.id,e]));
  const events=t.events.map(e=>{
   const match=index.get(e.id);
-  if(e.kind||!match?.kind||match.date!==e.date)return e;
-  return {...e,kind:match.kind,canonicalId:match.canonicalId,geometryRef:match.geometryRef??e.geometryRef};
+  if(!match?.kind||match.date!==e.date)return e;
+  return {...e,kind:e.kind??match.kind,canonicalId:e.canonicalId??match.canonicalId,
+   geometryRef:match.geometryRef??e.geometryRef,illustration:e.illustration??match.illustration};
  });
  return parseHistoricalProject({...project,payload:{...t,events}});
 }

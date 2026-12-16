@@ -1,10 +1,7 @@
 export const ink='#1e2421',paper='#f4efe4',muted='#686458',gold='#8c6b32',line='rgba(32,38,35,.22)';
 export const font=(px:number,weight=400)=>weight+' '+px+'px Georgia,"Noto Serif SC","Source Han Serif SC",SimSun,serif';
 
-// The settled map HUD uses width-based offsets even for non-16:9 frames.
-export function panelMargins(width:number){
- return {side:28*width/1920,vertical:26*width/1920};
-}
+export {panelMargins} from '../contracts/history-panel.js';
 
 export function drawMapPanel(ctx:CanvasRenderingContext2D,panelWidth:number,height:number){
  ctx.save();

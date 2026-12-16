@@ -2,8 +2,32 @@
   "modeId": "historical-map",
   "schemaVersion": 1,
   "payload": {
+    "topicId": "westward-expansion",
     "title": "昭昭天命",
     "opening": {"enabled": true, "duration": 9, "subtitle": "美国西进运动", "titleSide": "right", "cover": "westward"},
+    "credits": [
+      {"heading": "领土与边界", "entries": [
+        ["美国地质调查局 · 第 817 号公报", "Boundaries, Areas, Geographic Centers and Altitudes · 1930"],
+        ["纽伯里图书馆 · 美国历史县界图集", "The Newberry Library · Atlas of Historical County Boundaries"],
+        ["国际边界委员会 · 美加边界沿革", "International Boundary Commission · Boundary History"]
+      ]},
+      {"heading": "条约与土地", "entries": [
+        ["查尔斯·罗伊斯 · 美国原住民土地让渡史料", "Charles C. Royce · Indian Land Cessions in the United States · 1899"],
+        ["俄克拉何马州立大学图书馆 · 部族条约数据库", "Oklahoma State University Libraries · Tribal Treaties Database"],
+        ["美国国家档案馆 · 美洲原住民条约原件", "National Archives · American Indian Treaties"]
+      ]},
+      {"heading": "历史档案", "entries": [
+        ["美国参议院 · 各州历史年表", "United States Senate · State Timelines"],
+        ["美国众议院历史办公室 · 大陆会议会址记录", "Office of the Historian · Meeting Places of the Continental Congress"],
+        ["美国国务院历史办公室 · 外交史料", "U.S. Department of State · Office of the Historian"],
+        ["美国国家公园管理局 · 独立战争年表", "National Park Service · Revolutionary War Timeline"]
+      ]},
+      {"heading": "地图与影像馆藏", "entries": [
+        ["美国国会图书馆  ·  美国国家档案馆", "Library of Congress  ·  National Archives and Records Administration"],
+        ["南卡罗来纳历史学会  ·  华盛顿州立大学图书馆", "South Carolina Historical Society  ·  Washington State University Libraries"],
+        ["杨百翰大学图书馆  ·  维基共享资源", "Brigham Young University Library  ·  Wikimedia Commons"]
+      ]}
+    ],
     "startDate": "1775-04-19",
     "endDate": "1900-12-31",
     "direction": {

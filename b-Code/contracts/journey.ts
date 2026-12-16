@@ -5,17 +5,19 @@ import type {EventPin} from '../../../2026-052-NomosCore/b-code-图引擎/src/ev
 import {EARTH_R,wrapLon,lonLatToMercator,DEG,GlobeCamera} from '../src/globe-math.js';
 import {fly} from './camera-motion.js';
 
-export type Direction={home:string;windows:Bounds[];read:number;major:number;focusKm2?:number};
+export type TerritoryChange={
+ eventId:string;kind:'gain'|'loss'|'departure'|'boundary'|'control';
+ /** Closed geographic rings, in longitude/latitude order. */
+ rings:Point[][];anchor?:Point;
+};
+export type Direction={
+ home:string;windows:Bounds[];read:number;major:number;focusKm2?:number;
+ series?:string;majorEvents?:string[];changes?:TerritoryChange[];
+};
 export type HistoryFootprint={start:string;until:string;outline:Point[];mesh:string;lossMesh:string};
 export const eventLetters='ABC';
+export const eventSwapFraction=.36,eventSwapSeconds=1.2;
 export const mapCenter={x:.35,y:.53};
-// Effective dates in the film's USA footprint series, keyed independently
-// of the translated headings and of the rotating event slots.
-export const secessions:Readonly<Record<string,string>>={
- '1860-12-20':'sc','1861-01-09':'ms','1861-01-10':'fl','1861-01-11':'al','1861-01-19':'ga','1861-01-26':'la',
- '1861-02-01':'tx','1861-04-17':'va','1861-05-06':'ar','1861-05-20':'nc','1861-06-08':'tn',
-};
-
 // Keep the film's geographic focus between the editor docks. Correct for
 // the latitude-dependent globe scale when shifting the optical axis.
 export function previewCamera(camera:Camera,[w,h]:[number,number],width:number,height:number,left:number,right:number){
@@ -40,6 +42,8 @@ export type HistoryEntry={coordinates:[number,number];detail?:string;source?:str
 const phases=['opening','advance','approach','read','group','return','overview','ending'] as const;
 export type HistoryShot={
  start:number;end:number;date:string;camera:Camera;phase:typeof phases[number];
+ // Frames leading up to this anchor. Zero holds, absent keeps the legacy spline.
+ moveFrames?:number;
  ids:string[];heading:string;category?:string;hidePin?:boolean;entry?:HistoryEntry;arrival?:Camera;
 };
 export type JourneyFrame={shot:HistoryShot;date:string;camera:Camera;elapsed:number;remaining:number;shown:string[];rows:HistoryShot[];outgoing?:HistoryShot};
@@ -50,6 +54,23 @@ export function parseDirection(d?:Direction){
   d.windows.some(b=>!Array.isArray(b)||b.length!==4||!b.every(Number.isFinite)||b[0]<-180||b[2]>180||b[1]<-85||b[3]>85||b[0]>=b[2]||b[1]>=b[3])||
   (d.focusKm2!==undefined&&(!Number.isFinite(d.focusKm2)||d.focusKm2<=0))||
   ![d.read,d.major].every(t=>Number.isFinite(t)&&t>=1&&t<=60))throw Error('本土窗口或阅读时长无效');
+ const name=(s:unknown)=>typeof s==='string'&&s.length>0&&s.trim()===s;
+ if(d.series!==undefined&&!name(d.series))throw Error('历史事件系列无效');
+ if(d.majorEvents!==undefined&&(!Array.isArray(d.majorEvents)||!d.majorEvents.every(name)))throw Error('重要事件编号无效');
+ const point=(p:Point)=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85;
+ if(d.changes!==undefined){
+  if(!Array.isArray(d.changes))throw Error('领土变化须为数组');
+  for(const c of d.changes){
+   if(!name(c?.eventId)||!['gain','loss','departure','boundary','control'].includes(c.kind)||
+      (c.anchor!==undefined&&!point(c.anchor))||!Array.isArray(c.rings)||!c.rings.length)
+    throw Error('领土变化缺少事件编号、类型或有效几何');
+   for(const ring of c.rings){
+    if(!Array.isArray(ring)||ring.length<4||!ring.every(point)||ring.at(-1)![0]!==ring[0][0]||
+       ring.at(-1)![1]!==ring[0][1]||new Set(ring.map(p=>p.join(','))).size<3)
+     throw Error('领土变化须使用闭合经纬度环 '+c.eventId);
+   }
+  }
+ }
  return d;
 }
 export function projectedWindows(d:Direction){
@@ -75,6 +96,8 @@ export function parseShots(shots:HistoryShot[]|undefined,start:string,end:string
    !/^\d{4}-\d{2}-\d{2}$/.test(s.date)||!Number.isFinite(Date.parse(s.date))||
    !phases.includes(s.phase)||!Array.isArray(s.ids)||!s.ids.every(id=>typeof id==='string')||typeof s.heading!=='string'||(s.category!==undefined&&typeof s.category!=='string')||
    ![s.camera?.x,s.camera?.y,s.camera?.scale].every(Number.isFinite)||s.camera.scale<=0)throw Error('无效的历史镜头 '+cursor);
+  if(s.moveFrames!==undefined&&(!Number.isSafeInteger(s.moveFrames)||s.moveFrames<0||s.moveFrames>s.start))
+   throw Error('无效的运镜帧数 '+cursor);
   if(s.arrival!==undefined&&(![s.arrival?.x,s.arrival?.y,s.arrival?.scale].every(Number.isFinite)||s.arrival.scale<=0))
    throw Error('无效的过渡镜头 '+cursor);
   const e=s.entry;
@@ -139,11 +162,28 @@ function dateAtFrame(t:HistoricalTimeline,frame:number){
  const day=flagDays.get(frame)??interpolatedDay(a,b,frame);
  return new Date(day*dayMs).toISOString().slice(0,10);
 }
+// Ease in log scale so a close approach does not accelerate at the end.
+export function moveCamera(from:Camera,to:Camera,t:number):Camera{
+ if(t<=0)return from;
+ if(t>=1)return to;
+ const u=t*t*(3-2*t),log=Math.log(to.scale/from.scale);
+ const k=log===0?u:Math.expm1(log*u)/Math.expm1(log);
+ return {x:from.x+(to.x-from.x)*k,y:from.y+(to.y-from.y)*k,scale:from.scale*Math.exp(log*u)};
+}
 // Shape-preserving cubic interpolation. Match the velocity on either
 // side of an event and stop only at a reversal or a stationary shot.
 function follow(list:HistoryShot[],i:number,frame:number):Camera{
  const a=list[i],b=list[i+1];
  if(!b)return a.camera;
+ if(b.moveFrames!==undefined){
+  // A long move can start during the preceding reading. Evaluate from absolute
+  // frames so slicing and backwards seeks produce the same position.
+  let next=i+1;
+  while(list[next]?.moveFrames===0)next++;
+  const target=list[next];
+  if(!target?.moveFrames||frame<=target.start-target.moveFrames)return a.camera;
+  return moveCamera(a.camera,target.camera,1-(target.start-frame)/target.moveFrames);
+ }
  const length=b.start-a.start,t=(frame-a.start)/length;
  function axis(key:keyof Camera){
   const slope=(p:HistoryShot,q:HistoryShot)=>(q.camera[key]-p.camera[key])/(q.start-p.start);

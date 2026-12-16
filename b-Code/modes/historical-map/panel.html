@@ -1,6 +1,7 @@
 <section id="historicalVideoPanel" class="surface map-mode-panel" aria-labelledby="historicalVideoTitle" hidden>
  <header><h2 id="historicalVideoTitle">历史地图</h2><button type="button" data-history-close>关闭</button></header>
  <label>项目国家<select data-history-country></select></label>
+ <label data-history-topics hidden>制作专题<select data-history-topic></select></label>
  <p data-history-country-status role="status"></p>
  <details class="history-view-settings">
   <summary>光照与画质</summary>
@@ -60,6 +61,7 @@
   <details data-insert hidden>
    <summary>事件插图</summary>
    <label>显示事件<select data-insert-event></select></label>
+   <p data-archive hidden><span></span> · <a target="_blank" rel="noopener noreferrer">查看馆藏</a></p>
    <input type="file" accept="image/jpeg,image/png,image/webp" hidden>
    <label>图片标题<input type="text" placeholder="可选" maxlength="24"></label>
    <div class="history-actions">

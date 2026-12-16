@@ -1,26 +1,23 @@
-import {readFile,writeFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {DATA,ROOT} from '../src/paths.js';
+import {DATA} from '../src/paths.js';
 import {viewerSettingsToView,type VideoHostMode} from '../src/engine-types.js';
-import {historicalEventsPath,historicalModeId,parseHistoricalProject,parseHistoricalTimeline,westwardPolityId,westwardProjectPath} from '../contracts/project.js';
+import {historicalEventsPath,historicalModeId,parseHistoricalTimeline} from '../contracts/project.js';
 import {westwardTerrainInputs} from './westward-terrain.js';
 import {filmDuration} from '../contracts/history-opening.js';
 import {resolveHistory,footprintFile} from './history-shots.js';
 import {sidebarFile} from './history-sidebar.js';
-
-function regionDirectory(dataDir:string,_kind:string){return join(dataDir,'区域场');}
+import {isWestward,westwardId} from '../contracts/westward.js';
+import {listHistoryProjects,openHistoryProject} from './history-projects.js';
 
 export async function readWestwardProject(){
- const source=await readFile(join(ROOT,westwardProjectPath),'utf8');
- const project=parseHistoricalProject(JSON.parse(source.replace(/^\uFEFF/,'')));
- if(project.payload.direction)await resolveHistory(project.payload);
- return project;
+ return (await openHistoryProject(westwardId)).project;
 }
 
 export async function readCountryHistory(country:string){
- if(country!=='USA')return null;
- const project=await readWestwardProject();
- return project.payload.regionCountry||project.payload.boundaries?.length?project:null;
+ const topic=(await listHistoryProjects()).find(p=>p.home===country||p.country===country);
+ return topic?(await openHistoryProject(topic.id)).project:null;
 }
 
 export const historicalVideoMode:VideoHostMode={
@@ -38,11 +35,12 @@ export const historicalVideoMode:VideoHostMode={
     return file;
    },
    fingerprint:{files:[
-    ...(timeline.regionCountry?[join(regionDirectory(DATA,'fields'),'history-regions.json')]:[]),
-    ...(timeline.regionCountry===westwardPolityId?['polity-subdivision.json','province-history.json','north-america-history.json','westward-frontiers.json','history-state-changes.json','westward-parcels.json'].map(file=>join(DATA,'区域场',file)):[]),
+    ...(timeline.regionCountry?[join(DATA,'区域场','history-regions.json')]:[]),
+    ...(isWestward(timeline)?['polity-subdivision.json','province-history.json','north-america-history.json','westward-frontiers.json','history-state-changes.json','westward-parcels.json'].map(file=>join(DATA,'区域场',file)):[]),
     ...(timeline.terrainPrediction?westwardTerrainInputs:[]),
-    ...(timeline.direction?[footprintFile]:[]),
-    ...(timeline.direction?.home==='USA'&&timeline.regionCountry===westwardPolityId?[join(DATA,historicalEventsPath),sidebarFile]:[]),
+    ...(timeline.direction&&existsSync(footprintFile)?[footprintFile]:[]),
+    ...(timeline.direction?.series||isWestward(timeline)?[join(DATA,historicalEventsPath)]:[]),
+    ...(isWestward(timeline)&&timeline.direction?[sidebarFile]:[]),
    ],viewerEntry:'historical-map.js'},
   };
  },

@@ -1,11 +1,12 @@
 import {validateSidebar,type HistorySidebar,type SidebarFlag} from '../contracts/history-sidebar.js';
-import {westwardPolityId,type HistoricalTimeline} from '../contracts/project.js';
+import {isWestward} from '../contracts/westward.js';
+import type {HistoricalTimeline} from '../contracts/project.js';
 import fallback from '../../z-正片/1-美国西进/sidebar.json' with {type:'json'};
 import {decodePicture} from './inset.js';
 
 // A still-running older Studio host can supply the project without its sidecar.
 export function projectSidebar(t:HistoricalTimeline){
- return t.sidebar??(t.regionCountry===westwardPolityId&&t.direction?.home==='USA'
+ return t.sidebar??(isWestward(t)&&t.direction?.home==='USA'
   ?fallback as HistorySidebar:undefined);
 }
 const pictures=new WeakMap<SidebarFlag,HTMLImageElement>();

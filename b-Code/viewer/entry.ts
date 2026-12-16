@@ -1,11 +1,13 @@
 import {beginEventFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-frame.js';
 import {filmPosition,filmDuration,openingFrames,openingCamera,type OpeningStage} from '../contracts/history-opening.js';
-import {drawOpening,openingBlend} from './history-opening.js';
+import {drawCredits,drawOpening,openingBlend} from './history-opening.js';
+import {creditsFrames,type CreditsStage} from '../contracts/history-credits.js';
+import {ensureRenderSurface} from '../../../2026-052-NomosCore/b-code-图引擎/src/render-surface.js';
 import {westwardPlate} from '../contracts/westward-cover.js';
 import {drawMapHud} from '../../../2026-052-NomosCore/b-code-图引擎/src/map-hud.js';
 import {journeyAt,journeyTime,type JourneyFrame} from '../contracts/journey.js';
 import {createInsetLibrary,drawInset,type PreparedInset} from './inset.js';
-import {historyInset,insetLookahead} from './history-insets.js';
+import {eventIllustrations,insetLookahead,insetTrack} from './history-insets.js';
 import {drawJourney} from './history-caption.js';
 import {prepareSidebar,projectSidebar} from './sidebar-assets.js';
 import {mountSidebar,restoreSidebar} from './sidebar-editor.js';
@@ -15,9 +17,11 @@ import {DEG,GlobeCamera,lonLatToMercator,mercatorToLonLat} from '../../../2026-0
 import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX, normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import {createSettledHud,hudGroundScale} from '../src/viewer-runtime.js';
 import type {MapFieldStyle} from '../../../2026-052-NomosCore/b-code-宿主/contracts/mode-plugin.js';
+import {isWestward,westwardId} from '../contracts/westward.js';
+import {createTerritoryEffects} from './history-changes.js';
 import {loadHistoryFootprints,loadLandLayer} from './north-america.js';
 import {meterShot} from '../contracts/film-lighting.js';
-import {landViews,type LandView,calendarDayMs,historicalDateAt,historicalEventsAt,parseHistoricalProject,loadHistoricalProject,westwardPolityId,westwardProjectEndpoint,type HistoricalTimeline} from '../contracts/project.js';
+import {landViews,type LandView,calendarDayMs,historicalDateAt,historicalEventsAt,parseHistoricalProject,loadHistoricalProject,historyProjectsEndpoint,type HistoryProjectInfo,type HistoricalTimeline} from '../contracts/project.js';
 import type {NomosMap,MapViewSettings} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 import {createHistoricalBorderRenderer} from './borders.js';
 import {historicalFrameView,historicalFilmLighting,extendArcticWater,type HistoricalShot} from './render-layers.js';
@@ -48,9 +52,10 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
  const hud=document.createElement('canvas'),paintHud=createSettledHud(hud,logo);
  const borders=createHistoricalBorderRenderer();
  let loaded:{timeline:HistoricalTimeline;view:MapViewSettings;config:FrameConfig;shot:HistoricalShot;
-  land?:Awaited<ReturnType<typeof loadLandLayer>>}|undefined;
+  changes?:ReturnType<typeof createTerritoryEffects>;land?:Awaited<ReturnType<typeof loadLandLayer>>}|undefined;
  const inserts=createInsetLibrary(signal);
  let lookahead:ReturnType<typeof insetLookahead>|undefined;
+ let windowAt:ReturnType<typeof insetTrack>|undefined;
  let picture:PreparedInset|undefined;
  let cue:JourneyFrame|undefined,opening:OpeningStage|undefined;
  const restore=map.prepareFrame(frame=>{
@@ -79,7 +84,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
    await borders(f.ctx,f.camera,f.state,timeline,f.state.historyDate!);
  });
  const departure=map.registerLayer('territoryEffects',f=>{
-  if(!opening)loaded?.land?.departure?.(f,loaded.timeline,cue);
+  if(!opening){loaded?.land?.departure?.(f,loaded.timeline,cue);loaded?.changes?.(f,cue);}
  });
  const annotations=map.registerLayer('annotations',f=>{
   if(!loaded)return;
@@ -122,41 +127,47 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
     view.globeAtmosphere??=base.globeAtmosphere;
    }
    const requested=(config as FrameConfig&{landView?:LandView}).landView;
-   if(timeline.regionCountry===westwardPolityId)
+   if(isWestward(timeline))
     timeline.landView=requested&&landViews.includes(requested)?requested:timeline.landView??'changes';
-   const westward=timeline.regionCountry===westwardPolityId;
+   const westward=isWestward(timeline);
    const home=timeline.direction?.home??(westward?'USA':undefined);
-   const footprints=home?loadHistoryFootprints(signal):undefined;
+   const footprints=home?loadHistoryFootprints(signal,!westward):undefined;
    const showLand=westward&&timeline.landView!=='off'&&(view.layers?.regionFill??map.renderer.state.regionFill);
    const shot=frameHistoricalMap(timeline,config.width,config.height,config.camera);
    const [areas,land]=await Promise.all([footprints,showLand?loadLandLayer(signal,style,footprints):undefined,
     document.fonts.ready,logo.decode()]);
    const lighting=historicalFilmLighting(timeline,shot.camera,home?areas?.[home]:undefined);
    const offset=openingFrames(timeline);
+   const art=eventIllustrations(timeline);
+   windowAt=insetTrack(timeline,timeline.landView??'off',eventImages,view.layers?.regionFill??map.renderer.state.regionFill,art);
    lookahead=exportFrames&&timeline.shots?insetLookahead(timeline.shots,
     {first:exportFrames.first-offset,end:exportFrames.end-offset},timeline.fps,
-    timeline.landView??'off',eventImages,view.layers?.regionFill??map.renderer.state.regionFill):undefined;
-   loaded={timeline,view:{...view,...lighting},config,shot,land};
+    timeline.landView??'off',eventImages,view.layers?.regionFill??map.renderer.state.regionFill,art):undefined;
+   loaded={timeline,view:{...view,...lighting},config,shot,land,changes:createTerritoryEffects(timeline)};
   },
   async renderAt(time){
    if(!loaded)throw Error('历史地图项目尚未加载');
    const {timeline,view,config,shot}=loaded;
    const {width,height}=config;
    const position=filmPosition(timeline,time);
-   const {index,bodyFrame,bodyTime}=position;
+   const {index,bodyFrame,bodyTime,credits}=position;
+   if(credits?.black===1){
+    drawCredits(ensureRenderSurface(width,height).getContext('2d')!,timeline.credits!,credits,width,height);
+    return;
+   }
    opening=position.opening;
    const upcoming=lookahead?.(bodyFrame);
    if(upcoming)void inserts.prepare(upcoming,height,view).catch(()=>{});
    cue=journeyAt(timeline,bodyTime);
    const date=opening?.coverDate??cue?.date??historicalDateAt(timeline,bodyTime);
    if(map.renderer.state.historyDate!==date)await map.seekHistoryDate(date,signal);
-   const item=opening&&!opening.panel?undefined:historyInset(cue?.shot,timeline.landView??'off',config.eventImages,
-    view.layers?.regionFill??map.renderer.state.regionFill);
+   const item=opening?undefined:windowAt?.(cue);
    picture=item?await inserts.prepare(item,height,view):undefined;
    const camera=opening?openingCamera(timeline,shot.camera,opening,[width,height]):cue?.camera??shot.camera;
    const plate=opening?.coverDate?westwardPlate(width,view.sunLon,height):undefined;
    const shotView=opening?{...view,...plate,blend:openingBlend({...map.renderer.state.blend,...view.blend},opening)}:view;
-   const surface=await map.renderFrame({...shotView,width,height,camera,videoFrame:{index,fps:timeline.fps}});
+   const frameIndex=credits?openingFrames(timeline)+bodyFrame:index;
+   const surface=await map.renderFrame({...shotView,width,height,camera,videoFrame:{index:frameIndex,fps:timeline.fps}});
    const ctx=surface.getContext('2d')!;
    if(opening){
     drawOpening(ctx,timeline,shot.camera,opening,logo,width,height,camera);
@@ -169,6 +180,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
     return;
    }
    ctx.drawImage(hud,0,0);
+   if(credits){drawCredits(ctx,timeline.credits!,credits,width,height);return;}
    if(cue)return;
    const size=Math.max(10,Math.round(width/45)),pad=Math.max(6,Math.round(width/50));
    ctx.font=`${size}px Georgia, serif`;
@@ -187,7 +199,7 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
  project:ReturnType<typeof parseHistoricalProject>;
  originalSidebar?:HistoricalTimeline['sidebar'];
  currentDate():string;
- dateChanged(date:string,playback?:boolean,cue?:JourneyFrame,opening?:OpeningStage):void;
+ dateChanged(date:string,playback?:boolean,cue?:JourneyFrame,opening?:OpeningStage,credits?:CreditsStage):void;
  pauseMapTimeline():void;
  exportView():MapViewSettings & {landView?:LandView;administrativeLabelScale?:number};
  currentCamera?(resolution:[number,number]):ViewSettings['camera'];
@@ -205,10 +217,10 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
  function seek(value:number,publish=true,playback=false){
   time=Math.min(duration,Math.max(0,value));
   range.value=String(time);
-  const {bodyTime,opening}=filmPosition(payload,time);
+  const {bodyTime,opening,credits}=filmPosition(payload,time);
   const date=opening?.coverDate??historicalDateAt(payload,bodyTime);
-  range.setAttribute('aria-valuetext',opening?'片头 · '+date:date);
-  if(publish)options.dateChanged(date,playback,journeyAt(payload,bodyTime),opening);
+  range.setAttribute('aria-valuetext',credits?'片尾 · 参考资料':opening?'片头 · '+date:date);
+  if(publish)options.dateChanged(date,playback,journeyAt(payload,bodyTime),opening,credits);
  }
  const music=mountHistoryMusic(panel,controller.signal,pause);
  function pause(){cancelAnimationFrame(frame);frame=0;started=undefined;play.textContent='播放';music.pause();}
@@ -247,7 +259,7 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
  if(shots){
   const lookup=new Map(options.project.payload.events?.map(e=>[e.id,e]));
   event.replaceChildren(...shots.filter(s=>s.phase==='read').map(s=>new Option(s.date+' '+(s.heading||lookup.get(s.ids[0])?.title||''),s.ids[0])));
-  if(lookup.has('westward-treaty-greenville'))event.value='westward-treaty-greenville';
+  if(isWestward(payload)&&lookup.has('westward-treaty-greenville'))event.value='westward-treaty-greenville';
  }
  exportButton.onclick=()=>submit();
  clipButton.onclick=()=>{if(seconds.reportValidity()&&event.value)void submit({eventId:event.value,seconds:seconds.valueAsNumber});};
@@ -261,7 +273,7 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
    const view={...options.exportView(),historySidebar:sidebar};
    clipButton.disabled=true;
    if(options.project.payload.terrainPrediction&&!options.project.payload.shots)view.camera=options.currentCamera?.(options.project.payload.resolution);
-   const response=await options.fetch(westwardProjectEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+   const response=await options.fetch(historyProjectsEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({project:{...options.project,payload},view,slice,musicClipId:music.clipId()}),signal:controller.signal});
    if(!response.ok)throw Error((await response.json()).error||'无法提交导出');
    const reader=response.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -281,7 +293,8 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
   finally{clipButton.disabled=exportButton.disabled=false;}
  }
  title.textContent=options.project.payload.title;
- panel.querySelector<HTMLElement>('[data-history-range]')!.textContent=`${startDate} — ${endDate} · ${Math.floor(duration/60)} 分 ${Math.floor(duration%60)} 秒`+(offset?' · 含片头 '+offset+' 秒':'');
+ panel.querySelector<HTMLElement>('[data-history-range]')!.textContent=`${startDate} — ${endDate} · ${Math.floor(duration/60)} 分 ${Math.floor(duration%60)} 秒`+(offset?' · 含片头 '+offset+' 秒':'')+
+  (payload.credits?' · 片尾 '+Math.round(creditsFrames(payload)/payload.fps)+' 秒':'');
  status.textContent='';clipButton.disabled=exportButton.disabled=false;range.max=String(duration);syncDate(options.currentDate());
  return {syncDate,seek:(body:number)=>seek(offset+body),pause,dispose(){pause();controller.abort();play.onclick=fromStart.onclick=null;range.oninput=null;clipButton.onclick=exportButton.onclick=null;}};
 }
@@ -298,7 +311,7 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
  queryEvents(signal:AbortSignal):ReturnType<NomosMap['map']['queryEvents']>;
  fetch(path:string,init?:RequestInit):Promise<Response>;
  currentDate():string;
- dateChanged(date:string,playback?:boolean,cue?:JourneyFrame,opening?:OpeningStage):void;
+ dateChanged(date:string,playback?:boolean,cue?:JourneyFrame,opening?:OpeningStage,credits?:CreditsStage):void;
  pauseMapTimeline():void;
  viewChanged(view:Partial<HistoricalViewControls>):void;
  projectChanged?(project?:HistoricalTimeline):void;
@@ -307,6 +320,9 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
  exit():void;
 }){
  const countries=panel.querySelector<HTMLSelectElement>('[data-history-country]')!;
+ const topicLabel=panel.querySelector<HTMLElement>('[data-history-topics]')!;
+ const topics=panel.querySelector<HTMLSelectElement>('[data-history-topic]')!;
+ let catalog:HistoryProjectInfo[]=[];
  const lighting=panel.querySelector<HTMLSelectElement>('[data-history-lighting]')!;
  const time=panel.querySelector<HTMLInputElement>('[data-history-time]')!;
  const quality=panel.querySelector<HTMLInputElement>('[data-history-quality]')!;
@@ -340,29 +356,34 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
  quality.oninput=()=>options.viewChanged({displayQuality:normalizeDisplayQuality(Number(quality.value))});
  close.onclick=options.exit;
 
- async function selectCountry(id:string){
-  if(id===(selected?.id??''))return;
+ async function selectCountry(id:string,topicId?:string){
+  if(id===selected?.id&&!topicId&&controls)return;
   const choice=[...countries.options].find(option=>option.value===id);
-  if(!choice&&id!==westwardPolityId)return;
-  if(!choice)countries.add(new Option('美国',id));
-  selected=id?{id,name:choice?.text??'美国'}:undefined;
+  if(id&&!choice)return;
+  selected=id?{id,name:choice!.text}:undefined;
   countries.value=id;
   options.pauseMapTimeline();
   request?.abort();controls?.dispose();controls=undefined;
   options.projectChanged?.();
   timeline.hidden=true;
+  const available=catalog.filter(p=>p.country===id);
+  topics.replaceChildren(...available.map(p=>new Option(p.title,p.id)));
+  topicLabel.hidden=available.length<2;
   if(!selected){status.textContent='左键点选要录制的国家。';return;}
-  if(id!==westwardPolityId){status.textContent='已选中该国。此国家暂无制作项目。';return;}
+  const topic=topicId?available.find(p=>p.id===topicId):available[0];
+  if(!topic){status.textContent='已选中该国。此国家暂无制作项目。';return;}
+  topics.value=topic.id;
   const controller=new AbortController();request=controller;
   status.textContent='正在查询发展历程…';
   try{
-   const response=await options.fetch(westwardProjectEndpoint,{signal:controller.signal});
-   if(!response.ok)throw Error('无法读取该国的发展历程。');
+   const response=await options.fetch(historyProjectsEndpoint+'?id='+encodeURIComponent(topic.id),{signal:controller.signal});
+   if(!response.ok)throw Error((await response.json()).error||'无法读取历史专题。');
    const raw=await response.json();
    if(controller.signal.aborted)return;
    const project=await loadHistoricalProject(raw,()=>options.queryEvents(controller.signal));
    if(controller.signal.aborted)return;
-   project.payload.regionCountry=id;
+   if(!project.payload.topicId&&topic.id===westwardId&&isWestward(project.payload))project.payload.topicId=westwardId;
+   if(project.payload.topicId!==topic.id||project.payload.regionCountry!==id)throw Error('专题与所选国家不符');
    project.payload.sidebar=await prepareSidebar(projectSidebar(project.payload));
    const originalSidebar=project.payload.sidebar;
    const warning=await restoreSidebar(project.payload);
@@ -373,10 +394,13 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
   }catch(error){if(!controller.signal.aborted)status.textContent=(error as Error).message;}
  }
  countries.onchange=()=>void selectCountry(countries.value);
+ topics.onchange=()=>void selectCountry(countries.value,topics.value);
  return {
   selectCountry,
-  setCountries(entries:{id:string;name:string}[]){
+  setCountries(entries:{id:string;name:string}[],projects:HistoryProjectInfo[]){
+   catalog=projects;
    const items=[...entries];
+   for(const p of projects)if(!items.some(item=>item.id===p.country))items.push({id:p.country,name:p.country});
    if(selected&&!items.some(item=>item.id===selected!.id))items.push(selected);
    items.sort((a,b)=>a.name.localeCompare(b.name));
    countries.replaceChildren(new Option('选择项目国家',''),...items.map(({id,name})=>new Option(name,id)));
@@ -389,6 +413,6 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
   seek(time:number){controls?.pause();controls?.seek(time);},
   syncDetailQuality(value:number){quality.value=String(normalizeDisplayQuality(value));},
   pauseTimeline(){controls?.pause();},
-  dispose(){request?.abort();controls?.dispose();countries.onchange=null;lighting.onchange=null;time.oninput=null;quality.oninput=null;close.onclick=null;},
+  dispose(){request?.abort();controls?.dispose();topics.onchange=null;countries.onchange=null;lighting.onchange=null;time.oninput=null;quality.oninput=null;close.onclick=null;},
  };
 }

@@ -1,8 +1,10 @@
 import {EventFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-frame.js';
 import {withHorizonFade} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-projection.js';
-import {drawMapPanel,font,ink,paper,muted,gold,line,panelMargins} from './map-panel.js';
+import {drawMapPanel,font,ink,paper,muted,gold,line} from './map-panel.js';
+import {eventPanelLayout,panelWidth,header,keyHeight,contextHeight} from '../contracts/history-panel.js';
+export {eventPanelLayout};
 import type {ControlLegend} from './north-america.js';
-import {eventLetters,type JourneyFrame} from '../contracts/journey.js';
+import {eventLetters,eventSwapFraction,eventSwapSeconds,type JourneyFrame} from '../contracts/journey.js';
 import {eventMoment} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-time.js';
 import {drawLetterPin,drawEventSymbol} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-symbols.js';
 import type {HistoricalTimeline} from '../contracts/project.js';
@@ -12,7 +14,6 @@ import {flagImage} from './sidebar-assets.js';
 import {DEG,lonLatToMercator,type GlobeCamera,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 
 type Context=CanvasRenderingContext2D;
-const panelWidth=588,header=78,keyHeight=58,contextHeight=196,baseHeight=header+contextHeight+keyHeight+eventLetters.length*228+12;
 const clamp=(x:number,a=0,b=1)=>Math.max(a,Math.min(x,b));
 const ease=(x:number)=>{const t=clamp(x);return t*t*(3-2*t);};
 
@@ -20,9 +21,9 @@ const ease=(x:number)=>{const t=clamp(x);return t*t*(3-2*t);};
 // with a single midpoint for the old and new pin, even on a reverse seek.
 export function eventSlots(cue:JourneyFrame){
  const changing=cue.shot.phase==='read'&&cue.rows.length>1;
- const duration=Math.min(cue.outgoing ? 1.2 : .8,(cue.elapsed+cue.remaining)*.75);
+ const duration=Math.min(cue.outgoing ? eventSwapSeconds : .8,(cue.elapsed+cue.remaining)*.75);
  const phase=changing&&duration>0?clamp(cue.elapsed/duration):1;
- const split=cue.outgoing ? .36 : 0;
+ const split=cue.outgoing ? eventSwapFraction : 0;
  const previous=phase<split?cue.outgoing:undefined;
  const enter=clamp((phase-split)/(1-split));
  const leave=previous?1-ease(phase/split):0;
@@ -33,13 +34,14 @@ export function eventSlots(cue:JourneyFrame){
   const detailOpacity=i!==0?1:previous?leave:ease((enter-.12)/.88);
   const badgeOpacity=i===0&&!cue.outgoing?opacity:1;
   const emphasis=i===0?ease(enter):i===1?1-ease(phase/.85):0;
-  // The seal belongs to this reading only. Its clock starts when the old
-  // text leaves, even for two consecutive readings on the same date.
+  // Animate once on arrival. A settled seal shares the pin's opacity,
+  // including the outgoing part of the next swap in this slot.
   const kind=shot.entry?.pin?.kind;
   const delay=duration*split;
   const motion=kind&&shot===cue.shot&&shot.phase==='read'
    ?eventMoment(cue.elapsed,delay,cue.elapsed+cue.remaining-delay,'pin'):undefined;
-  const progress=motion?.animT??(shot===cue.shot?0:1),seal=motion?.alpha??0;
+  const progress=motion?.animT??(shot===cue.shot?0:1);
+  const seal=kind?motion?.enterT??(shot===cue.shot?0:1):0;
   return {shot,slot,letter:eventLetters[slot],opacity,detailOpacity,badgeOpacity,emphasis,kind,progress,seal};
  }).sort((a,b)=>a.slot-b.slot);
 }
@@ -172,15 +174,6 @@ function row(ctx:Context,item:Item,rowHeight:number,edits?:SidebarEvent[]){
  ctx.restore();
 }
 
-export function eventPanelLayout(width:number,height:number,panelTop?:number){
- const scale=Math.min(width/1920,height/1080);
- // Match the shared HUD margins at the film resolution and leave the editor dock clear.
- const {side,vertical:top}=panelMargins(width);
- const room=(panelTop??height)-2*top;
- const k=clamp(room/scale/baseHeight,.36,1);
- const margin=panelTop===undefined?side:76;
- return {scale,k,top,height:Math.max(room,scale*k*baseHeight),left:width-margin-panelWidth*k*scale};
-}
 export function drawSidebarFlag(ctx:Context,flag:SidebarFlag){
  ctx.save();
  if(flag.kind==='us'){

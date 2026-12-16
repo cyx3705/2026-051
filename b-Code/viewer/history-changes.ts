@@ -1,17 +1,18 @@
-import {journeyTime,secessions,type JourneyFrame} from '../contracts/journey.js';
-import {westwardPolityId,type HistoricalTimeline} from '../contracts/project.js';
+import {journeyTime,type JourneyFrame,type TerritoryChange} from '../contracts/journey.js';
+import type {HistoricalTimeline} from '../contracts/project.js';
+import {DEG,lonLatToMercator} from '../src/globe-math.js';
 import type {MapState} from '../src/engine-types.js';
 import type {PolitySubdivision} from '../../../2026-052-NomosCore/b-code-图引擎/src/types.js';
 import type {MapLayerDrawContext} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 
 type Range={first:number;count:number};
 type Pulse=Range&{day:string;before?:boolean};
-export type ChangeData={periods:{start:string;mesh:string;lossMesh:string}[];states:Record<string,string>};
+export type ChangeData={periods:{start:string;mesh:string;lossMesh:string}[];states:Record<string,string>;departureDays?:ReadonlySet<string>};
 const smooth=(x:number)=>x*x*(3-2*x);
 
 function activeField(frame:MapState,t:HistoricalTimeline){
  const base=frame.politySubdivision;
- return frame.regionFill&&base?.owner===westwardPolityId&&t.regionCountry===base.owner&&
+ return frame.regionFill&&base&&t.regionCountry===base.owner&&
   (t.landView==='changes'||t.landView==='cessions')?base:undefined;
 }
 
@@ -52,38 +53,74 @@ function departureRings(encoded:string,day:string){
  return rings;
 }
 
-// The USA stencil no longer includes a seceding state once it changes
+// MODE-HISTORY-066. All overlays use film frames, independent of seek order.
+// Loss brightens up to the cut. Departure also fades under the new owner.
+function pulseAlpha(delta:number,fps:number,kind:TerritoryChange['kind']){
+ const rise=kind==='departure'?Math.max(1,Math.round(.24*fps)):0;
+ const length=Math.max(1,Math.round(1.2*fps));
+ const index=kind==='loss'?-1-delta:delta+rise;
+ if(index<0||index>=length)return 0;
+ return index<rise?smooth((index+1)/rise):1-smooth(Math.max(0,(index/length-.32)/.68));
+}
+
+function drawPulse({ctx,project}:MapLayerDrawContext,rings:Float32Array[],x:number,y:number,alpha:number){
+ const path=new Path2D();
+ for(const ring of rings){
+  let moved=false;
+  for(let i=0;i<ring.length;i+=2){
+   const p=project([x+ring[i],y+ring[i+1]]);
+   if(!p)continue;
+   if(!moved)path.moveTo(...p);else path.lineTo(...p);
+   moved=true;
+  }
+  path.closePath();
+ }
+ ctx.save();ctx.globalCompositeOperation='source-over';ctx.globalAlpha=alpha;
+ ctx.fillStyle='white';ctx.fill(path,'evenodd');ctx.restore();
+}
+
+// A registered project can highlight a change without a subdivision atlas.
+// Key by the actual shot, so two events on the same day stay distinct.
+export function createTerritoryEffects(t?:HistoricalTimeline){
+ const changes=t?.direction?.changes;
+ if(!changes?.length||!t?.shots)return;
+ const starts=new Map(t.shots.flatMap(s=>s.ids.map(id=>[id,s.start] as const)));
+ const pulses=changes.map(({eventId,kind,rings})=>{
+  const start=starts.get(eventId);
+  if(start===undefined)throw Error('领土变化未关联镜头 '+eventId);
+  return {start,kind,rings:rings.map(r=>new Float32Array(r.flatMap(([lon,lat])=>{
+   const {x,y}=lonLatToMercator(lon*DEG,lat*DEG);
+   return [x,y];
+  })))};
+ });
+ return (f:MapLayerDrawContext,cue?:JourneyFrame)=>{
+  if(!f.state.regionFill||!cue)return;
+  const frame=cue.shot.start+Math.round(cue.elapsed*t.fps);
+  for(const p of pulses){
+   const alpha=pulseAlpha(frame-p.start,t.fps,p.kind);
+   if(alpha)drawPulse(f,p.rings,0,0,alpha);
+  }
+ };
+}
+
+// The old owner's stencil no longer includes a seceding state once it changes
 // owner. Use the same loss mesh on both sides of the cut, below the labels
 // and borders. Only the light is transient; the host supplies both colours.
 export function createDepartureEffect(changes:ChangeData){
- const departures=changes.periods.filter(p=>secessions[p.start]&&p.lossMesh);
+ const departures=changes.periods.filter(p=>changes.departureDays?.has(p.start)&&p.lossMesh);
  const meshes=new Map<string,Float32Array[]>();
- return ({ctx,project,state}:MapLayerDrawContext,t?:HistoricalTimeline,cue?:JourneyFrame)=>{
+ return (f:MapLayerDrawContext,t?:HistoricalTimeline,cue?:JourneyFrame)=>{
   if(!cue||!t?.shots)return;
-  const field=activeField(state,t);
+  const field=activeField(f.state,t);
   if(!field)return;
   const frame=cue.shot.start+Math.round(cue.elapsed*t.fps);
-  const rise=Math.max(1,Math.round(.24*t.fps)),length=Math.round(1.2*t.fps);
   for(const {start,lossMesh} of departures){
    if(start<t.startDate||start>t.endDate)continue;
-   const index=frame-Math.round(journeyTime(t,start)*t.fps)+rise;
-   if(index<0||index>=length)continue;
-   const alpha=index<rise?smooth((index+1)/rise):1-smooth(Math.max(0,(index/length-.32)/.68));
+   const alpha=pulseAlpha(frame-Math.round(journeyTime(t,start)*t.fps),t.fps,'departure');
+   if(!alpha)continue;
    if(!meshes.has(start))meshes.set(start,departureRings(lossMesh,start));
    const [x,y]=field.origin;
-   const path=new Path2D();
-   for(const ring of meshes.get(start)!){
-    let moved=false;
-    for(let i=0;i<ring.length;i+=2){
-     const p=project([x+ring[i],y+ring[i+1]]);
-     if(!p)continue;
-     if(!moved)path.moveTo(...p);else path.lineTo(...p);
-     moved=true;
-    }
-    path.closePath();
-   }
-   ctx.save();ctx.globalCompositeOperation='source-over';ctx.globalAlpha=alpha;
-   ctx.fillStyle='white';ctx.fill(path);ctx.restore();
+   drawPulse(f,meshes.get(start)!,x,y,alpha);
   }
  };
 }
@@ -97,7 +134,7 @@ export function compileFlashes(source:PolitySubdivision,changes:ChangeData){
  for(const {start,mesh,lossMesh} of changes.periods){
   if(typeof mesh!=='string'||typeof lossMesh!=='string')throw Error('需重新生成 DATA-037 国界差集');
   // createDepartureEffect handles the entire transition, including its lead-in.
-  if(secessions[start])continue;
+  if(changes.departureDays?.has(start))continue;
   if(mesh)extra.push([start,mesh,false]);
   if(lossMesh)extra.push([start,lossMesh,true]);
  }
@@ -125,8 +162,7 @@ export function compileFlashes(source:PolitySubdivision,changes:ChangeData){
    const boundary=Math.round(journeyTime(t,day)*t.fps);
    for(let j=0;j<length;j++){
     const frame=before?boundary-1-j:boundary+j;
-    const fade=Math.max(0,(j/length-.32)/.68);
-    const alpha=1-smooth(fade);
+    const alpha=pulseAlpha(frame-boundary,t.fps,before?'loss':'gain');
     if(!frames.has(frame))frames.set(frame,[]);
     frames.get(frame)!.push({first,count,alpha});
    }
