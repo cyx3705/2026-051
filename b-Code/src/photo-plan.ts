@@ -1,6 +1,6 @@
 import type {PhotoAppearance} from '../contracts/country-photo.js';
 import {normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
-import {decodeCountriesBinary} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/country-directory.js';
+import {decodeCountriesBinary} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/country-directory.js';
 import type {Bounds, FrameConfig, Point} from './engine-types.js';
 import {EARTH_R,fitDeclarationOutlines,sunsetLongitudeForView,wrapLon} from './globe-math.js';
 import {photoOwnership,type PhotoCustomCountry,type PhotoEdit,type PhotoPolygons} from '../contracts/country-photo.js';

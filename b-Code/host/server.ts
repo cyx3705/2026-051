@@ -9,7 +9,7 @@ import {pipeline} from 'node:stream/promises';
 import {basename} from 'node:path';
 import {filmPath} from './film-package.js';
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
-import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
+import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/closed-boundary.js';
 import {NOMOS_RENDER_URL as url} from '../src/paths.js';
 import { historicalEventsEndpoint, historyProjectsEndpoint, westwardProjectEndpoint } from '../contracts/project.js';
 import { countryPhotoEndpoint, countryPhotoAreasEndpoint, countryPhotoFilename, parseCountryPhotoRequest, parsePhotoArea } from '../contracts/country-photo.js';

@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {HistoricalCityStore} from '../../../2026-052-NomosCore/b-code-底座服务/src/historical-cities.js';
+import {HistoricalCityStore} from '../../../2026-052-NomosCore/b-code-图引擎/server/historical-cities.js';
 import {DEG,lonLatToMercator} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {DATA,NOMOS_RENDER_URL} from '../src/paths.js';
 import {countryAt} from '../viewer/country-at.js';

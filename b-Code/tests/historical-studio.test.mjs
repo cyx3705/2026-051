@@ -2090,7 +2090,7 @@ test('MODE-HISTORY-044 follows city-field seats in the shared event field and fi
  const {DATA}=await loadTs('../src/paths.ts');
  const {readHistoricalEventField}=await loadTs('../host/events.ts');
  const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
- const {HistoricalCityStore}=await loadTs('../../../2026-052-NomosCore/b-code-底座服务/src/historical-cities.ts');
+ const {HistoricalCityStore}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/server/historical-cities.ts');
  const cities=new HistoricalCityStore(join(DATA,'城市场'));
  const global=(await readHistoricalEventField()).events.filter(e=>e.id.startsWith('westward-seat-'));
  const shots=t.shots.filter(s=>s.ids[0]?.startsWith('westward-seat-'));
@@ -2184,7 +2184,7 @@ test('MODE-HISTORY-051 validates westward copy when reading the field, including
 });
 
 test('MODE-HISTORY-058 classifies each westward reading once, independently of edited captions',async()=>{
- const {markerTitles}=await loadTs('../../../2026-052-NomosCore/b-code-底座服务/contracts/event-kinds.ts');
+ const {markerTitles}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/contracts/event-kinds.ts');
  const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
  const shared=t.events.filter(e=>e.series==='us-westward');
  const markerFor=id=>shared.find(e=>e.id===id)?.kind;
@@ -2221,7 +2221,7 @@ test('MODE-HISTORY-058 classifies each westward reading once, independently of e
 });
 
 test('MODE-HISTORY-058 each seal has a distinct drawing and animates its own strokes, with no persistent canvas state',async()=>{
- const {markerTitles}=await loadTs('../../../2026-052-NomosCore/b-code-底座服务/contracts/event-kinds.ts');
+ const {markerTitles}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/contracts/event-kinds.ts');
  const {drawEmblem}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/event-emblems.ts');
  function trace(kind,t){
   const ops=[];

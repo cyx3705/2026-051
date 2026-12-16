@@ -1,7 +1,7 @@
 import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import type {RegionLineSource} from '../../../2026-052-NomosCore/b-code-图引擎/src/types.js';
 import {mapAppearance,type MapAppearance} from './map-appearance.js';
-import type {MapViewSettings} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/index.js';
+import type {MapViewSettings} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
 
 const ranges={globePitch:[0,62],sunLon:[-180,180],phaseShift:[-.5,.5],bendScale:[0,100],
  bendStrength:[0,4],fractalIntensity:[0,2],sourceStrength:[0,1]} as const;

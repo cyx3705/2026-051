@@ -1,7 +1,7 @@
 import {titleSide,type OpeningStage} from '../contracts/history-opening.js';
 import type {HistoricalTimeline} from '../contracts/project.js';
 import type {Camera} from '../src/engine-types.js';
-import {defaultBlend,type FieldBlend} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/field-blend.js';
+import {defaultBlend,type FieldBlend} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/field-blend.js';
 import {font} from './map-panel.js';
 import {drawWestwardCover} from './westward-cover.js';
 import {creditsLayout,type HistoryCredits,type CreditsStage} from '../contracts/history-credits.js';

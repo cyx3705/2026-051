@@ -1,4 +1,4 @@
-import type {StillFrameConfig} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/index.js';
+import type {StillFrameConfig} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
 import type {PhotoEdit} from '../contracts/country-photo.js';
 import type {PhotoPlan} from '../src/photo-plan.js';
 

@@ -1,4 +1,4 @@
-import {intersectsEvent} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/event-kinds.js';
+import {intersectsEvent} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/event-kinds.js';
 import type {Camera} from '../src/engine-types.js';
 import type {GlobeCamera,GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {apiFetch} from '../src/viewer-runtime.js';

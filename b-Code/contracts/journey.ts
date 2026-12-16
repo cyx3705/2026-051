@@ -1,4 +1,4 @@
-import {isEventKind} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/event-kinds.js';
+import {isEventKind} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/event-kinds.js';
 import type {Bounds,Camera,Point} from '../src/engine-types.js';
 import type {HistoricalTimeline} from './project.js';
 import type {EventPin} from '../../../2026-052-NomosCore/b-code-图引擎/src/event-pins.js';

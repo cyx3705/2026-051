@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {ISO_COUNTRY_META} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/country-meta.js';
+import {ISO_COUNTRY_META} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/country-meta.js';
 import {DATA} from './paths.js';
 
 // Resolve Chinese country display name from DATA/城市场 or fallback table.

@@ -1,5 +1,5 @@
-import type {MapEventItem} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/host-map.js';
-import {isEventKind} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/event-kinds.js';
+import type {MapEventItem} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/host-map.js';
+import {isEventKind} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/event-kinds.js';
 import {planEventPins} from './history-markers.js';
 import {parseOpening,type HistoryOpening} from './history-opening.js';
 import {parseCredits,type HistoryCredits} from './history-credits.js';

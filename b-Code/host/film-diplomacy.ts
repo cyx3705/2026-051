@@ -1,4 +1,4 @@
-import {decodeCountriesBinary} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/country-directory.js';
+import {decodeCountriesBinary} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/country-directory.js';
 import {SettlementIndex} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-index.js';
 import {photoOwnership,type PhotoPoint as Point} from '../contracts/country-photo.js';
 import type {FilmMarker,PhotoFilmScene} from '../contracts/photo-video.js';

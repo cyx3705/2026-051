@@ -2,7 +2,7 @@ import type {Diplomacy,DiplomacyMap} from './diplomacy.js';
 import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import type {Camera,Point} from '../src/engine-types.js';
 import type {PhotoEdit} from './country-photo.js';
-import {blendLimits,type FieldBlend} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/field-blend.js';
+import {blendLimits,type FieldBlend} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/field-blend.js';
 import {fitDeclarationOutlines} from '../src/globe-math.js';
 import {GlobeCamera,DEG,RAD,SOLAR_DECLINATION,mercatorToLonLat,lonLatToMercator,EARTH_R,wrapLon} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 

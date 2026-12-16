@@ -1,6 +1,6 @@
 import {countryPhotoEndpoint,countryPhotoFilename,countryPhotoSizes,defaultCountryPhotoSize,isCustomPhotoCountry,photoCountryName,photoOwnership,
  type CountryPhotoCountry,type CountryPhotoSnapshot,type PhotoArea,type PhotoAreaSelection,type PhotoCustomCountry,type PhotoEdit,type PhotoLevel,type PhotoPoint,type PhotoPolygons} from '../contracts/country-photo.js';
-import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-底座服务/contracts/closed-boundary.js';
+import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/closed-boundary.js';
 import {videoPath} from '../contracts/photo-video.js';
 import {photoAppearance,type PhotoAppearance} from '../contracts/country-photo.js';
 import {planCountryPhoto,readHistoricalPhotoSnapshot} from '../src/photo-plan.js';
