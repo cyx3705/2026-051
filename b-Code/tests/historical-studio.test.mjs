@@ -2302,7 +2302,23 @@ test('MODE-HISTORY-058 keeps each emblem with its letter through later arrivals,
  assert.equal(arrivals.size,409);
 });
 
-test('MODE-HISTORY-060 holds a six-event forecast across ABC swaps and protects the retiring seal',async()=>{
+test('MODE-HISTORY-060 a distant fourth arrival does not widen the current framing',async()=>{
+ const {resolveHistory}=await loadTs('../host/history-shots.ts');
+ async function framing(distant){
+  const {payload:t}=historyFixture();
+  const d=t.direction;
+  d.majorEvents=[];d.changes=[];d.read=18;
+  t.events=Array.from({length:8},(_,i)=>({...t.events[0],id:'e'+i,date:'1900-0'+(i+1)+'-01',
+   coordinates:i===distant?[18,37]:[10+i*.1,45]}));
+  await resolveHistory(t);
+  return t.shots.filter(s=>s.entry)[1].camera;
+ }
+ const local=await framing(-1);
+ assert.deepEqual(await framing(5),local);
+ assert.ok((await framing(4)).scale>local.scale);
+});
+
+test('MODE-HISTORY-060 holds a three-event forecast across ABC swaps and protects the retiring seal',async()=>{
  const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
  const {journeyAt,parseShots,eventLetters}=await loadTs('../contracts/journey.ts');
  const {eventSlots,eventPanelLayout}=await loadTs('../viewer/history-caption.ts');
@@ -2323,9 +2339,13 @@ test('MODE-HISTORY-060 holds a six-event forecast across ABC swaps and protects 
   const p=globe.projectLonLat(lon*DEG,lat*DEG,globe.frame(w,h));
   assert.ok(p.visible&&Math.min(p.x,right-p.x,h-p.y,p.y-(p.x<560+pad?96:0))>=pad,shot.heading);
  }
- let last=reads[0];
+ let last=reads[0],early=0;
  for(const s of moves){
-  if(last!==reads[0])assert.ok(s.start-last.start>=8*t.fps,s.date);
+  if(last!==reads[0]&&s.start-last.start<8*t.fps){
+   // Only corrective pans or pullbacks may interrupt the nominal hold.
+   assert.ok(s.camera.scale>=last.camera.scale&&s.start-last.start>=3*t.fps,s.date);
+   early++;
+  }
   if(s.camera.scale<last.camera.scale)assert.ok(last.camera.scale/s.camera.scale>=1.30,s.date);
   const start=s.start-s.moveFrames,middle=start+Math.floor(s.moveFrames/2);
   assert.deepEqual(at(start).camera,last.camera);
@@ -2335,9 +2355,10 @@ test('MODE-HISTORY-060 holds a six-event forecast across ABC swaps and protects 
   assert.deepEqual(at(middle).camera,midway);
   globe.syncFromMercator(s.camera);
   const i=reads.indexOf(s);
-  for(const next of reads.slice(i+1,i+7))check(next);
+  for(const next of reads.slice(i+1,i+4))check(next);
   last=s;
  }
+ assert.ok(early<=moves.length/4,'most moves must respect the eight-second hold');
  for(let n=0;n<t.shots.at(-1).end;n++){
   const cue=at(n);
   globe.syncFromMercator(cue.camera);

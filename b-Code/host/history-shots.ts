@@ -48,7 +48,7 @@ function fit(points:Point[],[width,height]:Point,minScale=0,tight=false):Camera{
 }
 
 // MODE-HISTORY-060. The forecast is independent of the three visible slots.
-const forecast=6;
+const forecast=3;
 function planEvents(shots:HistoryShot[],resolution:Point,events:HistoricalTimeline['events'],fps:number,rows:Entry[]){
  const reads=shots.filter(s=>s.entry),points=reads.map(s=>s.entry!.coordinates);
  const [width,height]=resolution,unit=Math.min(width/1920,height/1080);
@@ -71,6 +71,14 @@ function planEvents(shots:HistoryShot[],resolution:Point,events:HistoricalTimeli
    return p.visible&&Math.min(p.x,right-p.x,height-p.y,p.y-(p.x<(560+clearance)*unit?96*unit:0))>=padding*unit;
   });
  }
+ function travelFrames(a:Camera,b:Camera){
+  const distance=Math.hypot(b.x-a.x,b.y-a.y,800*unit*(b.scale-a.scale));
+  const travel=distance*(a.scale===b.scale?1/a.scale:Math.log(b.scale/a.scale)/(b.scale-a.scale))/unit;
+  return Math.ceil(fps*travel/390);
+ }
+ function afterFade(duration:number){
+  return duration-Math.min(eventSwapSeconds*fps,duration*.75)*eventSwapFraction;
+ }
  let arrived=-Infinity;
  for(let i=1;i<reads.length;i++){
   const s=reads[i],previous=reads[i-1].camera;
@@ -90,12 +98,37 @@ function planEvents(shots:HistoryShot[],resolution:Point,events:HistoricalTimeli
    continue;
   }
   s.camera=push?target:fit(group,resolution,previous.scale);
+  // A short forecast may allow a deep zoom just as the previous letter
+  // retires. Limit the approach if even the fastest smooth move clips it.
+  if(push&&!urgent&&i>eventLetters.length){
+   const retiring=points[i-eventLetters.length-1];
+   const available=afterFade(s.start-reads[i-1].start);
+   for(let step=1;step<=10;step++){
+    const span=travelFrames(previous,s.camera);
+    if(span<=available||contains(moveCamera(previous,s.camera,1-available/span),[retiring],clearance))break;
+    s.camera=moveCamera(previous,target,1-step/10);
+   }
+   if(previous.scale<s.camera.scale*1.30){s.camera=previous;continue;}
+  }
   const {x,y,scale}=s.camera;
   if(!urgent&&Math.hypot(x-previous.x,y-previous.y,800*unit*(scale-previous.scale))<60*unit*previous.scale){
    s.camera=previous;
    continue;
   }
   arrived=s.start;
+ }
+ // Skip a small adjustment that would last only one or two readings.
+ // Checking two imminent arrivals from each reading stays within the forecast.
+ for(let i=1;i<reads.length;){
+  const view=reads[i].camera,previous=reads[i-1].camera;
+  let end=i+1;
+  while(reads[end]?.camera===view)end++;
+  if(end-i<forecast&&end<reads.length&&reads[end].start-reads[i].start<8*fps&&
+     previous.scale<view.scale*1.5&&
+     reads.slice(i,end).every((_,j)=>contains(previous,bounds(i+j,2),clearance))){
+   for(let j=i;j<end;j++)reads[j].camera=previous;
+  }
+  i=end;
  }
  // Reserve the bottom-left inset for the entire hold, without adding a
  // camera key when the image changes. Shift first, then widen if necessary.
@@ -147,15 +180,12 @@ function planEvents(shots:HistoryShot[],resolution:Point,events:HistoricalTimeli
   if(!i)continue;
   const a=shots[i-1].camera,b=s.camera;
   if(a===b){s.moveFrames=0;continue;}
-  const distance=Math.hypot(b.x-a.x,b.y-a.y,800*unit*(b.scale-a.scale));
-  const travel=distance*(a.scale===b.scale?1/a.scale:Math.log(b.scale/a.scale)/(b.scale-a.scale))/unit;
-  const minimum=Math.ceil(fps*travel/390);
+  const minimum=travelFrames(a,b);
   let span=Math.min(s.start-last,Math.max(minimum,Math.round(fps*2.55)));
   // Delay departure until the retiring badge can finish its fade in clear space.
   const outgoing=shots[i-1-eventLetters.length]?.entry;
   if(outgoing&&shots[i-1].entry){
-   const duration=s.start-shots[i-1].start;
-   const remaining=duration-Math.min(eventSwapSeconds*fps,duration*.75)*eventSwapFraction;
+   const remaining=afterFade(s.start-shots[i-1].start);
    while(span>minimum&&span>remaining&&
     !contains(moveCamera(a,b,1-remaining/span),[outgoing.coordinates],clearance))span--;
   }
