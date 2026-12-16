@@ -1,1157 +1,1350 @@
 {
  "width": 32768,
+ "year": 2025,
  "peers": [
   {
    "iso": "RUS",
    "subjectId": "Russia",
    "name": "俄罗斯",
-   "areaKm2": 16838310.620139267
+   "areaKm2": 16838310.620139267,
+   "population": 142206656.05627328
   },
   {
    "iso": "CAN",
    "subjectId": "Canada",
    "name": "加拿大",
-   "areaKm2": 9917272.740362626
+   "areaKm2": 9917272.740362626,
+   "population": 39087354.682014294
   },
   {
    "iso": "CHN",
    "subjectId": "China",
    "name": "中华人民共和国",
-   "areaKm2": 9499973.474398294
+   "areaKm2": 9499973.474398294,
+   "population": 1454619352.3529165
   },
   {
    "iso": "BRA",
    "subjectId": "Brazil",
    "name": "巴西",
-   "areaKm2": 8540170.580775408
+   "areaKm2": 8540170.580775408,
+   "population": 217430452.21212435
   },
   {
    "iso": "USA",
    "subjectId": "United States of America",
    "name": "美国",
-   "areaKm2": 7944421.434643126
+   "areaKm2": 7944421.434643126,
+   "population": 339255262.22271603
   },
   {
    "iso": "AUS",
    "subjectId": "Australia",
    "name": "澳大利亚",
-   "areaKm2": 7701765.755609067
+   "areaKm2": 7701765.755609067,
+   "population": 26565998.363974217
   },
   {
    "iso": "IND",
    "subjectId": "India",
    "name": "印度",
-   "areaKm2": 3081028.98783079
+   "areaKm2": 3081028.98783079,
+   "population": 1450922015.2143338
   },
   {
    "iso": "ARG",
    "subjectId": "Argentina",
    "name": "阿根廷",
-   "areaKm2": 2778845.66731948
+   "areaKm2": 2778845.66731948,
+   "population": 46166766.67972788
   },
   {
    "iso": "KAZ",
    "subjectId": "Kazakhstan",
    "name": "哈萨克斯坦",
-   "areaKm2": 2719024.552644643
+   "areaKm2": 2719024.552644643,
+   "population": 20020592.7656126
   },
   {
    "iso": "COD",
    "subjectId": "Democratic Republic of the Congo",
    "name": "刚果民主共和国",
-   "areaKm2": 2340251.6955202753
+   "areaKm2": 2340251.6955202753,
+   "population": 109164954.67691411
   },
   {
    "iso": "DZA",
    "subjectId": "Algeria",
    "name": "阿尔及利亚",
-   "areaKm2": 2313329.738239127
+   "areaKm2": 2313329.738239127,
+   "population": 46598061.696350664
   },
   {
    "iso": "MEX",
    "subjectId": "Mexico",
    "name": "墨西哥",
-   "areaKm2": 1956392.7146769562
+   "areaKm2": 1956392.7146769562,
+   "population": 129919298.23098367
   },
   {
    "iso": "SAU",
    "subjectId": "Saudi Arabia",
    "name": "沙特阿拉伯",
-   "areaKm2": 1929114.2338088993
+   "areaKm2": 1929114.2338088993,
+   "population": 37828571.80724783
   },
   {
    "iso": "IDN",
    "subjectId": "Indonesia",
    "name": "印度尼西亚",
-   "areaKm2": 1897428.439043416
+   "areaKm2": 1897428.439043416,
+   "population": 276875737.0531499
   },
   {
    "iso": "SDN",
    "subjectId": "Sudan",
    "name": "苏丹",
-   "areaKm2": 1860218.243159735
+   "areaKm2": 1860218.243159735,
+   "population": 50607511.53871108
   },
   {
    "iso": "IRN",
    "subjectId": "Iran",
    "name": "伊朗",
-   "areaKm2": 1624100.790739059
+   "areaKm2": 1624100.790739059,
+   "population": 90278319.5901226
   },
   {
    "iso": "LBY",
    "subjectId": "Libya",
    "name": "利比亚",
-   "areaKm2": 1615881.6590640424
+   "areaKm2": 1615881.6590640424,
+   "population": 6918242.329968084
   },
   {
    "iso": "MNG",
    "subjectId": "Mongolia",
    "name": "蒙古国",
-   "areaKm2": 1561030.1919833387
+   "areaKm2": 1561030.1919833387,
+   "population": 3531431.8954887143
   },
   {
    "iso": "PER",
    "subjectId": "Peru",
    "name": "秘鲁",
-   "areaKm2": 1297360.6095360408
+   "areaKm2": 1297360.6095360408,
+   "population": 34463789.3076858
   },
   {
    "iso": "TCD",
    "subjectId": "Chad",
    "name": "乍得",
-   "areaKm2": 1277390.511978926
+   "areaKm2": 1277390.511978926,
+   "population": 19317827.831294935
   },
   {
    "iso": "MLI",
    "subjectId": "Mali",
    "name": "马里",
-   "areaKm2": 1256607.5534413564
+   "areaKm2": 1256607.5534413564,
+   "population": 24784756.072161365
   },
   {
    "iso": "AGO",
    "subjectId": "Angola",
    "name": "安哥拉",
-   "areaKm2": 1252443.23013449
+   "areaKm2": 1252443.23013449,
+   "population": 38651871.64790863
   },
   {
    "iso": "ZAF",
    "subjectId": "South Africa",
    "name": "南非",
-   "areaKm2": 1221590.958280192
+   "areaKm2": 1221590.958280192,
+   "population": 61545313.49498051
   },
   {
    "iso": "NER",
    "subjectId": "Niger",
    "name": "尼日尔",
-   "areaKm2": 1184763.5259116346
+   "areaKm2": 1184763.5259116346,
+   "population": 29230440.50101005
   },
   {
    "iso": "COL",
    "subjectId": "Colombia",
    "name": "哥伦比亚",
-   "areaKm2": 1143209.389564946
+   "areaKm2": 1143209.389564946,
+   "population": 52252703.74470657
   },
   {
    "iso": "ETH",
    "subjectId": "Ethiopia",
    "name": "埃塞俄比亚",
-   "areaKm2": 1131494.8781106905
+   "areaKm2": 1131494.8781106905,
+   "population": 132325209.51640895
   },
   {
    "iso": "BOL",
    "subjectId": "Bolivia",
    "name": "玻利维亚",
-   "areaKm2": 1087243.4872960108
+   "areaKm2": 1087243.4872960108,
+   "population": 12775487.577089304
   },
   {
    "iso": "MRT",
    "subjectId": "Mauritania",
    "name": "毛里塔尼亚",
-   "areaKm2": 1041116.8365936441
+   "areaKm2": 1041116.8365936441,
+   "population": 5112899.534009212
   },
   {
    "iso": "EGY",
    "subjectId": "Egypt",
    "name": "埃及",
-   "areaKm2": 1003030.157969291
+   "areaKm2": 1003030.157969291,
+   "population": 115564193.53110766
   },
   {
    "iso": "TZA",
    "subjectId": "United Republic of Tanzania",
    "name": "坦桑尼亚",
-   "areaKm2": 944666.6150666137
+   "areaKm2": 944666.6150666137,
+   "population": 71185437.56026565
   },
   {
    "iso": "VEN",
    "subjectId": "Venezuela",
    "name": "委内瑞拉",
-   "areaKm2": 916896.1301080202
+   "areaKm2": 916896.1301080202,
+   "population": 29460202.843183152
   },
   {
    "iso": "NGA",
    "subjectId": "Nigeria",
    "name": "尼日利亚",
-   "areaKm2": 914176.0445041589
+   "areaKm2": 914176.0445041589,
+   "population": 234585731.5997623
   },
   {
    "iso": "PAK",
    "subjectId": "Pakistan",
    "name": "巴基斯坦",
-   "areaKm2": 867830.8954500654
+   "areaKm2": 867830.8954500654,
+   "population": 249833484.59380594
   },
   {
    "iso": "NAM",
    "subjectId": "Namibia",
    "name": "纳米比亚",
-   "areaKm2": 825454.9703707158
+   "areaKm2": 825454.9703707158,
+   "population": 2692140.5059491196
   },
   {
    "iso": "MOZ",
    "subjectId": "Mozambique",
    "name": "莫桑比克",
-   "areaKm2": 789559.3882050965
+   "areaKm2": 789559.3882050965,
+   "population": 35639568.80572324
   },
   {
    "iso": "TUR",
    "subjectId": "Turkey",
    "name": "土耳其",
-   "areaKm2": 779512.6819901263
+   "areaKm2": 779512.6819901263,
+   "population": 85303501.61742863
   },
   {
    "iso": "ZMB",
    "subjectId": "Zambia",
    "name": "赞比亚",
-   "areaKm2": 753406.4819897332
+   "areaKm2": 753406.4819897332,
+   "population": 21712251.31511469
   },
   {
    "iso": "CHL",
    "subjectId": "Chile",
    "name": "智利",
-   "areaKm2": 753046.7587491259
+   "areaKm2": 753046.7587491259,
+   "population": 19424950.211634398
   },
   {
    "iso": "MMR",
    "subjectId": "Myanmar",
    "name": "缅甸",
-   "areaKm2": 670837.6183024067
+   "areaKm2": 670837.6183024067,
+   "population": 54727404.40045605
   },
   {
    "iso": "AFG",
    "subjectId": "Afghanistan",
    "name": "阿富汗",
-   "areaKm2": 641989.4550109181
+   "areaKm2": 641989.4550109181,
+   "population": 44332725.499783166
   },
   {
    "iso": "SOM",
    "subjectId": "Somalia",
    "name": "索马里",
-   "areaKm2": 638414.3686340087
+   "areaKm2": 638414.3686340087,
+   "population": 19339617.8595405
   },
   {
    "iso": "SSD",
    "subjectId": "South Sudan",
    "name": "南苏丹",
-   "areaKm2": 632813.3600439035
+   "areaKm2": 632813.3600439035,
+   "population": 11459357.249336746
   },
   {
    "iso": "CAF",
    "subjectId": "Central African Republic",
    "name": "中非共和国",
-   "areaKm2": 621349.0602435163
+   "areaKm2": 621349.0602435163,
+   "population": 6084438.077499006
   },
   {
    "iso": "UKR",
    "subjectId": "Ukraine",
    "name": "乌克兰",
-   "areaKm2": 597045.3549549471
+   "areaKm2": 597045.3549549471,
+   "population": 38597345.750936635
   },
   {
    "iso": "MDG",
    "subjectId": "Madagascar",
    "name": "马达加斯加",
-   "areaKm2": 593440.5140647797
+   "areaKm2": 593440.5140647797,
+   "population": 31453054.29967386
   },
   {
    "iso": "KEN",
    "subjectId": "Kenya",
    "name": "肯尼亚",
-   "areaKm2": 587735.3346264951
+   "areaKm2": 587735.3346264951,
+   "population": 57413513.5438042
   },
   {
    "iso": "BWA",
    "subjectId": "Botswana",
    "name": "博茨瓦纳",
-   "areaKm2": 579971.1927297835
+   "areaKm2": 579971.1927297835,
+   "population": 2760740.7353457096
   },
   {
    "iso": "FRA",
    "subjectId": "France",
    "name": "法国",
-   "areaKm2": 547737.577211526
+   "areaKm2": 547737.577211526,
+   "population": 64690363.899035335
   },
   {
    "iso": "THA",
    "subjectId": "Thailand",
    "name": "泰国",
-   "areaKm2": 517038.6442050008
+   "areaKm2": 517038.6442050008,
+   "population": 71825243.81005311
   },
   {
    "iso": "ESP",
    "subjectId": "Spain",
    "name": "西班牙",
-   "areaKm2": 497978.27307045466
+   "areaKm2": 497978.27307045466,
+   "population": 44348870.64353441
   },
   {
    "iso": "TKM",
    "subjectId": "Turkmenistan",
    "name": "土库曼斯坦",
-   "areaKm2": 487714.7340285155
+   "areaKm2": 487714.7340285155,
+   "population": 6690951.329670865
   },
   {
    "iso": "CMR",
    "subjectId": "Cameroon",
    "name": "喀麦隆",
-   "areaKm2": 467410.75907957135
+   "areaKm2": 467410.75907957135,
+   "population": 30077560.007941794
   },
   {
    "iso": "PNG",
    "subjectId": "Papua New Guinea",
    "name": "巴布亚新几内亚",
-   "areaKm2": 464488.22051319643
+   "areaKm2": 464488.22051319643,
+   "population": 10118524.10213915
   },
   {
    "iso": "YEM",
    "subjectId": "Yemen",
    "name": "也门",
-   "areaKm2": 454512.8482099416
+   "areaKm2": 454512.8482099416,
+   "population": 35735934.95604567
   },
   {
    "iso": "SWE",
    "subjectId": "Sweden",
    "name": "瑞典",
-   "areaKm2": 447022.0076494385
+   "areaKm2": 447022.0076494385,
+   "population": 10473872.748423323
   },
   {
    "iso": "UZB",
    "subjectId": "Uzbekistan",
    "name": "乌兹别克斯坦",
-   "areaKm2": 446996.71314590354
+   "areaKm2": 446996.71314590354,
+   "population": 36113166.00029437
   },
   {
    "iso": "IRQ",
    "subjectId": "Iraq",
    "name": "伊拉克",
-   "areaKm2": 437483.5020813086
+   "areaKm2": 437483.5020813086,
+   "population": 47548790.09492891
   },
   {
    "iso": "MAR",
    "subjectId": "Morocco",
    "name": "摩洛哥",
-   "areaKm2": 410622.67516360315
+   "areaKm2": 410622.67516360315,
+   "population": 38331824.559541695
   },
   {
    "iso": "PRY",
    "subjectId": "Paraguay",
    "name": "巴拉圭",
-   "areaKm2": 400559.90626569645
+   "areaKm2": 400559.90626569645,
+   "population": 7011373.254651501
   },
   {
    "iso": "ZWE",
    "subjectId": "Zimbabwe",
    "name": "津巴布韦",
-   "areaKm2": 391885.22410839883
+   "areaKm2": 391885.22410839883,
+   "population": 17391790.10529966
   },
   {
    "iso": "JPN",
    "subjectId": "Japan",
    "name": "日本",
-   "areaKm2": 372807.7747229424
+   "areaKm2": 372807.7747229424,
+   "population": 119825788.43159664
   },
   {
    "iso": "DEU",
    "subjectId": "Germany",
    "name": "德国",
-   "areaKm2": 356366.04449716967
+   "areaKm2": 356366.04449716967,
+   "population": 83195139.24814668
   },
   {
    "iso": "COG",
    "subjectId": "Republic of the Congo",
    "name": "刚果共和国",
-   "areaKm2": 344142.7427271954
+   "areaKm2": 344142.7427271954,
+   "population": 6324998.280803962
   },
   {
    "iso": "FIN",
    "subjectId": "Finland",
    "name": "芬兰",
-   "areaKm2": 335611.2110560325
+   "areaKm2": 335611.2110560325,
+   "population": 5423708.329465492
   },
   {
    "iso": "MYS",
    "subjectId": "Malaysia",
    "name": "马来西亚",
-   "areaKm2": 331542.6071459871
+   "areaKm2": 331542.6071459871,
+   "population": 34523394.78913679
   },
   {
    "iso": "VNM",
    "subjectId": "Vietnam",
    "name": "越南",
-   "areaKm2": 329868.6737899218
+   "areaKm2": 329868.6737899218,
+   "population": 99488919.07938033
   },
   {
    "iso": "CIV",
    "subjectId": "Ivory Coast",
    "name": "科特迪瓦",
-   "areaKm2": 323005.84027033026
+   "areaKm2": 323005.84027033026,
+   "population": 30277917.156445883
   },
   {
    "iso": "NOR",
    "subjectId": "Norway",
    "name": "挪威",
-   "areaKm2": 320973.75922983716
+   "areaKm2": 320973.75922983716,
+   "population": 5128359.822383425
   },
   {
    "iso": "POL",
    "subjectId": "Poland",
    "name": "波兰",
-   "areaKm2": 310663.86660031177
+   "areaKm2": 310663.86660031177,
+   "population": 39499446.824117705
   },
   {
    "iso": "OMN",
    "subjectId": "Oman",
    "name": "阿曼",
-   "areaKm2": 309248.9228162303
+   "areaKm2": 309248.9228162303,
+   "population": 4727925.922649525
   },
   {
    "iso": "ITA",
    "subjectId": "Italy",
    "name": "意大利",
-   "areaKm2": 301013.2430697129
+   "areaKm2": 301013.2430697129,
+   "population": 57752342.824327156
   },
   {
    "iso": "PHL",
    "subjectId": "Philippines",
    "name": "菲律宾",
-   "areaKm2": 295676.9577553114
+   "areaKm2": 295676.9577553114,
+   "population": 114433483.1703233
   },
   {
    "iso": "BFA",
    "subjectId": "Burkina Faso",
    "name": "布基纳法索",
-   "areaKm2": 274456.53977934143
+   "areaKm2": 274456.53977934143,
+   "population": 24399592.75944891
   },
   {
    "iso": "NZL",
    "subjectId": "New Zealand",
    "name": "新西兰",
-   "areaKm2": 266984.48239426134
+   "areaKm2": 266984.48239426134,
+   "population": 5105199.978484439
   },
   {
    "iso": "GAB",
    "subjectId": "Gabon",
    "name": "加蓬",
-   "areaKm2": 264884.79935048654
+   "areaKm2": 264884.79935048654,
+   "population": 2471122.7809652565
   },
   {
    "iso": "ECU",
    "subjectId": "Ecuador",
    "name": "厄瓜多尔",
-   "areaKm2": 249083.44451283925
+   "areaKm2": 249083.44451283925,
+   "population": 18344690.193428442
   },
   {
    "iso": "GIN",
    "subjectId": "Guinea",
    "name": "几内亚",
-   "areaKm2": 245975.29142842372
+   "areaKm2": 245975.29142842372,
+   "population": 14849222.489494728
   },
   {
    "iso": "GBR",
    "subjectId": "United Kingdom",
    "name": "英国",
-   "areaKm2": 243338.48279253687
+   "areaKm2": 243338.48279253687,
+   "population": 67505605.25912988
   },
   {
    "iso": "UGA",
    "subjectId": "Uganda",
    "name": "乌干达",
-   "areaKm2": 242543.42922602082
+   "areaKm2": 242543.42922602082,
+   "population": 51346336.591806754
   },
   {
    "iso": "GHA",
    "subjectId": "Ghana",
    "name": "加纳",
-   "areaKm2": 239908.58892523433
+   "areaKm2": 239908.58892523433,
+   "population": 35303117.154863834
   },
   {
    "iso": "ROU",
    "subjectId": "Romania",
    "name": "罗马尼亚",
-   "areaKm2": 237778.24335290687
+   "areaKm2": 237778.24335290687,
+   "population": 19413884.65397115
   },
   {
    "iso": "LAO",
    "subjectId": "Laos",
    "name": "老挝",
-   "areaKm2": 230390.02963938352
+   "areaKm2": 230390.02963938352,
+   "population": 7837416.638808663
   },
   {
    "iso": "GUY",
    "subjectId": "Guyana",
    "name": "圭亚那",
-   "areaKm2": 212074.97445416648
+   "areaKm2": 212074.97445416648,
+   "population": 784222.7399700092
   },
   {
    "iso": "BLR",
    "subjectId": "Belarus",
    "name": "白俄罗斯",
-   "areaKm2": 206746.2127777512
+   "areaKm2": 206746.2127777512,
+   "population": 9417138.033542715
   },
   {
    "iso": "KGZ",
    "subjectId": "Kyrgyzstan",
    "name": "吉尔吉斯斯坦",
-   "areaKm2": 198234.5864792027
+   "areaKm2": 198234.5864792027,
+   "population": 7026116.823417407
   },
   {
    "iso": "SEN",
    "subjectId": "Senegal",
    "name": "塞内加尔",
-   "areaKm2": 197196.91883998024
+   "areaKm2": 197196.91883998024,
+   "population": 18375963.93246276
   },
   {
    "iso": "SYR",
    "subjectId": "Syria",
    "name": "叙利亚",
-   "areaKm2": 186503.4574387035
+   "areaKm2": 186503.4574387035,
+   "population": 25435860.50336765
   },
   {
    "iso": "KHM",
    "subjectId": "Cambodia",
    "name": "柬埔寨",
-   "areaKm2": 182413.452445139
+   "areaKm2": 182413.452445139,
+   "population": 17221921.437447976
   },
   {
    "iso": "URY",
    "subjectId": "Uruguay",
    "name": "乌拉圭",
-   "areaKm2": 178257.35035182364
+   "areaKm2": 178257.35035182364,
+   "population": 3372781.7512829667
   },
   {
    "iso": "TUN",
    "subjectId": "Tunisia",
    "name": "突尼斯",
-   "areaKm2": 155312.0640704635
+   "areaKm2": 155312.0640704635,
+   "population": 12496509.447616594
   },
   {
    "iso": "NPL",
    "subjectId": "Nepal",
    "name": "尼泊尔",
-   "areaKm2": 147737.61980106204
+   "areaKm2": 147737.61980106204,
+   "population": 31634341.83162193
   },
   {
    "iso": "SUR",
    "subjectId": "Suriname",
    "name": "苏里南",
-   "areaKm2": 146151.02691391105
+   "areaKm2": 146151.02691391105,
+   "population": 640629.5731432961
   },
   {
    "iso": "BGD",
    "subjectId": "Bangladesh",
    "name": "孟加拉国",
-   "areaKm2": 142688.25388105414
+   "areaKm2": 142688.25388105414,
+   "population": 176001666.19869068
   },
   {
    "iso": "TJK",
    "subjectId": "Tajikistan",
    "name": "塔吉克斯坦",
-   "areaKm2": 141325.48423779156
+   "areaKm2": 141325.48423779156,
+   "population": 10528305.221605254
   },
   {
    "iso": "GRC",
    "subjectId": "Greece",
    "name": "希腊",
-   "areaKm2": 132118.55591019767
+   "areaKm2": 132118.55591019767,
+   "population": 9910588.194463119
   },
   {
    "iso": "NIC",
    "subjectId": "Nicaragua",
    "name": "尼加拉瓜",
-   "areaKm2": 129638.3953987812
+   "areaKm2": 129638.3953987812,
+   "population": 7190613.518934067
   },
   {
    "iso": "PRK",
    "subjectId": "North Korea",
    "name": "朝鲜民主主义人民共和国",
-   "areaKm2": 122869.36825084963
+   "areaKm2": 122869.36825084963,
+   "population": 25768401.82598019
   },
   {
    "iso": "ERI",
    "subjectId": "Eritrea",
    "name": "厄立特里亚",
-   "areaKm2": 120830.66266450092
+   "areaKm2": 120830.66266450092,
+   "population": 3826153.0025316565
   },
   {
    "iso": "MWI",
    "subjectId": "Malawi",
    "name": "马拉维",
-   "areaKm2": 119126.87763533165
+   "areaKm2": 119126.87763533165,
+   "population": 22032262.105244044
   },
   {
    "iso": "BEN",
    "subjectId": "Benin",
    "name": "贝宁",
-   "areaKm2": 115687.58937038746
+   "areaKm2": 115687.58937038746,
+   "population": 14340215.51697383
   },
   {
    "iso": "HND",
    "subjectId": "Honduras",
    "name": "洪都拉斯",
-   "areaKm2": 112466.25181669956
+   "areaKm2": 112466.25181669956,
+   "population": 10803276.781256897
   },
   {
    "iso": "BGR",
    "subjectId": "Bulgaria",
    "name": "保加利亚",
-   "areaKm2": 110835.1782149117
+   "areaKm2": 110835.1782149117,
+   "population": 6518140.949495309
   },
   {
    "iso": "CUB",
    "subjectId": "Cuba",
    "name": "古巴",
-   "areaKm2": 110613.25199537152
+   "areaKm2": 110613.25199537152,
+   "population": 10835789.391333576
   },
   {
    "iso": "GTM",
    "subjectId": "Guatemala",
    "name": "危地马拉",
-   "areaKm2": 109314.71500704442
+   "areaKm2": 109314.71500704442,
+   "population": 18552221.47011944
   },
   {
    "iso": "ISL",
    "subjectId": "Iceland",
    "name": "冰岛",
-   "areaKm2": 102109.51481888983
+   "areaKm2": 102109.51481888983,
+   "population": 355929.0363823295
   },
   {
    "iso": "KOR",
    "subjectId": "South Korea",
    "name": "大韩民国",
-   "areaKm2": 101127.564355944
+   "areaKm2": 101127.564355944,
+   "population": 51091119.24439677
   },
   {
    "iso": "LBR",
    "subjectId": "Liberia",
    "name": "利比里亚",
-   "areaKm2": 96452.75948712118
+   "areaKm2": 96452.75948712118,
+   "population": 5568794.382937471
   },
   {
    "iso": "HUN",
    "subjectId": "Hungary",
    "name": "匈牙利",
-   "areaKm2": 92796.88336711818
+   "areaKm2": 92796.88336711818,
+   "population": 9870030.014297428
   },
   {
    "iso": "JOR",
    "subjectId": "Jordan",
    "name": "约旦",
-   "areaKm2": 89237.60064433394
+   "areaKm2": 89237.60064433394,
+   "population": 11418762.936660431
   },
   {
    "iso": "PRT",
    "subjectId": "Portugal",
    "name": "葡萄牙",
-   "areaKm2": 88660.34196278773
+   "areaKm2": 88660.34196278773,
+   "population": 9583592.827617811
   },
   {
    "iso": "SRB",
    "subjectId": "Republic of Serbia",
    "name": "塞尔维亚",
-   "areaKm2": 88213.24212693225
+   "areaKm2": 88213.24212693225,
+   "population": 8725450.763175897
   },
   {
    "iso": "AZE",
    "subjectId": "Azerbaijan",
    "name": "阿塞拜疆",
-   "areaKm2": 85972.99246399404
+   "areaKm2": 85972.99246399404,
+   "population": 10406381.12234603
   },
   {
    "iso": "AUT",
    "subjectId": "Austria",
    "name": "奥地利",
-   "areaKm2": 83704.78763878117
+   "areaKm2": 83704.78763878117,
+   "population": 8994134.508125443
   },
   {
    "iso": "CZE",
    "subjectId": "Czechia",
    "name": "捷克",
-   "areaKm2": 78618.6950403925
+   "areaKm2": 78618.6950403925,
+   "population": 10517295.805784632
   },
   {
    "iso": "PAN",
    "subjectId": "Panama",
    "name": "巴拿马",
-   "areaKm2": 75443.05279786591
+   "areaKm2": 75443.05279786591,
+   "population": 4396049.943495186
   },
   {
    "iso": "SLE",
    "subjectId": "Sierra Leone",
    "name": "塞拉利昂",
-   "areaKm2": 72924.10685087915
+   "areaKm2": 72924.10685087915,
+   "population": 8999104.794736419
   },
   {
    "iso": "ARE",
    "subjectId": "United Arab Emirates",
    "name": "阿拉伯联合酋长国",
-   "areaKm2": 71200.13014504082
+   "areaKm2": 71200.13014504082,
+   "population": 9346196.885236284
   },
   {
    "iso": "IRL",
    "subjectId": "Ireland",
    "name": "爱尔兰",
-   "areaKm2": 69600.15127565482
+   "areaKm2": 69600.15127565482,
+   "population": 5037919.608803989
   },
   {
    "iso": "GEO",
    "subjectId": "Georgia",
    "name": "格鲁吉亚",
-   "areaKm2": 69564.25256870456
+   "areaKm2": 69564.25256870456,
+   "population": 3663220.3495953
   },
   {
    "iso": "LKA",
    "subjectId": "Sri Lanka",
    "name": "斯里兰卡",
-   "areaKm2": 66452.38100367086
+   "areaKm2": 66452.38100367086,
+   "population": 21578353.70687303
   },
   {
    "iso": "LTU",
    "subjectId": "Lithuania",
    "name": "立陶宛",
-   "areaKm2": 64520.981200131995
+   "areaKm2": 64520.981200131995,
+   "population": 2664203.4170915354
   },
   {
    "iso": "LVA",
    "subjectId": "Latvia",
    "name": "拉脱维亚",
-   "areaKm2": 64261.547939355616
+   "areaKm2": 64261.547939355616,
+   "population": 1780834.9294863685
   },
   {
    "iso": "TGO",
    "subjectId": "Togo",
    "name": "多哥",
-   "areaKm2": 57049.839277577
+   "areaKm2": 57049.839277577,
+   "population": 9320669.951978115
   },
   {
    "iso": "HRV",
    "subjectId": "Croatia",
    "name": "克罗地亚",
-   "areaKm2": 56292.616111501884
+   "areaKm2": 56292.616111501884,
+   "population": 3829949.020417143
   },
   {
    "iso": "CRI",
    "subjectId": "Costa Rica",
    "name": "哥斯达黎加",
-   "areaKm2": 51347.43201055431
+   "areaKm2": 51347.43201055431,
+   "population": 5241291.156861166
   },
   {
    "iso": "BIH",
    "subjectId": "Bosnia and Herzegovina",
    "name": "波斯尼亚和黑塞哥维那",
-   "areaKm2": 51138.930095198135
+   "areaKm2": 51138.930095198135,
+   "population": 3173825.3302728697
   },
   {
    "iso": "SVK",
    "subjectId": "Slovakia",
    "name": "斯洛伐克",
-   "areaKm2": 48860.38994165874
+   "areaKm2": 48860.38994165874,
+   "population": 5633281.103269976
   },
   {
    "iso": "DOM",
    "subjectId": "Dominican Republic",
    "name": "多米尼加",
-   "areaKm2": 48344.926249207485
+   "areaKm2": 48344.926249207485,
+   "population": 11372598.522262426
   },
   {
    "iso": "EST",
    "subjectId": "Estonia",
    "name": "爱沙尼亚",
-   "areaKm2": 45121.22547898673
+   "areaKm2": 45121.22547898673,
+   "population": 1294126.0756762375
   },
   {
    "iso": "DNK",
    "subjectId": "Denmark",
    "name": "丹麦",
-   "areaKm2": 42920.65056915711
+   "areaKm2": 42920.65056915711,
+   "population": 5815234.980615217
   },
   {
    "iso": "CHE",
    "subjectId": "Switzerland",
    "name": "瑞士",
-   "areaKm2": 41170.81782424299
+   "areaKm2": 41170.81782424299,
+   "population": 8864440.236562278
   },
   {
    "iso": "BTN",
    "subjectId": "Bhutan",
    "name": "不丹",
-   "areaKm2": 37703.681701389825
+   "areaKm2": 37703.681701389825,
+   "population": 841587.5347456877
   },
   {
    "iso": "NLD",
    "subjectId": "Netherlands",
    "name": "荷兰",
-   "areaKm2": 37611.37612139648
+   "areaKm2": 37611.37612139648,
+   "population": 17690318.454127707
   },
   {
    "iso": "GNB",
    "subjectId": "Guinea-Bissau",
    "name": "几内亚比绍",
-   "areaKm2": 34863.33882671584
+   "areaKm2": 34863.33882671584,
+   "population": 2228315.2075846
   },
   {
    "iso": "MDA",
    "subjectId": "Moldova",
    "name": "摩尔多瓦",
-   "areaKm2": 33788.60409321571
+   "areaKm2": 33788.60409321571,
+   "population": 3252284.7592375474
   },
   {
    "iso": "LSO",
    "subjectId": "Lesotho",
    "name": "莱索托",
-   "areaKm2": 30601.62039531045
+   "areaKm2": 30601.62039531045,
+   "population": 2374266.7633573995
   },
   {
    "iso": "BEL",
    "subjectId": "Belgium",
    "name": "比利时",
-   "areaKm2": 30577.20004921166
+   "areaKm2": 30577.20004921166,
+   "population": 11725111.509874567
   },
   {
    "iso": "ARM",
    "subjectId": "Armenia",
    "name": "亚美尼亚",
-   "areaKm2": 29695.162098634264
+   "areaKm2": 29695.162098634264,
+   "population": 2777818.804290261
   },
   {
    "iso": "ALB",
    "subjectId": "Albania",
    "name": "阿尔巴尼亚",
-   "areaKm2": 28746.371823309117
+   "areaKm2": 28746.371823309117,
+   "population": 2807183.7057735748
   },
   {
    "iso": "ISR",
    "subjectId": "Israel",
    "name": "以色列",
-   "areaKm2": 28194.146245939966
+   "areaKm2": 28194.146245939966,
+   "population": 14969768.778660657
   },
   {
    "iso": "SLB",
    "subjectId": "Solomon Islands",
    "name": "所罗门群岛",
-   "areaKm2": 28158.016071902075
+   "areaKm2": 28158.016071902075,
+   "population": 593368.7064653819
   },
   {
    "iso": "GNQ",
    "subjectId": "Equatorial Guinea",
    "name": "赤道几内亚",
-   "areaKm2": 27064.089627609093
+   "areaKm2": 27064.089627609093,
+   "population": 1756945.0506124087
   },
   {
    "iso": "HTI",
    "subjectId": "Haiti",
    "name": "海地",
-   "areaKm2": 27040.446899795294
+   "areaKm2": 27040.446899795294,
+   "population": 11566571.37130802
   },
   {
    "iso": "BDI",
    "subjectId": "Burundi",
    "name": "布隆迪",
-   "areaKm2": 26906.228525664683
+   "areaKm2": 26906.228525664683,
+   "population": 13930928.031009918
   },
   {
    "iso": "RWA",
    "subjectId": "Rwanda",
    "name": "卢旺达",
-   "areaKm2": 25396.002707573924
+   "areaKm2": 25396.002707573924,
+   "population": 14739119.457688019
   },
   {
    "iso": "MKD",
    "subjectId": "North Macedonia",
    "name": "北马其顿",
-   "areaKm2": 25392.507262392595
+   "areaKm2": 25392.507262392595,
+   "population": 2086363.7383292932
   },
   {
    "iso": "BLZ",
    "subjectId": "Belize",
    "name": "伯利兹",
-   "areaKm2": 22414.167637540122
+   "areaKm2": 22414.167637540122,
+   "population": 395201.4831463719
   },
   {
    "iso": "DJI",
    "subjectId": "Djibouti",
    "name": "吉布提",
-   "areaKm2": 21772.46085634509
+   "areaKm2": 21772.46085634509,
+   "population": 1071269.1938924422
   },
   {
    "iso": "SLV",
    "subjectId": "El Salvador",
    "name": "萨尔瓦多",
-   "areaKm2": 20808.48927886918
+   "areaKm2": 20808.48927886918,
+   "population": 6412856.932325819
   },
   {
    "iso": "SVN",
    "subjectId": "Slovenia",
    "name": "斯洛文尼亚",
-   "areaKm2": 20216.814084934354
+   "areaKm2": 20216.814084934354,
+   "population": 2106060.488720281
   },
   {
    "iso": "FJI",
    "subjectId": "Fiji",
    "name": "斐济",
-   "areaKm2": 18784.348924451035
+   "areaKm2": 18784.348924451035,
+   "population": 882198.9474005755
   },
   {
    "iso": "SWZ",
    "subjectId": "eSwatini",
    "name": "斯威士兰",
-   "areaKm2": 17373.62301164055
+   "areaKm2": 17373.62301164055,
+   "population": 1234712.901837018
   },
   {
    "iso": "KWT",
    "subjectId": "Kuwait",
    "name": "科威特",
-   "areaKm2": 17332.452651548374
+   "areaKm2": 17332.452651548374,
+   "population": 4275193.09740737
   },
   {
    "iso": "TLS",
    "subjectId": "East Timor",
    "name": "东帝汶",
-   "areaKm2": 14943.183836623795
+   "areaKm2": 14943.183836623795,
+   "population": 1353939.9244466834
   },
   {
    "iso": "MNE",
    "subjectId": "Montenegro",
    "name": "黑山",
-   "areaKm2": 13850.02798526953
+   "areaKm2": 13850.02798526953,
+   "population": 602240.6416851324
   },
   {
    "iso": "VUT",
    "subjectId": "Vanuatu",
    "name": "瓦努阿图",
-   "areaKm2": 12206.903024842222
+   "areaKm2": 12206.903024842222,
+   "population": 280240.8967840165
   },
   {
    "iso": "BHS",
    "subjectId": "The Bahamas",
    "name": "巴哈马",
-   "areaKm2": 11967.7555864595
+   "areaKm2": 11967.7555864595,
+   "population": 369750.1532655344
   },
   {
    "iso": "QAT",
    "subjectId": "Qatar",
    "name": "卡塔尔",
-   "areaKm2": 11591.013352422298
+   "areaKm2": 11591.013352422298,
+   "population": 2734761.214095398
   },
   {
    "iso": "GMB",
    "subjectId": "Gambia",
    "name": "冈比亚",
-   "areaKm2": 11325.739633304522
+   "areaKm2": 11325.739633304522,
+   "population": 2877963.1733208215
   },
   {
    "iso": "JAM",
    "subjectId": "Jamaica",
    "name": "牙买加",
-   "areaKm2": 11008.312071312439
+   "areaKm2": 11008.312071312439,
+   "population": 2728150.1124650445
   },
   {
    "iso": "LBN",
    "subjectId": "Lebanon",
    "name": "黎巴嫩",
-   "areaKm2": 10175.347304229292
+   "areaKm2": 10175.347304229292,
+   "population": 4989086.530185878
   },
   {
    "iso": "CYP",
    "subjectId": "Cyprus",
    "name": "塞浦路斯",
-   "areaKm2": 9252.139167064503
+   "areaKm2": 9252.139167064503,
+   "population": 1238314.5448660222
   },
   {
    "iso": "BRN",
    "subjectId": "Brunei",
    "name": "文莱",
-   "areaKm2": 5897.297825026997
+   "areaKm2": 5897.297825026997,
+   "population": 455909.2107791221
   },
   {
    "iso": "TTO",
    "subjectId": "Trinidad and Tobago",
    "name": "特立尼达和多巴哥",
-   "areaKm2": 5165.571446053784
+   "areaKm2": 5165.571446053784,
+   "population": 1501034.0164720675
   },
   {
    "iso": "CPV",
    "subjectId": "Cabo Verde",
    "name": "佛得角",
-   "areaKm2": 4084.81830191747
+   "areaKm2": 4084.81830191747,
+   "population": 566983.3327135084
   },
   {
    "iso": "WSM",
    "subjectId": "Samoa",
    "name": "萨摩亚",
-   "areaKm2": 2839.8423674450023
+   "areaKm2": 2839.8423674450023,
+   "population": 191583.78397076458
   },
   {
    "iso": "LUX",
    "subjectId": "Luxembourg",
    "name": "卢森堡",
-   "areaKm2": 2586.6530269162445
+   "areaKm2": 2586.6530269162445,
+   "population": 654686.492055387
   },
   {
    "iso": "MUS",
    "subjectId": "Mauritius",
    "name": "毛里求斯",
-   "areaKm2": 1879.9732201471547
+   "areaKm2": 1879.9732201471547,
+   "population": 1223420.3839676562
   },
   {
    "iso": "COM",
    "subjectId": "Comoros",
    "name": "科摩罗",
-   "areaKm2": 1639.945479810813
+   "areaKm2": 1639.945479810813,
+   "population": 700263.8861882824
   },
   {
    "iso": "KIR",
    "subjectId": "Kiribati",
    "name": "基里巴斯",
-   "areaKm2": 1078.0189928792286
+   "areaKm2": 1078.0189928792286,
+   "population": 50295.916924506426
   },
   {
    "iso": "STP",
    "subjectId": "São Tomé and Principe",
    "name": "圣多美和普林西比",
-   "areaKm2": 995.3454266907754
+   "areaKm2": 995.3454266907754,
+   "population": 211364.01277325512
   },
   {
    "iso": "SGP",
    "subjectId": "Singapore",
    "name": "新加坡",
-   "areaKm2": 775.8154102654186
+   "areaKm2": 775.8154102654186,
+   "population": 6025694.603383911
   },
   {
    "iso": "BHR",
    "subjectId": "Bahrain",
    "name": "巴林",
-   "areaKm2": 765.5496280987693
+   "areaKm2": 765.5496280987693,
+   "population": 1376680.222396066
   },
   {
    "iso": "DMA",
    "subjectId": "Dominica",
    "name": "多米尼克",
-   "areaKm2": 760.986363622713
+   "areaKm2": 760.986363622713,
+   "population": 63489.34034491563
   },
   {
    "iso": "TON",
    "subjectId": "Tonga",
    "name": "汤加",
-   "areaKm2": 690.1368729209925
+   "areaKm2": 690.1368729209925,
+   "population": 88651.89940894768
   },
   {
    "iso": "FSM",
    "subjectId": "Federated States of Micronesia",
    "name": "密克罗尼西亚联邦",
-   "areaKm2": 667.7671083472788
+   "areaKm2": 667.7671083472788,
+   "population": 69848.79641155386
   },
   {
    "iso": "LCA",
    "subjectId": "Saint Lucia",
    "name": "圣卢西亚",
-   "areaKm2": 608.4431081033086
+   "areaKm2": 608.4431081033086,
+   "population": 160205.41644201335
   },
   {
    "iso": "AND",
    "subjectId": "Andorra",
    "name": "安道尔",
-   "areaKm2": 467.2832960669028
+   "areaKm2": 467.2832960669028,
+   "population": 80480.91115377925
   },
   {
    "iso": "PLW",
    "subjectId": "Palau",
    "name": "帕劳",
-   "areaKm2": 461.7000348270239
+   "areaKm2": 461.7000348270239,
+   "population": 14037.058334928995
   },
   {
    "iso": "ATG",
    "subjectId": "Antigua and Barbuda",
    "name": "安提瓜和巴布达",
-   "areaKm2": 461.6580552465297
+   "areaKm2": 461.6580552465297,
+   "population": 87239.29201571184
   },
   {
    "iso": "SYC",
    "subjectId": "Seychelles",
    "name": "塞舌尔",
-   "areaKm2": 445.8285329878123
+   "areaKm2": 445.8285329878123,
+   "population": 86831.5614717815
   },
   {
    "iso": "BRB",
    "subjectId": "Barbados",
    "name": "巴巴多斯",
-   "areaKm2": 438.83790533486996
+   "areaKm2": 438.83790533486996,
+   "population": 264454.3907337189
   },
   {
    "iso": "VCT",
    "subjectId": "Saint Vincent and the Grenadines",
    "name": "圣文森特和格林纳丁斯",
-   "areaKm2": 389.3733680528309
+   "areaKm2": 389.3733680528309,
+   "population": 87875.43529820675
   },
   {
    "iso": "GRD",
    "subjectId": "Grenada",
    "name": "格林纳达",
-   "areaKm2": 353.0567301027928
+   "areaKm2": 353.0567301027928,
+   "population": 110949.16541583976
   },
   {
    "iso": "MLT",
    "subjectId": "Malta",
    "name": "马耳他",
-   "areaKm2": 319.0581320760515
+   "areaKm2": 319.0581320760515,
+   "population": 509974.47886657715
   },
   {
    "iso": "KNA",
    "subjectId": "Saint Kitts and Nevis",
    "name": "圣基茨和尼维斯",
-   "areaKm2": 263.6397308664116
+   "areaKm2": 263.6397308664116,
+   "population": 42136.780652878806
   },
   {
    "iso": "MDV",
    "subjectId": "Maldives",
    "name": "马尔代夫",
-   "areaKm2": 169.6578985894823
+   "areaKm2": 169.6578985894823,
+   "population": 109839.13039413095
   },
   {
    "iso": "LIE",
    "subjectId": "Liechtenstein",
    "name": "列支敦士登",
-   "areaKm2": 162.4200932377935
+   "areaKm2": 162.4200932377935,
+   "population": 40134.65153152915
   },
   {
    "iso": "MHL",
    "subjectId": "Marshall Islands",
    "name": "马绍尔群岛",
-   "areaKm2": 104.75570453308605
+   "areaKm2": 104.75570453308605,
+   "population": 10016.765996878967
   },
   {
    "iso": "SMR",
    "subjectId": "San Marino",
    "name": "圣马力诺",
-   "areaKm2": 61.254685410029495
+   "areaKm2": 61.254685410029495,
+   "population": 30384.321060180664
   },
   {
    "iso": "TUV",
    "subjectId": "Tuvalu",
    "name": "图瓦卢",
-   "areaKm2": 20.721487331196677
+   "areaKm2": 20.721487331196677,
+   "population": 645.350713968277
   },
   {
    "iso": "NRU",
    "subjectId": "Nauru",
    "name": "瑙鲁",
-   "areaKm2": 19.39997871042577
+   "areaKm2": 19.39997871042577,
+   "population": 6007.336242675781
   }
  ]
 }

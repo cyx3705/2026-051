@@ -1,10 +1,11 @@
+import {fly} from './camera-motion.js';
 import type {Diplomacy,DiplomacyMap} from './diplomacy.js';
 import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import type {Camera,Point} from '../src/engine-types.js';
 import type {PhotoEdit} from './country-photo.js';
 import {blendLimits,type FieldBlend} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/field-blend.js';
 import {fitDeclarationOutlines} from '../src/globe-math.js';
-import {GlobeCamera,DEG,RAD,SOLAR_DECLINATION,mercatorToLonLat,lonLatToMercator,EARTH_R,wrapLon} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {GlobeCamera,DEG,mercatorToLonLat,lonLatToMercator,EARTH_R,wrapLon} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 
 export const videoPath='/country-photo/video';
 export const photoFilm={width:2560,height:1440,fps:60};
@@ -85,6 +86,11 @@ export interface NationalArea {
  areaKm2:number;rank:number;sample:number;
  comparison:{iso:string;name:string;areaKm2:number};
 }
+export interface NationalPopulation {
+ year:number;population:number;areaKm2:number;density:number;
+ rank:number;densityRank:number;sample:number;
+ comparison:{iso:string;name:string;population:number};
+}
 export interface NationalGdp {
  year:number;usd:number;population:number;perCapitaUsd:number;
  rank:number;perCapitaRank:number;sample:number;perCapitaSample:number;
@@ -114,6 +120,7 @@ export interface CountryProfile {
  divisionStats?:DivisionStats;
  nationalGdp?:NationalGdp;
  nationalArea?:NationalArea;
+ nationalPopulation?:NationalPopulation;
  rivers:FilmRiver[];
  riverEstimated?:boolean;
  maxFlow?:FilmRiverFlow;
@@ -189,46 +196,7 @@ const explainStart=moveSeconds+3.5;
 // Fit the reverse sweep into the opening, leaving time for blank before terrain.
 const peelFrames=Math.floor((explainStart-moveSeconds)*photoFilm.fps/peelStages.length);
 
-// Signed distance to the terminator is Earth radius times solar elevation.
-export const filmMinSunElevationDeg=9;
-export function filmSunLongitude(border:Point[]){
- if(!border.length)throw Error('缺少国境，无法确定日照');
- const anchor=mercatorToLonLat(...border[0]).lon;
- const sinD=Math.sin(SOLAR_DECLINATION),cosD=Math.cos(SOLAR_DECLINATION);
- // Intersect the permitted solar longitude intervals for all border points.
- // Pick the western end to preserve the direction of afternoon light.
- function range(elevation:number){
-  const threshold=Math.sin(elevation);
-  let west=-Infinity,east=Infinity;
-  for(const [x,y] of border){
-   const {lon,lat}=mercatorToLonLat(x,y);
-   const cosine=(threshold-Math.sin(lat)*sinD)/(Math.cos(lat)*cosD);
-   if(cosine>1)return;
-   if(cosine<=-1)continue;
-   const hour=Math.acos(cosine);
-   const center=anchor+wrapLon(lon-anchor);
-   west=Math.max(west,center-hour);
-   east=Math.min(east,center+hour);
-   if(west>east)return;
-  }
-  return Number.isFinite(west)?west:anchor;
- }
- const target=filmMinSunElevationDeg*DEG;
- let sun=range(target);
- if(sun===undefined){
-  // Fixed solar declination can make the requested margin impossible near
-  // the poles or across wide territories. Maximise the minimum elevation.
-  let low=-Math.PI/2,high=target;
-  sun=anchor;
-  for(let i=0;i<24;i++){
-   const mid=(low+high)/2;
-   const candidate=range(mid);
-   if(candidate===undefined)high=mid;
-   else{low=mid;sun=candidate;}
-  }
- }
- return wrapLon(sun)*RAD;
-}
+export {filmMinSunElevationDeg,filmSunLongitude} from './film-lighting.js';
 export function filmCamera(rings:Point[][]):Camera{
  const {width,height}=photoFilm;
  const fit=fitDeclarationOutlines(rings.flat(),{width:width-filmMapLeft-96,height,globe:true},0,true);
@@ -326,25 +294,6 @@ function ease(t:number){
  return t*t*t*(10+t*(6*t-15));
 }
 
-// Ramp velocity at either end of a pan and cruise through the middle.
-// Integrating the cosine ramp gives zero acceleration at both joins.
-function panProgress(t:number){
- const ramp=.25;
- if(t>1-ramp)return 1-panProgress(1-t);
- if(t>=ramp)return (t-ramp/2)/(1-ramp);
- return (t-ramp*Math.sin(Math.PI*t/ramp)/Math.PI)/(2*(1-ramp));
-}
-function fly(from:Camera,to:Camera,t:number,pullback=0){
- if(t<=0)return from;
- if(t>=1)return to;
- const u=panProgress(t);
- // Keep the pan path independent of the small, symmetric change in zoom.
- // Scale is metres per pixel, so a 6% drop in magnification divides by .94.
- const scale=from.scale+(to.scale-from.scale)*u;
- const k=from.scale===to.scale?u:u*(from.scale+scale)/(from.scale+to.scale);
- const zoom=1-pullback*Math.sin(Math.PI*t)**2;
- return {x:from.x+(to.x-from.x)*k,y:from.y+(to.y-from.y)*k,scale:scale/zoom};
-}
 function trackLayer(base:Camera,points:FilmMarker[],start:number,end:number,frames:Camera[],bearing:number,zoom:number){
  const {fps}=photoFilm;
  const stops=points.map((point,i)=>({

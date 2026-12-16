@@ -1,5 +1,5 @@
 import {spawn, type ChildProcessWithoutNullStreams} from 'node:child_process';
-import {existsSync} from 'node:fs';
+import {existsSync} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
 import {delimiter,join} from 'node:path';
 import {CODE,DATA} from '../src/paths.js';
 import {terrainChartColumns,terrainChartRadius,terrainCharts,terrainChartStride,terrainEarthRadius,

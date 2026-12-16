@@ -10,7 +10,10 @@ export function mountPanel(ctx:NomosModeContext,html:string){
  const style=document.createElement('style');style.textContent=css;dockRoot.append(style);
  const panel=dockRoot.querySelector('section')!;
  panel.hidden=false;
- const request:typeof fetch=(url,init)=>fetch(typeof url==='string'&&!url.startsWith('/_engine/')?apiBase+url:url,init);
+ const request:typeof fetch=async(url,init)=>{
+  if(init?.method?.toUpperCase()==='POST')await hostControls.whenPreferencesSaved?.();
+  return fetch(typeof url==='string'&&!url.startsWith('/_engine/')?apiBase+url:url,init);
+ };
  const pick=async(x:number,y:number)=>countryAt(await map.renderer.countries(),map.renderer.state.regionTimeline,wrapLon(x/EARTH_R)*EARTH_R,y);
  return {panel,request,pick};
 }

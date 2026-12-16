@@ -1,8 +1,11 @@
+import {meterShot} from '../contracts/film-lighting.js';
+import {mixStamps} from './moving-labels.js';
+export {mixStamps};
 import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/settlement-names.js';
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/nomos-map.js';
 import type {CityStamp} from '../../../2026-052-NomosCore/b-code-图引擎/src/city-surface.js';
 import {chapterBlend,filmOwnerNames} from '../contracts/photo-video.js';
-import {DEG,GlobeCamera,GlobeEyeAdaptation,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {DEG,GlobeCamera,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
 import {diplomaticPalette} from '../contracts/diplomacy.js';
@@ -31,10 +34,6 @@ function drawSubject(ctx:CanvasRenderingContext2D,boundary:Path2D,source:CanvasI
   ctx.drawImage(ink,0,0);
  }
  ctx.restore();
-}
-// Match the viewer's settled exposure at each pose, independent of render order and speed.
-function meterShot(pose:GlobeFrame){
- new GlobeEyeAdaptation().update(pose,0);
 }
 function surface(){
  const canvas=document.createElement('canvas');
@@ -121,7 +120,10 @@ function chapterChart(p:CountryProfile,stage:Stage){
   const area=p.divisionStats.areaTop;
   return {area,height:54+34*area.length};
  }
- if(stage==='population'&&p.divisionStats?.top.length)return {population:p.divisionStats,title:'一级行政区人口',height:54+34*p.divisionStats.top.length};
+ if(stage==='population'&&(p.nationalPopulation||p.divisionStats?.top.length)){
+  const height=(p.nationalPopulation?178:0)+(p.divisionStats?.top.length?regionChartHeight:0);
+  return {population:p.nationalPopulation,divisions:p.divisionStats,height};
+ }
  if(stage==='cities'&&p.cityStats?.top.length){
   const height=54+34*p.cityStats.top.length+(p.cityStats.worldCount?cityRankHeight:0);
   return {cities:p.cityStats,height};
@@ -129,7 +131,7 @@ function chapterChart(p:CountryProfile,stage:Stage){
  if(stage==='economy'){
   const regions=p.divisionStats?.economy?.top??[];
   if(p.nationalGdp||regions.length){
-   const height=(p.nationalGdp?178:0)+(regions.length?economyChartHeight:0);
+   const height=(p.nationalGdp?178:0)+(regions.length?regionChartHeight:0);
    return {gdp:p.nationalGdp,regions,height};
   }
  }
@@ -168,8 +170,8 @@ function gdpAmount(usd:number){
  const [unit,label]=usd>=1e12?[1e12,'万亿']:usd>=1e8?[1e8,'亿']:[1e4,'万'];
  return Number((usd/unit).toPrecision(usd>=1e12?3:4)).toLocaleString('en-US',{maximumFractionDigits:4})+label;
 }
-const economyChartHeight=254;
-function drawEconomyColumns(ctx:CanvasRenderingContext2D,regions:RegionalEconomy[]){
+const regionChartHeight=254;
+function drawRegionColumns(ctx:CanvasRenderingContext2D,title:string,source:string,regions:RankBar[]){
  const span=chartRight-64,slot=span/regions.length,barWidth=Math.min(98,slot*.65);
  const labels=regions.map(({name})=>{
   const chars=Array.from(name.trim());
@@ -177,36 +179,54 @@ function drawEconomyColumns(ctx:CanvasRenderingContext2D,regions:RegionalEconomy
   const cut=Math.ceil(chars.length/2);
   return [chars.slice(0,cut).join(''),chars.slice(cut).join('')];
  });
- const base=economyChartHeight-(labels.some(lines=>lines.length>1)?62:29);
+ const base=regionChartHeight-(labels.some(lines=>lines.length>1)?62:29);
  ctx.fillStyle='#302d23';ctx.font=nomosFont(32,600);ctx.textAlign='left';
- ctx.fillText('一级行政区经济占比',64,40);
+ ctx.fillText(title,64,40,445);
  ctx.textAlign='right';ctx.font=nomosFont(25);ctx.fillStyle='#765934';
- ctx.fillText('经济场积分 · 全国占比',chartRight,40);
+ ctx.fillText(source,chartRight,40,345);
  ctx.fillStyle='#b49762';ctx.fillRect(64,base,span,1);
  ctx.textAlign='center';
- regions.forEach(({percent},i)=>{
+ regions.forEach(({value,label},i)=>{
   const x=64+slot*(i+.5);
-  const height=percent>0?Math.max(1,(base-105)*percent/regions[0].percent):0;
+  const height=value>0?Math.max(1,(base-105)*value/regions[0].value):0;
   const top=base-height;
   ctx.fillStyle=i?'#36756b':'#ab542c';
   ctx.fillRect(x-barWidth/2,top,barWidth,height);
   ctx.fillStyle=i?'#184b42':'#8b401f';ctx.font=nomosFont(34,600);
-  ctx.fillText(percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%',x,top-23,slot-6);
+  ctx.fillText(label,x,top-23,slot-6);
   ctx.fillStyle='#272e29';ctx.font=nomosFont(31);
   labels[i].forEach((line,j)=>ctx.fillText(line,x,base+27+33*j,slot-8));
  });
 }
-export function drawNationalGdp(ctx:CanvasRenderingContext2D,g:CountryProfile['nationalGdp'],regions:RegionalEconomy[]){
+function drawRegionPanel(ctx:CanvasRenderingContext2D,summary:(()=>void)|undefined,title:string,source:string,regions:RankBar[]){
  ctx.save();
- if(g){
-  drawGdpSummary(ctx,g);
+ if(summary){
+  summary();
   if(regions.length){
    ctx.fillStyle='#b49762';ctx.fillRect(64,190,chartRight-64,1);
    ctx.translate(0,178);
   }
  }
- if(regions.length)drawEconomyColumns(ctx,regions);
+ if(regions.length)drawRegionColumns(ctx,title,source,regions);
  ctx.restore();
+}
+export function drawNationalGdp(ctx:CanvasRenderingContext2D,g:CountryProfile['nationalGdp'],regions:RegionalEconomy[]){
+ drawRegionPanel(ctx,g?()=>drawGdpSummary(ctx,g):undefined,'一级行政区经济占比','经济场积分 · 全国占比',
+  regions.map(({name,percent})=>({name,value:percent,label:percent>0&&percent<.1?'<0.1%':percent.toFixed(1)+'%'})));
+}
+function populationAmount(people:number){
+ const [unit,label]=people>=1e8?[1e8,'亿']:people>=1e4?[1e4,'万']:[1,'人'];
+ return Number((people/unit).toPrecision(4)).toLocaleString('en-US',{maximumFractionDigits:3})+label;
+}
+export function drawNationalPopulation(ctx:CanvasRenderingContext2D,p:CountryProfile['nationalPopulation'],divisions?:CountryProfile['divisionStats']){
+ const {unit,bars}=populationBars(divisions?.top??[]);
+ const summary=p?()=>drawMetrics(ctx,[
+  ['全国总人口',populationAmount(p.population),64,305],
+  ['人口排名','第'+p.rank+'名',305,468],
+  ['人口密度（人/km²）',p.density<.1?'<0.1':p.density.toLocaleString('en-US',{maximumFractionDigits:1}),468,690],
+  ['密度排名','第'+p.densityRank+'名',690,chartRight],
+ ],'人口',p.population/p.comparison.population,p.comparison.name,p.year+' 人口场 · 全球排名估算'):undefined;
+ drawRegionPanel(ctx,summary,'一级行政区人口（'+unit+'）','GHS-POP · '+(divisions?.year??p?.year)+' 年估算',bars);
 }
 function drawGdpSummary(ctx:CanvasRenderingContext2D,g:NonNullable<CountryProfile['nationalGdp']>){
  drawMetrics(ctx,[
@@ -233,7 +253,7 @@ function drawMetrics(ctx:CanvasRenderingContext2D,values:[string,string,number,n
  }
  ctx.textAlign='left';ctx.fillStyle='#683f17';ctx.font=nomosFont(32,600);
  const amount=ratio<=1.2?Number((ratio*100).toPrecision(3))+'%':Number(ratio.toFixed(2))+'倍';
- const comparison=subject+'约为'+peer+'的'+amount;
+ const comparison=amount==='100%'?subject+'与'+peer+'相近':subject+'约为'+peer+'的'+amount;
  ctx.fillText(comparison,64,163,425);
  ctx.textAlign='right';ctx.fillStyle='#765934';ctx.font=nomosFont(25);
  ctx.fillText(note,chartRight,163,365);
@@ -255,17 +275,19 @@ export function drawCityChart(ctx:CanvasRenderingContext2D,stats:CityStats){
   ctx.fillStyle='#b49762';ctx.fillRect(64,130,chartRight-64,1);
   ctx.textAlign='left';ctx.translate(0,cityRankHeight);
  }
- drawPopulationChart(ctx,'连续城区人口',stats,stats.worldCount);
+ const {unit,bars}=populationBars(stats.top);
+ const source=stats.worldCount?stats.year+' 估算 · 全球 '+stats.worldCount.toLocaleString('en-US')+' 个城区':'GHS-POP · '+stats.year+' 年估算';
+ drawRankBars(ctx,'连续城区人口（'+unit+'）',source,bars);
  ctx.restore();
 }
-function drawPopulationChart(ctx:CanvasRenderingContext2D,title:string,{year,top}:{year:number;top:{name:string;population:number}[]},worldCount?:number){
- const unit=top[0].population>=100000?10000:1;
- const source=worldCount?year+' 估算 · 全球 '+worldCount.toLocaleString('en-US')+' 个城区':'GHS-POP · '+year+' 年估算';
- drawRankBars(ctx,title+'（'+(unit===1?'人':'万人')+'）',source,top.map(({name,population})=>{
+function populationBars(top:{name:string;population:number}[]){
+ const unit=top[0]?.population>=100000?10000:1;
+ const bars=top.map(({name,population})=>{
   const value=population/unit;
   const label=unit===1?String(Math.max(1,Math.round(value))):value<.1?'<0.1':String(Number(value.toFixed(1)));
   return {name,value,label};
- }));
+ });
+ return {unit:unit===1?'人':'万人',bars};
 }
 function drawRiverChart(ctx:CanvasRenderingContext2D,rivers:CountryProfile['rivers'],chart:Extract<Chart,{rivers?:unknown}>){
  const international='#326e9a',domestic='#ad572d';
@@ -366,6 +388,7 @@ export function drawCountryIntro(ctx:CanvasRenderingContext2D,p:CountryProfile,f
 function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
  const {width}=photoHudPanel,pad=44;
  const lineHeight=(stage:Stage)=>(
+  (stage==='population'&&p.nationalPopulation&&p.divisionStats?.top.length)||
   (stage==='economy'&&p.nationalGdp&&p.divisionStats?.economy?.top.length)||
   (stage==='cities'&&p.cityStats?.worldCount)||
   (stage==='terrain'&&p.nationalArea&&p.terrainShares?.length)
@@ -399,7 +422,7 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   if(chart){
    if('gdp' in chart)drawNationalGdp(ctx,chart.gdp,chart.regions);
    else if('cities' in chart)drawCityChart(ctx,chart.cities);
-   else if('population' in chart)drawPopulationChart(ctx,chart.title,chart.population);
+   else if('population' in chart)drawNationalPopulation(ctx,chart.population,chart.divisions);
    else if('diplomacy' in chart)drawDiplomaticChart(ctx,chart.diplomacy);
    else if('area' in chart)drawRankBars(ctx,'一级行政区面积（平方公里）','境内网格估算',
     chart.area.map(({name,areaKm2})=>({name,value:areaKm2,label:areaKm2<1?'<1':String(Math.round(areaKm2))})));
@@ -473,22 +496,6 @@ function sweep(ctx:CanvasRenderingContext2D,outline:Path2D,from:number,to:number
 }
 
 const markerHeight=164,markerGap=48;
-// Use a common world anchor for both layouts. Only opacity changes during
-// a handoff: projecting two rasterised frames would leave doubled text.
-export function mixStamps(a:CityStamp[],b:CityStamp[],t:number){
- const fade=t*t*(3-2*t);
- const stamps=new Map<string,CityStamp>();
- for(const [rows,weight] of [[a,1-fade],[b,fade]] as const){
-  if(!weight)continue;
-  for(const stamp of rows){
-   const key=stamp.x+','+stamp.y;
-   const old=stamps.get(key);
-   if(old)old.alpha+=stamp.alpha*weight;
-   else stamps.set(key,{...stamp,alpha:stamp.alpha*weight});
-  }
- }
- return [...stamps.values()];
-}
 const markerNameFont=nomosFont(37,600),markerDetailFont=nomosFont(29);
 export function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame>,globe:GlobeCamera,pose:GlobeFrame){
  const focus=f.focus;

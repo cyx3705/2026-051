@@ -3,6 +3,7 @@ import {dirname,extname,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {MAX_STILL_RENDER_DIMENSION} from '../../../2026-052-NomosCore/b-code-图引擎/src/render-surface.js';
 import {DISPLAY_QUALITY_MIN,DISPLAY_QUALITY_MAX} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
+import {defaultSunsetAt} from '../src/globe-math.js';
 import {renderCountryPhoto} from '../host/country-photo.js';
 import {EXPORTS,NOMOS_RENDER_URL} from '../src/paths.js';
 
@@ -32,7 +33,7 @@ async function main() {
  const displayQuality=Number(values.quality);
  if(!Number.isFinite(displayQuality)||displayQuality<DISPLAY_QUALITY_MIN||displayQuality>DISPLAY_QUALITY_MAX)
   throw Error(`--quality 必须在 ${DISPLAY_QUALITY_MIN} 至 ${DISPLAY_QUALITY_MAX} 之间`);
- const sunsetAt = Number(values['sunset-at'] ?? .82);
+ const sunsetAt = Number(values['sunset-at'] ?? defaultSunsetAt);
  if (values['sunset-at'] !== undefined && !values.dusk) throw Error('--sunset-at 需与 --dusk 一起使用');
  if (!Number.isFinite(sunsetAt) || sunsetAt < 0 || sunsetAt > 1.5 || values['sunset-at']?.trim() === '') {
   throw Error('--sunset-at 必须是 0 至 1.5 的横向画面坐标');

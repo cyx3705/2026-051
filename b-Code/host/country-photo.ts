@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readRenderAppearance,renderPageUrl} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
 import {mapAppearance} from '../contracts/map-appearance.js';
-import {readFile} from 'node:fs/promises';
+import {readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
 import {dirname, resolve} from 'node:path';
 import {MAX_STILL_RENDER_DIMENSION} from '../../../2026-052-NomosCore/b-code-图引擎/src/render-surface.js';
 import {chromium} from 'playwright';
@@ -55,8 +55,8 @@ export async function listCountryPhotos(origin:string,signal:AbortSignal):Promis
 
 export async function renderCountryPhoto(options:CountryPhotoOptions){
  const {origin,country,height,dusk,elevationPath,signal}=options;
- const appearance=options.appearance?.mapStyle?mapAppearance(options.appearance):await readRenderAppearance(origin,signal);
- const plan=await planCountryPhoto({...options,appearance:{highlight:options.appearance===undefined,...appearance,...options.appearance}},countryZhName);
+ const appearance=await readRenderAppearance(origin,signal,options.appearance);
+ const plan=await planCountryPhoto({...options,appearance:{highlight:options.appearance===undefined,...options.appearance,...appearance}},countryZhName);
  const {strips}=plan;
  if (elevationPath !== undefined && !dusk) throw Error('--elevation 需要球面渲染（--dusk）');
  const automatic=!options.historical&&/^[A-Z]{3}$/.test(country)&&plan.config.layers?.height!==false&&

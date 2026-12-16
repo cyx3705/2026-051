@@ -1,5 +1,6 @@
 import {build} from 'esbuild';
-import {mkdir,readdir,unlink,copyFile,rm,readFile,writeFile} from 'node:fs/promises';
+import {readFile} from '../../2026-052-NomosCore/b-code-图引擎/server/field-store.ts';
+import {mkdir,readdir,unlink,copyFile,rm,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 
 const codeDir=import.meta.dirname;
@@ -43,7 +44,7 @@ try{
   const replaced=new Set(['Maine–New Brunswick Boundary Dispute','Alaska–Canada Provisional Boundary, Lynn Canal']);
   await writeFile(target,JSON.stringify({version,crosswalk,
    features:[...features.filter(f=>!replaced.has(f.name)),...borders.features]}));
- }else await copyFile(source,target);
+ }else await writeFile(target,await readFile(source));
 }
 catch(e){
  if(e.code!=='ENOENT')throw e;

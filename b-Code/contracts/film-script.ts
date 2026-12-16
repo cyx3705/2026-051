@@ -76,7 +76,8 @@ export function writingHelp(key:Round,edited:boolean,usa=false){
   if(!edited)parts.push('现实国家必须联网核实。优先政府权威数据 government，其次权威跨国调查 survey，再查第三国资料 thirdCountry，优先美国、中国。尽量覆盖全球与所有邻国。输同一时期、同一问题、同口径的所有可比国家，填 year、metric、source。优先净好感度（好感率减反感率，百分点），不得把未表态当反对。notes 留出处、样本范围、原指标和换算，另列本国居民态度及国际化资料链接和年份。无证据就明说资料不足，缺测不赋分。无可比数据用 unavailable、空 ratings，说明检索情况。不得把有限样本称作世界排名，不能混用政府和民调分数，不能主观编造现实分数。');
  }
  if(key==='population'){
-  parts.push('用 divisionStats.top 的人口前八，top[0] 人口最多，population 单位人，GHS-POP 估算年份见 year。地图由浅黄到深红表示人口密度升高，采用对数色标。图表按总人数排序，人口最多不等于密度最高。不能凭颜色读出人数或断言无人居住。地名和成因核实后记入 notes。收到 divisionWarning 时省略排名和数值。');
+  parts.push('全国大字卡自动展示 nationalPopulation 的全国总人口 population、人口世界排名 rank、人口密度 density（人/平方公里）和密度世界排名 densityRank，并对比总人口最接近的现实国家 comparison。按同年人口场与最终选区面积估算，不必复述图表。不得把前八人口之和当作全国总数。收到 populationWarning 时省略全国指标和名次。');
+  parts.push('用 divisionStats.top 的人口前八，top[0] 人口最多，population 单位人，GHS-POP 估算年份见 year。地图由浅黄到深红表示人口密度升高，采用对数色标。图表按总人数排序，人口最多不等于密度最高。不能凭颜色读出人数或断言无人居住。地名和成因核实后记入 notes。收到 divisionWarning 时省略缺失的省级名次和数值。');
  }
  if(key==='divisions'){
   parts.push(divisionMarkerHelp(edited));
@@ -224,7 +225,7 @@ export function makeProfile(name:string,script:FilmScript,flagImage?:string):Cou
 
 export const filmTool={
  name:'nomos_country_video',
- description:'生成国家地图视频。左上角常驻简介讲述国家形成与版图演变，随后依次讲解地形、水文、景观、区划、人口、民族、经济、城市和外交。地形轮 nationalArea 自动展示最终疆界面积和世界估算排名。外交轮传 diplomacy、标注和 notes，全球友好与不友好各四国，地图只染邻国，现实按政府、权威调查、第三国资料顺序核实。民族轮按 ethnicTable、ethnicAreas 填 ethnicity，美国普查小区自动出图并省略 ethnicity，其他现实国家先查联合国，缺项以政府官方资料补齐，架空由 AI 设定。各层至少两个 markers，视频随点数延长。区划轮展示一级行政区面积前八 divisionStats.areaTop，标注按 markerTopic 分流，架空国家讲省份分离主义相关事件，现实国家做省份介绍。人口轮展示人口密度图和一级行政区人口前八 divisionStats.top，均按最终选区积分。经济轮 nationalGdp 大字展示名义 GDP、人均 GDP、两项世界估算排名和现实对标国，按 divisionStats.economy 展示省级经济场积分占比前八，查证经济质量及各省产业。城市轮按 cityStats.top 展示 2025 年连续城区人口前八和前三座的 worldRank 世界排名，介绍首都与著名城市。水文河长和最高可用境内流量由本地 NomosData 按最终选区自动估算，可通过 rivers 与 riverSource 手动更正。数据不可用时返回 cityWarning、divisionWarning、regionalEconomyWarning 或 riverWarning。可单独 fill 指定轮的 markers 修改选点。start 传 country 三字码或拍照页 selection，架空国家 start 用 setting 保留用户设定，已定首都时另传 capital 经纬度。按返回的 session 用 status 取图。遵照 context 和 help 看一张图再 fill 一段，notes 保存设定与数据依据，十轮后用 nomos_music 试听，select_music 选 clipId，export 自动生成 16:9 和 4:3 封面，轮询 status 获取成片及封面路径 coverPath、coverPath4x3。read 可回看，fill 可修订。',
+ description:'生成国家地图视频。左上角常驻简介讲述国家形成与版图演变，随后依次讲解地形、水文、景观、区划、人口、民族、经济、城市和外交。地形轮 nationalArea 自动展示最终疆界面积和世界估算排名。外交轮传 diplomacy、标注和 notes，全球友好与不友好各四国，地图只染邻国，现实按政府、权威调查、第三国资料顺序核实。民族轮按 ethnicTable、ethnicAreas 填 ethnicity，美国普查小区自动出图并省略 ethnicity，其他现实国家先查联合国，缺项以政府官方资料补齐，架空由 AI 设定。各层至少两个 markers，视频随点数延长。区划轮展示一级行政区面积前八 divisionStats.areaTop，标注按 markerTopic 分流，架空国家讲省份分离主义相关事件，现实国家做省份介绍。人口轮展示 nationalPopulation 的全国总人口、人口密度和两项世界排名，以及人口密度图和一级行政区人口前八 divisionStats.top，均按最终选区积分。经济轮 nationalGdp 大字展示名义 GDP、人均 GDP、两项世界估算排名和现实对标国，按 divisionStats.economy 展示省级经济场积分占比前八，查证经济质量及各省产业。城市轮按 cityStats.top 展示 2025 年连续城区人口前八和前三座的 worldRank 世界排名，介绍首都与著名城市。水文河长和最高可用境内流量由本地 NomosData 按最终选区自动估算，可通过 rivers 与 riverSource 手动更正。数据不可用时返回 cityWarning、divisionWarning、regionalEconomyWarning 或 riverWarning。可单独 fill 指定轮的 markers 修改选点。start 传 country 三字码或拍照页 selection，架空国家 start 用 setting 保留用户设定，已定首都时另传 capital 经纬度。按返回的 session 用 status 取图。遵照 context 和 help 看一张图再 fill 一段，notes 保存设定与数据依据，十轮后用 nomos_music 试听，select_music 选 clipId，export 自动生成 16:9 和 4:3 封面，轮询 status 获取成片及封面路径 coverPath、coverPath4x3。read 可回看，fill 可修订。',
  inputSchema:{type:'object',additionalProperties:false,required:['action'],properties:{
   action:{enum:['start','status','read','fill','select_music','export','cancel']},
   country:{type:'string',description:'拍照基准地图三字代码，例如 DEU'},

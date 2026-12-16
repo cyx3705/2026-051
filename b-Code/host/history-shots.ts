@@ -1,4 +1,4 @@
-import {readFile} from 'node:fs/promises';
+import {readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
 import {join} from 'node:path';
 import type {Camera,Point} from '../src/engine-types.js';
 import {DATA} from '../src/paths.js';

@@ -2,7 +2,7 @@ import type {PhotoAppearance} from '../contracts/country-photo.js';
 import {normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import {decodeCountriesBinary} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/country-directory.js';
 import type {Bounds, FrameConfig, Point} from './engine-types.js';
-import {EARTH_R,fitDeclarationOutlines,sunsetLongitudeForView,wrapLon} from './globe-math.js';
+import {EARTH_R,fitDeclarationOutlines,defaultSunsetAt,sunsetLongitudeForView,wrapLon} from './globe-math.js';
 import {photoOwnership,type PhotoCustomCountry,type PhotoEdit,type PhotoPolygons} from '../contracts/country-photo.js';
 
 type CountryName=(iso:string,fallback:string)=>string;
@@ -111,7 +111,7 @@ export async function resolvePhotoSubject({origin,country,historical,edits=[],cu
 }
 
 export async function planCountryPhoto({
- origin,country,width,height,displayQuality,appearance,historical,dusk=false,sunsetAt=.82,title:customTitle,titlePosition:[titleX,titleY]=[.06,.07],edits=[],customCountries=[],signal,
+ origin,country,width,height,displayQuality,appearance,historical,dusk=false,sunsetAt=defaultSunsetAt,title:customTitle,titlePosition:[titleX,titleY]=[.06,.07],edits=[],customCountries=[],signal,
 }:CountryPhotoOptions,countryName:CountryName){
  const {bounds,rings,id,name,photoEdits}=await resolvePhotoSubject({origin,country,historical,edits,customCountries,signal},countryName);
  let [west, south, east, north] = bounds;

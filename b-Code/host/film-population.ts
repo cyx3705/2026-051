@@ -1,13 +1,28 @@
-import {open,readFile,type FileHandle} from 'node:fs/promises';
+import {open,readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
+import {type FileHandle} from 'node:fs/promises';
 import {join} from 'node:path';
 import {DATA} from '../src/paths.js';
 import {photoOwnership} from '../contracts/country-photo.js';
-import type {DivisionStats,DivisionTotal,EconomyRanking,PhotoFilmScene} from '../contracts/photo-video.js';
+import type {DivisionStats,DivisionTotal,EconomyRanking,NationalPopulation,PhotoFilmScene} from '../contracts/photo-video.js';
+import catalog from './area-peers.json' with {type:'json'};
 import {openEconomyField} from './film-economy.js';
-import {selectionRows,gridReader,width,height,step,tile,cellAreaKm2,type Rows} from './film-grid.js';
+import {selectionRows,gridReader,gridPopulation,width,height,step,tile,cellAreaKm2,type Rows} from './film-grid.js';
 
 type Unit=Pick<DivisionTotal,'id'|'iso'|'name'>;
 type Catalog=(Unit|null)[];
+
+export const populationYear=catalog.year;
+export function rankPopulation(population:number,areaKm2:number,ownSubjectId?:string):NationalPopulation|undefined{
+ if(!(population>0&&areaKm2>0&&Number.isFinite(population)&&Number.isFinite(areaKm2)))return;
+ if(catalog.width!==width)throw Error('人口参照表与网格精度不一致，请重新生成参照表');
+ const peers=catalog.peers.filter(p=>p.subjectId!==ownSubjectId&&p.population>0&&p.areaKm2>0);
+ const density=population/areaKm2;
+ const closest=peers.reduce((a,b)=>Math.abs(a.population-population)<=Math.abs(b.population-population)?a:b);
+ return {year:populationYear,population,areaKm2,density,sample:peers.length+1,
+  rank:1+peers.filter(p=>p.population>population).length,
+  densityRank:1+peers.filter(p=>p.population/p.areaKm2>density).length,
+  comparison:{iso:closest.iso,name:closest.name,population:closest.population}};
+}
 
 // Percentages use the entire selection, including cells without a known ADM1.
 // The per-capita index is relative to the national average (100), never money.
@@ -96,14 +111,7 @@ export async function selectedPopulation(scene:PhotoFilmScene,year:number,signal
  if(meta.year!==year||meta.sampleSpacing!==step||meta.channels?.join()!=='population,admin1'||meta.encoding!=='f32-le')throw Error('人口场年份或格式不符');
  const file=await open(join(dir,'tiles.bin'),'r');
  try{
-  const read=gridReader(file,2),line=new Float32Array(width*2);
-  let total=0;
-  for(const [j,xs] of [...selectionRows(scene)].sort((a,b)=>a[0]-b[0])){
-   signal.throwIfAborted();
-   await read(j,xs,line);
-   for(let i=0;i<xs.length;i+=2)for(let x=xs[i];x<xs[i+1];x++)if(line[x*2]>0)total+=line[x*2];
-  }
-  return total;
+  return await gridPopulation(file,selectionRows(scene),signal);
  }finally{await file.close();}
 }
 

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as fields from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.ts';
 import {glob,mkdir,mkdtemp,readFile,rm,writeFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -1203,6 +1204,51 @@ test('NOMOS-STUDIO-PHOTO-046 inserts population without overwriting existing rou
  assert.deepEqual(updated.markers.ethnicity,old.markers.ethnicity);
 });
 
+test('NOMOS-STUDIO-PHOTO-060 ranks unrounded totals and densities across the same map sample',async()=>{
+ const {rankPopulation,populationYear}=await loadTs('../host/film-population.ts');
+ const {peers}=JSON.parse(await readFile(new URL('../host/area-peers.json',import.meta.url),'utf8'));
+ const samples=peers.filter(p=>p.population>0&&p.areaKm2>0);
+ assert.equal(populationYear,2025);
+ assert.ok(samples.length>=185);
+ const subject=samples.find(p=>p.iso==='BEL');
+ const {population,areaKm2,subjectId}=subject;
+ const actual=rankPopulation(population,areaKm2,subjectId);
+ const fictional=rankPopulation(population,areaKm2);
+ assert.equal(actual.sample,samples.length);
+ assert.equal(fictional.sample,actual.sample+1);
+ assert.notEqual(actual.comparison.iso,subject.iso);
+ assert.equal(fictional.comparison.iso,subject.iso);
+ assert.equal(actual.rank,fictional.rank);
+ assert.equal(actual.densityRank,fictional.densityRank);
+ assert.equal(actual.rank,1+samples.filter(p=>p.population>population).length);
+ assert.equal(actual.densityRank,1+samples.filter(p=>p.population/p.areaKm2>population/areaKm2).length);
+ const smaller=rankPopulation(population-.001,areaKm2);
+ assert.ok(smaller.rank>fictional.rank);
+ const larger=rankPopulation(population,areaKm2*10);
+ assert.equal(larger.rank,fictional.rank);
+ assert.ok(larger.densityRank>fictional.densityRank);
+ for(const pair of [[0,10],[10,0],[NaN,1],[Infinity,1]])assert.equal(rankPopulation(...pair),undefined);
+ assert.match(writingHelp('population',true),/nationalPopulation.*人口世界排名.*densityRank/);
+});
+
+test('NOMOS-STUDIO-PHOTO-060 keeps the population summary independent of the provincial top eight',async()=>{
+ const {drawNationalPopulation}=await loadTs('../viewer/photo-video.ts');
+ const p={population:30070116.456,year:2025,density:424.8678,rank:53,densityRank:18,comparison:{name:'参照国',population:30077560}};
+ const stats={year:2025,top:Array.from({length:8},(_,i)=>({name:'省'+i,population:800000-i*100000}))};
+ for(const [national,regional] of [[p,stats],[p,undefined],[undefined,stats]]){
+  const texts=[],bars=[];
+  const ctx=new Proxy({
+   fillText(s,x,y){texts.push({s,x,y});},
+   fillRect(x,y,w,h){if(this.fillStyle==='#36756b'||this.fillStyle==='#ab542c')bars.push({x,y,w,h});}
+  },{get:(t,k)=>t[k]??(()=>{})});
+  drawNationalPopulation(ctx,national,regional);
+  assert.deepEqual(texts.filter(t=>t.y===105).map(t=>t.s),national?['3,007万','第53名','424.9','第18名']:[]);
+  assert.equal(bars.length,regional?8:0);
+  assert.ok(bars.every((b,i)=>!i||b.x>bars[i-1].x+bars[i-1].w&&b.h<bars[i-1].h));
+  assert.ok(!texts.some(t=>/undefined|NaN/.test(t.s)));
+ }
+});
+
 test('NOMOS-STUDIO-PHOTO-034 ranks population independently of area across tiles and latitudes',async()=>{
  const {integrateDivisions}=await loadTs('../host/film-population.ts');
  const units=[null,...Array.from({length:10},(_,i)=>({id:String(i+1),name:'区'+i,iso:'AAA'}))];
@@ -1220,6 +1266,8 @@ test('NOMOS-STUDIO-PHOTO-034 ranks population independently of area across tiles
   return {bytesRead:bytes};
  }};
  const result=await integrateDivisions(file,rows,units,2025,signal);
+ const {gridPopulation}=await loadTs('../host/film-grid.ts');
+ assert.equal(await gridPopulation(file,rows,signal),result.population);
  assert.equal(result.top.length,8);
  assert.deepEqual(result.top.map(r=>r.id),['1','2','3','4','5','6','7','8']);
  assert.ok(result.population>result.top.reduce((sum,row)=>sum+row.population,0),'GDP denominator includes areas outside the top eight');
@@ -1878,7 +1926,7 @@ test('MODE-HISTORY-021/031 links tracts, states and changed outlines to dated ev
  const {readWestwardProject}=await loadTs('../host/video-mode.ts');
  const {payload:t}=await readWestwardProject();
  const {DATA}=await loadTs('../src/paths.ts');
- const read=async key=>JSON.parse(await readFile(join(DATA,'区域场',key+'.json'),'utf8'));
+ const read=async key=>JSON.parse(await fields.readFile(join(DATA,'区域场',key+'.json'),'utf8'));
  const [polity,states,areas]=await Promise.all(['polity-subdivision','province-history','history-footprints'].map(read));
  const reads=t.shots.filter(s=>s.phase==='read');
  const ids=reads.flatMap(s=>s.ids);
@@ -2570,7 +2618,7 @@ test('MODE-HISTORY-026/040 keeps secession light across the change of owner and 
  const {compileControlField,resolvePolityFlash}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/control-field.ts');
  const {compileFlashes,createDepartureEffect}=await loadTs('../viewer/history-changes.ts');
  const {DATA}=await loadTs('../src/paths.ts');
- const read=async name=>JSON.parse(await readFile(join(DATA,'区域场',name+'.json'),'utf8'));
+ const read=async name=>JSON.parse(await fields.readFile(join(DATA,'区域场',name+'.json'),'utf8'));
  const {payload:t}=await readWestwardProject();
  const [polity,areas,states,parcels]=await Promise.all(['polity-subdivision','history-footprints','history-state-changes','westward-parcels'].map(read));
  const periods=areas.USA;
@@ -2769,7 +2817,7 @@ test('MODE-HISTORY-041 keeps one afternoon sun for the entire mainland even when
  const {DEG,SOLAR_DECLINATION:d}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
  const {payload:t}=await (await loadTs('../host/video-mode.ts')).readWestwardProject();
  const {footprintFile}=await loadTs('../host/history-shots.ts');
- const periods=JSON.parse(await readFile(footprintFile,'utf8'))[t.direction.home];
+ const periods=JSON.parse(await fields.readFile(footprintFile,'utf8'))[t.direction.home];
  const saved={globeLighting:'studio',sunLon:73,sunLonFromScene:true,layers:{regionFill:false,events:true}};
  const light=historicalFilmLighting({...t,landView:'off'},t.shots[0].camera,periods);
  const view={...historicalFrameView(saved),...light};
@@ -3082,7 +3130,7 @@ test('MAP-RELIEF-013 plans worldwide terrain and preserves nonblocking viewport 
 test('MODE-HISTORY-042 keeps US claims, negotiating lines, occupation and awards on independent dates',async()=>{
  const {activeBorders}=await loadTs('../viewer/northern-borders.ts');
  const {DATA}=await loadTs('../src/paths.ts');
- const {version,features}=JSON.parse(await readFile(join(DATA,'区域场/westward-frontiers.json'),'utf8'));
+ const {version,features}=JSON.parse(await fields.readFile(join(DATA,'区域场/westward-frontiers.json'),'utf8'));
  assert.equal(version,1);
  const names=(day,mode='changes')=>activeBorders(features,day,mode).map(r=>r.id.slice('us-border-'.length));
  const has=(day,id,mode)=>names(day,mode).includes(id);
@@ -3322,7 +3370,7 @@ test('MODE-HISTORY-046 local images override one event, fit without cropping and
 test('MODE-HISTORY-043 northern claims belong to the host polity without extra main-map fills',async()=>{
  const {DATA}=await loadTs('../src/paths.ts');
  const {drawBorders}=await loadTs('../viewer/northern-borders.ts');
- const read=async name=>JSON.parse(await readFile(join(DATA,'区域场',name+'.json'),'utf8'));
+ const read=async name=>JSON.parse(await fields.readFile(join(DATA,'区域场',name+'.json'),'utf8'));
  const {features}=await read('westward-frontiers');
  const {owner,spans}=await read('polity-subdivision');
  assert.equal(owner,'United States of America');

@@ -53,12 +53,16 @@ test('NOMOS-STUDIO-PHOTO-061 freezes the saved preset for all workers without co
  });
  const preset=await readRenderAppearance(origin);
  saved.mapStyle='atlas';
- for(const mode of ['country-photo&video=1','country-photo&still=1','historical-map']){
+ for(const mode of ['country-photo&video=1','country-photo&still=1','historical-map','battle']){
   const params=new URL(renderPageUrl(origin,'/?render=1&mode='+mode,preset)).searchParams;
   assert.equal(params.get('render'),'1');
   assert.deepEqual(JSON.parse(params.get('appearance')),first);
  }
  assert.equal((await readRenderAppearance(origin)).mapStyle,'atlas');
+ const legacy={mapStyle:'natural',paperLightness:1,saturation:1,blend:{water:1,height:.82},camera:{x:0}};
+ assert.deepEqual(await readRenderAppearance(origin,undefined,legacy),
+  {...first,mapStyle:'atlas',blend:{...first.blend,height:.82}});
+ assert.equal(new URL(renderPageUrl(origin,'/?render=1&appearance=old',{})).searchParams.has('appearance'),false);
 });
 
 test('NOMOS-STUDIO-PHOTO-002 returns to ISO selections for an explicit modern date',async()=>{

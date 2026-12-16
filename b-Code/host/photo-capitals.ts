@@ -1,4 +1,4 @@
-import {readFile} from 'node:fs/promises';
+import {readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
 import {join} from 'node:path';
 import {HistoricalCityStore} from '../../../2026-052-NomosCore/b-code-图引擎/server/historical-cities.js';
 import {DEG,lonLatToMercator} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';

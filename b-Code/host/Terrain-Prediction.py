@@ -17,6 +17,8 @@ from tempfile import NamedTemporaryFile
 import time
 
 import numpy as np
+sys.path.insert(0,str(Path(__file__).resolve().parents[3]/"2026-052-NomosCore/b-code-图引擎/scripts"))
+from nomos_fields import FieldPath, NativeTiles
 
 from terrain_cuda_runtime import install_windows_cuda
 from terrain_sr_model import (
@@ -54,14 +56,14 @@ GRAPH_BUCKETS = (1, 4)
 
 class NativeHeight:
     def __init__(self, directory: Path):
+        directory = FieldPath(directory)
         self.metadata = json.loads((directory / 'field.json').read_bytes())
         self.spacing = self.metadata['sampleSpacing']
         self.cols = round(360 / self.spacing)
         self.rows = self.cols // 2
         if self.metadata['encoding'] != 'f32-le' or self.rows % TILE:
             raise ValueError('Unsupported native height grid')
-        self.tiles = np.memmap(directory / 'tiles.bin', dtype='<f4', mode='r',
-                               shape=(self.rows // TILE, self.cols // TILE, TILE, TILE))
+        self.tiles = NativeTiles(directory / 'tiles.bin', self.cols // TILE)
 
     def sample(self, lon, lat, cubic=False):
         x = (lon + 180.0) / self.spacing - 0.5

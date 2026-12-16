@@ -1,4 +1,5 @@
 import type {StillFrameConfig} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
+import {renderPageUrl} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
 import type {PhotoEdit} from '../contracts/country-photo.js';
 import type {PhotoPlan} from '../src/photo-plan.js';
 
@@ -15,7 +16,7 @@ export async function viewportPng(input:ViewportFrame|PhotoPlan,lifetime:AbortSi
  const signal=AbortSignal.any([lifetime,AbortSignal.timeout(300_000)]);
  signal.throwIfAborted();
  const child=document.createElement('iframe');
- child.src='/?render=1&mode=country-photo&still=1';
+ child.src=renderPageUrl(location.origin,'/?render=1&mode=country-photo&still=1',frame);
  child.style.cssText='position:fixed;visibility:hidden;pointer-events:none;border:0';
  child.width=String('strips' in input?input.strips[0].frame.width:frame.width);
  child.height=String(frame.height);

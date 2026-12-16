@@ -8,7 +8,9 @@ import {generateFilmCovers} from './film-cover.js';
 export const ethnicMapCredit='GeoEPR 2023 · Vogt et al. · https://icr.ethz.ch/data/epr/geoepr/beta.html · HEG 2020 · Müller-Crepon & Girardin · https://icr.ethz.ch/data/heg/ · simplified and rasterized · CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/';
 const library=join(ROOT,'z-单国介绍');
 const safeName=(name:string)=>name.replace(/[^\p{L}\p{N}_·-]+/gu,'_').slice(0,48)||'国家';
-type PackageDraft={cityStats?:import('../contracts/photo-video.js').CityStats;nationalArea?:import('../contracts/photo-video.js').NationalArea;nationalGdp?:import('../contracts/photo-video.js').NationalGdp;gdpSource?:string;name:string;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string};
+type PackageDraft=Pick<import('../contracts/photo-video.js').CountryProfile,'cityStats'|'nationalArea'|'nationalPopulation'|'nationalGdp'> & {
+ name:string;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string;gdpSource?:string;
+};
 export function filmPath(output:string,root=library){
  if(/^country-[A-Z]{3}-[a-f0-9-]{36}\.mp4$/.test(output))return join(EXPORTS,output);
  if(!/^([\p{L}\p{N}_·-]{1,48})-\d{8}-\d{6}-[0-9a-f]{12}\/\1-成片\.mp4$/u.test(output))return;
@@ -42,6 +44,11 @@ export async function packageFilm(draft:PackageDraft,dir:string,music:{file:stri
    if(key==='terrain'&&draft.nationalArea){
     const a=draft.nationalArea;
     text.push(`最终选区面积约 ${Math.round(a.areaKm2)} 平方公里，按地图网格球面面积估算，排名 ${a.rank}/${a.sample}。面积最接近${a.comparison.name}。`);
+   }
+   if(key==='population'&&draft.nationalPopulation){
+    const p=draft.nationalPopulation;
+    text.push(`${p.year} 年人口场估算，全国总人口约 ${Math.round(p.population)} 人，排名 ${p.rank}/${p.sample}，与${p.comparison.name}最接近。`,
+     `按最终选区面积 ${p.areaKm2.toFixed(2)} 平方公里计算，人口密度约为每平方公里 ${Number(p.density.toPrecision(4))} 人，排名 ${p.densityRank}/${p.sample}。`);
    }
    if(key==='economy'&&draft.nationalGdp){
     const g=draft.nationalGdp;

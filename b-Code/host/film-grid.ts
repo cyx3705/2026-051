@@ -46,6 +46,22 @@ export function gridAreaKm2(rows:Rows){
  return total;
 }
 
+// The first channel counts residents per cell. Only the area denominator
+// needs latitude weighting. Keep the same summation order as integrateDivisions.
+export async function gridPopulation(file:FileHandle,rows:Rows,signal?:AbortSignal){
+ const read=gridReader(file,2),line=new Float32Array(width*2);
+ let total=0;
+ for(const [j,xs] of [...rows].sort((a,b)=>a[0]-b[0])){
+  signal?.throwIfAborted();
+  await read(j,xs,line);
+  for(let i=0;i<xs.length;i+=2)for(let x=xs[i];x<xs[i+1];x++){
+   const n=line[2*x];
+   if(Number.isFinite(n)&&n>0)total+=n;
+  }
+ }
+ return total;
+}
+
 // Sparse fields store cell IDs in row-major order. Convert the footprint into
 // half-open index ranges without materialising a worldwide raster.
 export function sparseRanges(cells:Uint32Array,rows:Rows){

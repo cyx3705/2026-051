@@ -1,6 +1,7 @@
 // Refresh the offline 2025 comparison table from two unzipped World Bank WDI CSVs.
 import {build} from 'esbuild';
-import {open,readFile,writeFile} from 'node:fs/promises';
+import {open,readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.ts';
+import {writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 const code=resolve(import.meta.dirname,'..');
 const data=resolve(process.env.NOMOS_DATA_DIR||resolve(code,'../../2026-050-NomosData/b-Data'));

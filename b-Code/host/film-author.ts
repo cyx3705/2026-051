@@ -15,7 +15,7 @@ import {landscapeShares} from './film-landscape.js';
 import {riverStats} from './film-rivers.js';
 import {parseDiplomacy,type Neighbor} from '../contracts/diplomacy.js';
 import {diplomaticAtlas} from './film-diplomacy.js';
-import {divisionStats,selectedPopulation} from './film-population.js';
+import {divisionStats,selectedPopulation,rankPopulation,populationYear} from './film-population.js';
 import {fieldGdp,gdpYear,rankGdp,verifiedGdp} from './film-gdp.js';
 import {editedSubject,prepareEthnicity,ethnicChart,usCensusArea,type EthnicTable,type Supplement} from './film-ethnicity.js';
 import {cityStats} from './film-cities.js';
@@ -48,6 +48,7 @@ type Draft={name:string;country:string;edited:boolean;script:FilmScript;
  divisionStats?:Awaited<ReturnType<typeof divisionStats>>;divisionWarning?:string;
  regionalEconomyWarning?:string;
  nationalArea?:ReturnType<typeof rankArea>;areaWarning?:string;
+ nationalPopulation?:ReturnType<typeof rankPopulation>;populationWarning?:string;
  terrainShares?:Awaited<ReturnType<typeof terrainShares>>;terrainWarning?:string;
  landscapeShares?:Awaited<ReturnType<typeof landscapeShares>>;landscapeWarning?:string;
  maxFlow?:Awaited<ReturnType<typeof riverStats>>['maxFlow'];omitFlow?:boolean;riverWarning?:string;riverFlowAttempted?:boolean;riverAutoFailed?:boolean;
@@ -124,11 +125,26 @@ async function load(file:string){
  try{return JSON.parse(await readFile(file,'utf8'));}
  catch{throw Error('找不到选区或草稿，请核对编号或重新开始');}
 }
+async function preparePopulation(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal){
+ const stats=draft.divisionStats;
+ try{
+  const population=stats?.year===populationYear&&stats.population>0?stats.population:
+   draft.nationalGdp?.year===populationYear?draft.nationalGdp.population:
+   await selectedPopulation(scene,populationYear,signal);
+  if(populationYear===gdpYear)draft.gdpPopulation=population;
+  draft.nationalPopulation=rankPopulation(population,draft.nationalArea?.areaKm2,draft.edited?undefined:scene.subjectId);
+  if(!draft.nationalPopulation)draft.populationWarning='人口场或面积缺失，省略全国人口、密度和世界名次。';
+ }catch(error){
+  signal.throwIfAborted();
+  console.warn('全国人口排名不可用',error);
+  draft.populationWarning='全国人口数据不可用，请勿推测总数、密度或排名。';
+ }
+}
 async function prepareGdp(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal){
  delete draft.gdpWarning;
  try{
-  const stats=draft.divisionStats;
-  draft.gdpPopulation=stats?.year===gdpYear&&stats.population>0?stats.population:await selectedPopulation(scene,gdpYear,signal);
+  draft.gdpPopulation=draft.nationalPopulation?.year===gdpYear?draft.nationalPopulation.population:
+   draft.gdpPopulation||await selectedPopulation(scene,gdpYear,signal);
   if(!(draft.gdpPopulation>0))throw Error('人口场没有有效人口，无法计算人均 GDP');
   if(draft.edited&&!draft.economyShares?.length){
    draft.economyShares=await economyShares(scene.subjectId,scene.photoEdits??[],signal);
@@ -169,10 +185,9 @@ async function prepareCharts(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal
  }catch(error){
   signal.throwIfAborted();
   console.warn('一级行政区人口积分失败',error);
-  if(!draft.divisionStats?.areaTop?.length)draft.divisionWarning=draft.divisionStats?.top?.length?'无法补算面积榜，省略面积名次与数值。人口榜沿用原稿。':'人口场或一级区划覆盖不足，省略面积榜和人口榜。请勿推测名次、人口或面积，改讲有依据的地方特色。';
+  if(!draft.divisionStats?.areaTop?.length)draft.divisionWarning=draft.divisionStats?.top?.length?'无法补算面积榜，省略面积名次与数值。人口榜沿用原稿。':'人口场或一级区划覆盖不足，省略省级面积榜和人口榜。全国数据以 nationalArea 和 nationalPopulation 为准。';
   if(!draft.divisionStats?.economy)draft.regionalEconomyWarning='人口场或一级区划不可用，省略省级经济榜和省级名次。';
  }
- if(!draft.nationalGdp&&!draft.gdpWarning)await prepareGdp(draft,scene,signal);
  if(needsTerrainStats(draft)){
   const rows=selectionRows(scene);
   if(!draft.nationalArea){
@@ -187,6 +202,8 @@ async function prepareCharts(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal
    draft.terrainWarning='高度场不可用或境内样本不足，本轮不绘制饼图。请勿推测各类地形占比。';
   }
  }
+ if(!draft.nationalPopulation&&!draft.populationWarning)await preparePopulation(draft,scene,signal);
+ if(!draft.nationalGdp&&!draft.gdpWarning)await prepareGdp(draft,scene,signal);
  if(!draft.landscapeShares&&!draft.landscapeWarning)try{
   draft.landscapeShares=await landscapeShares(scene,signal);
  }catch(error){
@@ -296,8 +313,11 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   }
   if(action==='read'&&a.stage==='cities'&&!draft.cityStats?.worldCount)delete draft.cityWarning;
   if(action==='read'&&a.stage==='economy')delete draft.gdpWarning;
-  if(action==='read'&&a.stage==='terrain')delete draft.areaWarning;
-  const needsCharts=(!draft.nationalGdp&&!draft.gdpWarning)||needsCityStats(draft)||needsDivisionStats(draft)||needsTerrainStats(draft)||(!draft.landscapeShares&&!draft.landscapeWarning);
+  if(action==='read'&&(a.stage==='terrain'||a.stage==='population')){
+   delete draft.areaWarning;delete draft.populationWarning;
+  }
+  const needsCharts=(!draft.nationalPopulation&&!draft.populationWarning)||(!draft.nationalGdp&&!draft.gdpWarning)||
+   needsCityStats(draft)||needsDivisionStats(draft)||needsTerrainStats(draft)||(!draft.landscapeShares&&!draft.landscapeWarning);
   if(needsCharts){
    scene??=await load(join(dir,'scene.json'));
    await prepareCharts(draft,scene,AbortSignal.timeout(90000));
@@ -374,6 +394,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    scene.profile.divisionStats=draft.divisionStats;
    scene.profile.cityStats=draft.cityStats;
    scene.profile.nationalArea=draft.nationalArea;
+   scene.profile.nationalPopulation=draft.nationalPopulation;
    scene.profile.terrainShares=draft.terrainShares;
    scene.profile.landscapeShares=draft.landscapeShares;
    const music={file:musicFile(draft.music.clipId),start:draft.music.start,track:draft.music.track};
