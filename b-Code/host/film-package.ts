@@ -8,9 +8,50 @@ import {generateFilmCovers} from './film-cover.js';
 export const ethnicMapCredit='GeoEPR 2023 · Vogt et al. · https://icr.ethz.ch/data/epr/geoepr/beta.html · HEG 2020 · Müller-Crepon & Girardin · https://icr.ethz.ch/data/heg/ · simplified and rasterized · CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/';
 const library=join(ROOT,'z-单国介绍');
 const safeName=(name:string)=>name.replace(/[^\p{L}\p{N}_·-]+/gu,'_').slice(0,48)||'国家';
-type PackageDraft=Pick<import('../contracts/photo-video.js').CountryProfile,'cityStats'|'nationalArea'|'nationalPopulation'|'nationalGdp'> & {
- name:string;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string;gdpSource?:string;
+type PackageDraft=Pick<import('../contracts/photo-video.js').CountryProfile,'cityStats'|'nationalArea'|'nationalPopulation'|'nationalGdp'|'maxFlow'> & {
+ name:string;edited?:boolean;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string;gdpSource?:string;
 };
+
+function trackDisplay(track:string){
+ const base=track.split(/[\\/]/).pop()?.replace(/\.[^.]+$/,'')??'';
+ return base.replace(/^[^-]+-/,'')||base;
+}
+
+export function countryVideoInfo(draft:PackageDraft,music:{track:string},hasFlow=Boolean(draft.maxFlow)){
+ const edited=Boolean(draft.edited);
+ const prefix=edited?'【架空历史】':'【国家地理】';
+ const native=draft.script.nativeName?.trim();
+ const fullTitle=native&&native!==draft.name?`${prefix}${draft.name}（${native}）`:`${prefix}${draft.name}`;
+ const title=Array.from(fullTitle).length<=80?fullTitle:Array.from(`${prefix}${draft.name}`).slice(0,80).join('');
+ const intro=(draft.script.lines.complete??[]).join('').trim();
+ const settingNote=edited&&draft.setting?draft.setting.replace(/\s+/g,' ').trim():'';
+ const summary=settingNote&&settingNote!==intro?Array.from(settingNote).slice(0,220).join('')+(Array.from(settingNote).length>220?'…':''):'';
+ const notice=edited
+  ?'本片为架空历史与地理创作，涉及国家存续、区划历史事件、民族构成与外交评价均属虚构推演，图表含按设定疆界计算的估算值。'
+  :'本片依据最终选区与公开统计资料呈现地形、水文、景观、区划、人口、民族、经济、城市与外交概况。';
+ const credits=[
+  `地图制作与渲染用 Nomos Studio${trackDisplay(music.track)?`，配乐《${trackDisplay(music.track)}》`:''}。`,
+  draft.cityStats||draft.nationalPopulation||draft.nationalGdp?'人口和城区估算采用欧盟委员会 JRC 的 GHS-POP、GHS-SMOD R2023A。':'',
+  '地名参考 Natural Earth 和 © OpenStreetMap 贡献者（ODbL）。',
+  draft.nationalGdp?'GDP 与人口基准参考世界银行 WDI（CC BY 4.0）。':'',
+  draft.script.ethnicity?.censusScope?'民族与族裔分布参考 U.S. Census Bureau 2020 普查小区数据。':draft.script.ethnicity?`民族分布参考 ${ethnicMapCredit}。`:'',
+  hasFlow?'境内河网平均流量估算参考 HydroRIVERS v1.0 / HydroSHEDS（© WWF 等）。':'',
+ ].filter(Boolean).join('');
+ const description=[intro,summary,notice,credits].filter(Boolean).join('\n\n').slice(0,2000);
+ const tags=[...new Set([
+  'Nomos',
+  ...(edited?['架空世界观','架空历史','地图推演','架空地理']:['世界地理','国家地理','地图科普']),
+  draft.name,
+ ].map(t=>t.trim()).filter(t=>t&&Array.from(t).length<=20))].slice(0,10);
+ return {
+  title,
+  description,
+  coverPath:'cover.jpg',
+  declaration:edited?'含虚构演绎内容':'',
+  partition:edited?'游戏':'知识',
+  tags,
+ };
+}
 export function filmPath(output:string,root=library){
  if(/^country-[A-Z]{3}-[a-f0-9-]{36}\.mp4$/.test(output))return join(EXPORTS,output);
  if(!/^([\p{L}\p{N}_·-]{1,48})-\d{8}-\d{6}-[0-9a-f]{12}\/\1-成片\.mp4$/u.test(output))return;
@@ -74,6 +115,8 @@ export async function packageFilm(draft:PackageDraft,dir:string,music:{file:stri
   const audio='配乐'+(/^\.(mp3|m4a|ogg|wav|flac|aac|opus)$/.test(ext)?ext:'.audio');
   await copyFile(music.file,join(stage,audio));
   await writeFile(join(stage,'文案.txt'),text.join('\r\n'));
+  const hasFlow=Boolean(draft.maxFlow??(scene as {profile?:{maxFlow?:unknown}}|undefined)?.profile?.maxFlow);
+  await writeFile(join(stage,'video-info.json'),JSON.stringify(countryVideoInfo(draft,music,hasFlow),null,2));
   await writeFile(join(stage,'draft.json'),JSON.stringify({...draft,output,audio},null,2));
   await writeFile(join(stage,'scene.json'),JSON.stringify(scene));
   await generateFilmCovers(stage,signal);

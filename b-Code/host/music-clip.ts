@@ -19,12 +19,12 @@ export async function readMusicClip(clipId:unknown,signal?:AbortSignal){
 }
 
 export async function withHistoryMusic<T>(clipId:unknown,offset:number,signal:AbortSignal,
- render:(music?:{file:string;start:number})=>Promise<T>){
+ render:(music?:{file:string;start:number;track:string})=>Promise<T>){
  if(clipId===undefined)return render();
- const {data,start,total}=await readMusicClip(clipId,signal);
+ const {data,track,start,total}=await readMusicClip(clipId,signal);
  const file=join(tmpdir(),'nomos-history-'+randomUUID()+'.audio');
  try{
   await writeFile(file,data,{flag:'wx',signal});
-  return await render({file,start:(start+offset)%total});
+  return await render({file,start:(start+offset)%total,track});
  }finally{await rm(file,{force:true});}
 }
