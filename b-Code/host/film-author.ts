@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import {parseCountryPhotoRequest} from '../contracts/country-photo.js';
 import {filmPath,packageFilm} from './film-package.js';
-import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,divisionMarkerTopic,authorNote,nextRound,minChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
+import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,divisionMarkerTopic,authorNote,nextRound,minChars,maxChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
 import {economyShares,type EconomyShare} from './film-economy.js';
 import {terrainShares,rankArea} from './film-terrain.js';
 import {selectionRows} from './film-grid.js';
@@ -215,6 +215,7 @@ async function prepareCharts(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal
 export async function flagImage(flag:FilmScript['flag']){
  if(typeof flag!=='string')return;
  if(flag==='lowlands-lion')return 'data:image/png;base64,'+(await readFile(join(CODE,'modes','country-photo','lowlands-lion.png'))).toString('base64');
+ if(flag==='bourbon')return 'data:image/svg+xml;base64,'+(await readFile(join(CODE,'modes','country-photo','bourbon.svg'))).toString('base64');
  if(!/^[a-z]{2}$/.test(flag))throw Error('国旗编号无效');
  try{
   const file=require.resolve('flag-icons/flags/4x3/'+flag+'.svg');
@@ -463,7 +464,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    return existsSync(path)?path:undefined;
   }):[];
   const content:unknown[]=[json({session:id,state,...draft,rivers:draft.script.rivers,riverSource:draft.script.riverSource,maxFlow:draft.maxFlow,riverEstimated:draft.script.riverEstimated,riverWarning:draft.riverWarning,round:key?rounds.indexOf(key)+1:undefined,stage:key,
-   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited,usa)+divisionHint+economyHint:undefined,minChars:key?minChars(key):undefined,maxLines:key?lineLimit(key):undefined,
+   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited,usa)+divisionHint+economyHint:undefined,minChars:key?minChars(key):undefined,maxChars:key?maxChars(key):undefined,maxLines:key?lineLimit(key):undefined,
    minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,markerTopic:key==='divisions'?divisionMarkerTopic(draft.edited):undefined,
    durationSec:incomplete?undefined:filmTimeline(draft.script.markers as FilmMarkers).duration,
    context:writingContext(draft.edited,draft.parent),

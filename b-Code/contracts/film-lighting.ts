@@ -43,6 +43,19 @@ export function filmSunLongitude(border:Point[]){
 }
 
 // Match the viewer's settled exposure at each pose, independent of render order and speed.
-export function meterShot(pose:GlobeFrame){
+export function meterShot(pose:GlobeFrame,measured?:GlobeFrame){
+ // A shot's labels, background and subject use separate frame objects.
+ // Share only the settled meter readings, never the mutable projection.
+ if(measured&&pose.lightingMode===measured.lightingMode&&
+    pose.width===measured.width&&pose.height===measured.height&&
+    pose.lon===measured.lon&&pose.lat===measured.lat&&pose.scale===measured.scale&&
+    pose.pitch===measured.pitch&&pose.bearing===measured.bearing&&
+    pose.fovX===measured.fovX&&pose.fovY===measured.fovY&&pose.shiftX===measured.shiftX&&
+    pose.sunVisibleFraction===measured.sunVisibleFraction&&
+    pose.sunDirEcef.every((v,i)=>v===measured.sunDirEcef[i])){
+  pose.exposure=measured.exposure;
+  pose.starExposure=measured.starExposure;
+  return;
+ }
  new GlobeEyeAdaptation().update(pose,0);
 }

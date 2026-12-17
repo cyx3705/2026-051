@@ -18,7 +18,7 @@ const {calendarMonth,calendarMonthStart,historicalSnapshotDate,historicalEventsA
 const {historicalVideoMode}=await loadTs('../host/video-mode.ts');
 const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../contracts/country-photo.ts');
 const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmBackdropLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../contracts/photo-video.ts');
-const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities}=await loadTs('../contracts/film-script.ts');
+const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities,maxChars}=await loadTs('../contracts/film-script.ts');
 const {rankCities,urbanOwners,preserveCityNames}=await loadTs('../host/film-cities.ts');
 test('NOMOS-MAP-ENGINE-002 modes never depend on the retired Core host directory',async()=>{
  const cwd=join(import.meta.dirname,'..');
@@ -134,6 +134,9 @@ test('NOMOS-STUDIO-PHOTO-052 embeds the Lowlands lion flag in the film and cover
  assert.equal(png.readUInt32BE(16)*3,png.readUInt32BE(20)*4);
  assert.throws(()=>fillRound({lines:{}},{...data,flag:'../lowlands-lion'}),/flag/);
  await assert.rejects(flagImage('../lowlands-lion'),/国旗/);
+ const bourbon=fillRound({lines:{}},{stage:'complete',nativeName:'Royaume-Uni des Bourbons',lines:captions('complete'),flag:'bourbon'});
+ assert.equal(bourbon.flag,'bourbon');
+ assert.ok((await flagImage(bourbon.flag)).startsWith('data:image/svg+xml;base64,'));
 });
 
 const points=[{name:'柏林国会大厦',detail:'德国联邦议院在施普雷河畔的国会大厦里开会。',lon:13.4,lat:52.52},{name:'易北河上的汉堡港',detail:'远洋货轮沿易北河驶入港区，货物再转运至内陆。',lon:10,lat:53.55}];
@@ -289,10 +292,10 @@ test('NOMOS-STUDIO-PHOTO-025 requires distinct map positions and supports marker
 test('NOMOS-STUDIO-PHOTO-030 requires a short explanation and repairs old markers without rewriting captions',()=>{
  const schema=filmTool.inputSchema.properties.markers.items;
  assert.ok(schema.required.includes('detail'));
- assert.equal(schema.properties.name.minLength,5);
- assert.equal(schema.properties.name.maxLength,10);
- assert.equal(schema.properties.detail.minLength,20);
- assert.equal(schema.properties.detail.maxLength,22);
+ assert.equal(schema.properties.name.minLength,4);
+ assert.equal(schema.properties.name.maxLength,18);
+ assert.equal(schema.properties.detail.minLength,10);
+ assert.equal(schema.properties.detail.maxLength,120);
  const script={diplomacy,ethnicity,nativeName:'Demo',flag:'de',lines:Object.fromEntries(rounds.map(k=>[k,captions(k)])),markers,...riverData};
  for(const stage of chapters){
   assert.match(writingHelp(stage,false),/小字解释 detail/);
@@ -300,20 +303,20 @@ test('NOMOS-STUDIO-PHOTO-030 requires a short explanation and repairs old marker
   const draft={...script,markers:{...markers,[stage]:legacy}};
   assert.equal(nextRound(draft),stage);
   assert.throws(()=>makeProfile('示例国',draft),/还需填写/);
-  for(const name of ['柏林国会　','名'.repeat(11),'　甲乙丙丁\u200b','……。。。']){
+  for(const name of ['柏林国　','名'.repeat(19),'　甲乙丙\u200b','……。。。']){
    const invalid=[points[0],{...points[1],name}];
    assert.equal(nextRound({...script,markers:{...markers,[stage]:invalid}}),stage);
    assert.throws(()=>fillRound(draft,{stage,markers:invalid}),/标注标题/);
   }
-  for(const detail of [undefined,'　','\u200b','……','汉堡','说明\n换行','字'.repeat(23),'字'.repeat(19)+'　\u200b']){
+  for(const detail of [undefined,'　','\u200b','……','汉堡','说明\n换行','字'.repeat(121),'字'.repeat(9)+'　\u200b']){
    assert.throws(()=>fillRound(draft,{stage,markers:[points[0],{...points[1],detail}]}),/标注.*detail/);
   }
-  const short={...points[1],detail:'字'.repeat(19)};
+  const short={...points[1],detail:'字'.repeat(9)};
   assert.equal(nextRound({...script,markers:{...markers,[stage]:[points[0],short]}}),stage);
-  const lower={...short,name:'柏林国会厅',detail:short.detail+'。'};
-  const upper={...points[0],name:'名'.repeat(10),detail:'字'.repeat(22)};
+  const lower={...short,name:'柏林国会',detail:short.detail+'。'};
+  const upper={...points[0],name:'名'.repeat(18),detail:'字'.repeat(120)};
   assert.equal(nextRound(fillRound(draft,{stage,markers:[lower,upper]})),undefined);
-  const detail='𠀀'.repeat(22);
+  const detail='𠀀'.repeat(120);
   const updated=fillRound(draft,{stage,markers:[points[0],{...points[1],detail}]});
   assert.deepEqual(updated.lines,script.lines);
   const profile=makeProfile('示例国',updated);
@@ -477,6 +480,20 @@ test('NOMOS-STUDIO-PHOTO-063 introduces an off-screen event and frames its true 
  const other=filmTimeline(Object.fromEntries(chapters.map(k=>[k,[points[0],madrid]])));
  const alternate=filmTrack(base,other)(14.7).camera;
  for(const axis of ['x','y','scale'])assert.ok(Math.abs(alternate[axis]-at(14.7).camera[axis])<1e-6);
+ const longParis={...paris,detail:'字'.repeat(60)};
+ const longTour=filmTimeline(Object.fromEntries(chapters.map(k=>[k,[longParis,madrid]])));
+ const wrapCtx={save(){},restore(){},measureText:s=>({width:Array.from(s).length*29})};
+ globe.syncFromMercator(filmTrack(base,longTour)(8.2).camera);
+ const wrapped=markerLayout(wrapCtx,frameAt(8.2,longTour),globe,globe.frame(format.width,format.height));
+ assert.ok(wrapped.detailLines.length>=2);
+ assert.ok(wrapped.height>164);
+ const {wrapTextLines,drawCountryIntro}=await loadTs('../viewer/photo-video.ts');
+ const lines=wrapTextLines({measureText:s=>({width:Array.from(s).length*36})},'字'.repeat(22)+'，'+'文'.repeat(20),800);
+ assert.deepEqual(lines,['字'.repeat(22)+'，','文'.repeat(20)]);
+ const introTexts=[];
+ const introCtx=new Proxy({measureText:s=>({width:Array.from(s).length*29}),fillText(text){introTexts.push(text);}},{get:(t,k)=>t[k]??(()=>{})});
+ drawCountryIntro(introCtx,{name:'波旁联合王国',nativeName:'Royaume-Uni des Bourbons',stripes:['#ffffff'],introduction:['字'.repeat(30)+'。'],chapters:{},markers:{},rivers:[]});
+ assert.ok(introTexts.length>=4);
 });
 
 test('NOMOS-STUDIO-PHOTO-063 interpolates each world label once and preserves both sampled layouts',async()=>{
@@ -585,20 +602,23 @@ test('NOMOS-STUDIO-PHOTO-027 takes the short arc and keeps markers clear of the 
 });
 
 test('NOMOS-STUDIO-PHOTO-024 enforces each caption minimum on creation, revision and old drafts',()=>{
- assert.equal(filmTool.inputSchema.properties.lines.maxItems,8);
+ assert.ok(Array.isArray(filmTool.inputSchema.properties.lines.oneOf));
  let draft={diplomacy,ethnicity,lines:{}};
  for(const stage of rounds){
-  const min=stage==='complete'?50:100,maxLines=stage==='complete'?4:8;
+  const min=stage==='complete'?50:100,max=maxChars(stage),maxSegs=stage==='complete'?5:12;
   for(const edited of [false,true]){
    const help=writingHelp(stage,edited);
-   assert.ok(help.includes('至少 '+min+' 字'));
-   assert.ok(help.includes('最多 '+maxLines+' 行'));
+   assert.ok(help.includes(`${min} 至 ${max} 字`));
+   assert.ok(help.includes('自动换行'));
   }
   const args={stage,markers:markers[stage],nativeName:'Demo',flag:'it',notes:'底稿'.repeat(60),...(stage==='water'?riverData:{})};
   const short=('𠀀'.repeat(min-2)+'　 。').match(/.{1,15}/gu);
   const rejectShort=()=>assert.throws(()=>fillRound(draft,{...args,lines:short}),/还差 1 字/);
   rejectShort();
-  assert.throws(()=>fillRound(draft,{...args,lines:Array(maxLines+1).fill('字'.repeat(17))}),/行/);
+  assert.throws(()=>fillRound(draft,{...args,lines:Array(maxSegs+1).fill('字'.repeat(12))}),/段/);
+  assert.throws(()=>fillRound(draft,{...args,lines:'字'.repeat(max+1)}),/最多/);
+  const full=fillRound(draft,{...args,lines:'整'.repeat(min+4)+'，'+'段'.repeat(10)+'。'});
+  assert.deepEqual(full.lines[stage],['整'.repeat(min+4)+'，'+'段'.repeat(10)+'。']);
   const lines=[...short];
   lines[lines.length-1]+='！';
   draft=fillRound(draft,{...args,lines});
@@ -966,6 +986,31 @@ test('NOMOS-STUDIO-PHOTO-017 fits the country on the shared globe throughout the
   }
  }
  assert.throws(()=>filmCamera([]),/球面镜头/);
+});
+
+test('NOMOS-STUDIO-PHOTO-069 shares settled exposure only for the same camera and sunlight',async()=>{
+ const {meterShot}=await loadTs('../contracts/film-lighting.ts');
+ const {GlobeCamera}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
+ const globe=new GlobeCamera();
+ globe.syncFromMercator({x:500000,y:6000000,scale:1500});
+ const frame=(sun=22)=>globe.frame(2560,1440,'solar',sun);
+ const measured=frame();
+ meterShot(measured);
+ const subject=frame();
+ meterShot(subject,measured);
+ assert.deepEqual(subject,measured);
+ const sentinel={...measured,exposure:7,starExposure:9};
+ meterShot(subject,sentinel);
+ assert.deepEqual([subject.exposure,subject.starExposure],[7,9]);
+ globe.bearing=.01;
+ const moved=frame();
+ globe.bearing=measured.bearing;
+ for(const next of [moved,frame(90),globe.frame(2560,1440,'studio')]){
+  const expected={...next};
+  meterShot(expected);
+  meterShot(next,sentinel);
+  assert.deepEqual(next,expected);
+ }
 });
 
 test('NOMOS-STUDIO-PHOTO-017 keeps Germany in daylight for the entire orbit',async()=>{
@@ -1395,7 +1440,12 @@ test('NOMOS-STUDIO-PHOTO-054 differentiates province events without changing the
  assert.equal(divisionMarkerTopic(true),'省份分离主义相关事件');
  assert.equal(divisionMarkerTopic(false),'省份介绍');
  assert.match(filmTool.inputSchema.properties.markers.description,/markerTopic/);
- assert.match(fiction,/省份分离主义相关事件.*setting.*没有分离运动.*维持统一/);
+ assert.match(fiction,/省份分离主义相关事件.*setting.*维持统一/);
+ assert.match(writingHelp('terrain',true),/架空历史故事/);
+ assert.match(writingHelp('water',true),/母亲河/);
+ assert.match(writingHelp('landscape',true),/皇家猎苑|国家公园/);
+ assert.match(writingHelp('population',true),/人口聚散/);
+ assert.match(writingHelp('cities',true),/建国史/);
  assert.match(real,/省份介绍.*省会.*联网核实/);
  assert.doesNotMatch(real,/分离主义|留邦/);
  for(const help of [real,fiction]){

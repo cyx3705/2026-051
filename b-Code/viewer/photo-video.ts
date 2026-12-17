@@ -5,7 +5,7 @@ import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/s
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/nomos-map.js';
 import type {CityStamp} from '../../../2026-052-NomosCore/b-code-图引擎/src/city-surface.js';
 import {chapterBlend,filmOwnerNames} from '../contracts/photo-video.js';
-import {DEG,GlobeCamera,mercatorToLonLat,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {DEG,GlobeCamera,lonLatToUnit,mercatorToLonLat,projectUnit,type GlobeFrame,type Vec3} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
 import {diplomaticPalette} from '../contracts/diplomacy.js';
@@ -89,8 +89,8 @@ function drawEthnicity(ctx:CanvasRenderingContext2D,scene:PhotoFilmScene,globe:G
  ctx.strokeStyle='#fff9e6';ctx.lineWidth=7;ctx.lineJoin='round';ctx.fillStyle='#262820';
  const boxes:number[][]=[];
  if(pin){
-  const {p,left,top,width}=pin;
-  boxes.push([p.x+left-12,p.y+top-12,p.x+left+width+12,p.y+top+markerHeight+12],[p.x-30,p.y-30,p.x+30,p.y+30]);
+  const {p,left,top,width,height}=pin;
+  boxes.push([p.x+left-12,p.y+top-12,p.x+left+width+12,p.y+top+height+12],[p.x-30,p.y-30,p.x+30,p.y+30]);
  }
  const shown:{name:string;x:number;y:number}[]=[];
  for(const {name,lon,lat} of labels){
@@ -378,26 +378,44 @@ export function drawCountryIntro(ctx:CanvasRenderingContext2D,p:CountryProfile,f
  ctx.fillStyle='#222a25';ctx.font=nomosFont(50,600);ctx.fillText(p.name,textX,56,textWidth);
  ctx.fillStyle='#765934';ctx.font=nomosFont(29);ctx.fillText(p.nativeName,textX,102,textWidth);
  ctx.fillStyle='#b49762';ctx.fillRect(textX,129,textWidth,1);
- const spacing=p.introduction.length<4?46:39;
- const first=220-(p.introduction.length-1)*spacing/2;
- ctx.fillStyle='#32372e';ctx.font=nomosFont(29);
- p.introduction.forEach((line,i)=>ctx.fillText(line,textX,first+i*spacing,textWidth));
+ const introFont=nomosFont(29);
+ ctx.fillStyle='#32372e';ctx.font=introFont;
+ const lines=p.introduction.flatMap(para=>wrapTextLines(ctx,para,textWidth,introFont,introFont));
+ const spacing=lines.length<4?44:lines.length===4?38:Math.min(34,Math.floor(148/Math.max(1,lines.length-1)));
+ const first=220-(lines.length-1)*spacing/2;
+ lines.forEach((line,i)=>ctx.fillText(line,textX,first+i*spacing,textWidth));
 }
 
 // Fade each panel as a single image, keeping the flag, paper and text together.
+const captionFontSize=36,captionMaxCardHeight=902;
 function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
- const {width}=photoHudPanel,pad=44;
- const lineHeight=(stage:Stage)=>(
+ const {width}=photoHudPanel,pad=44,textWidth=chartRight-64;
+ const tallChart=(stage:Stage)=>(
   (stage==='population'&&p.nationalPopulation&&p.divisionStats?.top.length)||
   (stage==='economy'&&p.nationalGdp&&p.divisionStats?.economy?.top.length)||
   (stage==='cities'&&p.cityStats?.worldCount)||
   (stage==='terrain'&&p.nationalArea&&p.terrainShares?.length)
- )?49:55;
- const chapterHeight=(stage:Stage,lines:string[])=>lines.length*lineHeight(stage)+68+(chapterChart(p,stage)?.height??0);
+ );
  const paper=document.createElement('canvas');
- paper.width=width+2*pad;
- paper.height=Math.max(introHeight,...chapters.map(stage=>chapterHeight(stage,p.chapters[stage])))+2*pad;
  const ctx=paper.getContext('2d')!;
+ const leadFont=nomosFont(captionFontSize,600),bodyFont=nomosFont(captionFontSize,400);
+ const wrapped=Object.fromEntries(chapters.map(stage=>{
+  const out:string[]=[];
+  for(const para of p.chapters[stage]){
+   const fontFirst=out.length===0?leadFont:bodyFont;
+   out.push(...wrapTextLines(ctx,para,textWidth,fontFirst,bodyFont));
+  }
+  return [stage,out];
+ })) as Record<typeof chapters[number],string[]>;
+ const lineHeight=(stage:Stage,count:number)=>{
+  const base=tallChart(stage)?44:48;
+  const chartH=chapterChart(p,stage)?.height??0;
+  const room=Math.max(160,captionMaxCardHeight-68-chartH);
+  return Math.min(base,Math.max(36,Math.floor(room/Math.max(1,count))));
+ };
+ const chapterHeight=(stage:Stage,lines:string[])=>lines.length*lineHeight(stage,lines.length)+68+(chapterChart(p,stage)?.height??0);
+ paper.width=width+2*pad;
+ paper.height=Math.max(introHeight,...chapters.map(stage=>chapterHeight(stage,wrapped[stage])))+2*pad;
  function begin(){
   ctx.clearRect(0,0,paper.width,paper.height);
   ctx.save();ctx.translate(pad,pad);
@@ -428,13 +446,14 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
     chart.area.map(({name,areaKm2})=>({name,value:areaKm2,label:areaKm2<1?'<1':String(Math.round(areaKm2))})));
    else if('rivers' in chart)drawRiverChart(ctx,chart.rivers,chart);
    else {ctx.save();drawAreaChart(ctx,chart);ctx.restore();}
-   ctx.fillStyle='#b49762';ctx.fillRect(64,chart.height+25,chartRight-64,1);
+   ctx.fillStyle='#b49762';ctx.fillRect(64,chart.height+25,textWidth,1);
    ctx.translate(0,chart.height);
   }
+  const step=lineHeight(stage,lines.length);
   lines.forEach((line,i)=>{
-   ctx.font=nomosFont(41,i===0?600:400);
+   ctx.font=i===0?leadFont:bodyFont;
    ctx.fillStyle=i===0?'#60441e':'#272e29';
-   ctx.fillText(line,64,64+i*lineHeight(stage),chartRight-64);
+   ctx.fillText(line,64,62+i*step,textWidth);
   });
   ctx.restore();
  }
@@ -452,8 +471,8 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
    if(f.previous!=='complete')title(f.previous,57-64*f.textOpacity,f.previousOpacity);
    title(f.stage,57+64*(1-f.textOpacity),f.textOpacity);
   }else{
-   const before=f.previous==='blank'||f.previous==='complete'||f.previous==='polity'?null:p.chapters[f.previous];
-   const after=f.stage==='complete'||f.stage==='blank'||f.stage==='polity'?null:p.chapters[f.stage];
+   const before=f.previous==='blank'||f.previous==='complete'||f.previous==='polity'?null:wrapped[f.previous];
+   const after=f.stage==='complete'||f.stage==='blank'||f.stage==='polity'?null:wrapped[f.stage];
    const oldHeight=before?chapterHeight(f.previous,before):height;
    const newHeight=after?chapterHeight(f.stage,after):oldHeight;
    height=oldHeight+(newHeight-oldHeight)*f.resize;
@@ -495,8 +514,29 @@ function sweep(ctx:CanvasRenderingContext2D,outline:Path2D,from:number,to:number
  ctx.restore();
 }
 
-const markerHeight=164,markerGap=48;
+const markerMinHeight=164,markerGap=48,markerDetailLineHeight=38,markerMaxWidth=860;
 const markerNameFont=nomosFont(37,600),markerDetailFont=nomosFont(29);
+const closingPunct=/^[，。、；：！？）》」』”’%.,;:!?)\]]$/;
+export function wrapTextLines(ctx:CanvasRenderingContext2D,text:string,maxWidth:number,firstFont?:string,restFont?:string){
+ const out:string[]=[],measure=(s:string)=>ctx.measureText(s)?.width??0;
+ for(const seg of text.split(/\r?\n/)){
+  const chars=Array.from(seg.trim());
+  if(!chars.length)continue;
+  let line='';
+  const setFont=(first:boolean)=>{if(first&&firstFont)ctx.font=firstFont;else if(!first&&restFont)ctx.font=restFont;};
+  setFont(out.length===0);
+  if(!(maxWidth>0)||measure(chars.join(''))<=maxWidth){out.push(chars.join(''));continue;}
+  for(const ch of chars){
+   setFont(out.length===0);
+   if(line&&measure(line+ch)>maxWidth&&!closingPunct.test(ch)){
+    out.push(line);
+    line=ch;
+   }else line+=ch;
+  }
+  if(line)out.push(line);
+ }
+ return out;
+}
 export function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame>,globe:GlobeCamera,pose:GlobeFrame){
  const focus=f.focus;
  if(!focus?.point||!focus.opacity||f.stage==='complete')return;
@@ -508,16 +548,19 @@ export function markerLayout(ctx:CanvasRenderingContext2D,f:ReturnType<typeof fi
  const {name,detail}=focus.point;
  ctx.save();
  ctx.font=markerNameFont;
- const nameWidth=ctx.measureText(name).width;
+ const nameWidth=ctx.measureText(name)?.width??0;
  ctx.font=markerDetailFont;
- const width=Math.min(720,Math.max(230,Math.ceil(Math.max(nameWidth,ctx.measureText(detail).width))+58));
+ const detailLines=wrapTextLines(ctx,detail,markerMaxWidth-54);
+ const detailWidth=Math.max(0,...detailLines.map(line=>ctx.measureText(line)?.width??0));
+ const width=Math.min(markerMaxWidth,Math.max(230,Math.ceil(Math.max(nameWidth,detailWidth))+58));
+ const height=markerMinHeight+Math.max(0,detailLines.length-1)*markerDetailLineHeight;
  ctx.restore();
  const left=Math.min((filmMapLeft+w)/2+62,w-40-width)-p.x;
- const top=h*.55-markerHeight-markerGap-p.y;
- return {p,title,width,name,detail,opacity:focus.opacity,left,top,onMap};
+ const top=h*.55-height-markerGap-p.y;
+ return {p,title,width,height,name,detail,detailLines,opacity:focus.opacity,left,top,onMap};
 }
 function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<typeof markerLayout>>){
- const {p,title,width,name,detail,opacity,left,top,onMap}=marker;
+ const {p,title,width,height,name,detailLines,opacity,left,top,onMap}=marker;
  ctx.save();
  ctx.globalAlpha=opacity;
  ctx.translate(p.x,p.y);
@@ -525,21 +568,22 @@ function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<t
  ctx.shadowColor='rgba(10,18,14,.58)';ctx.shadowBlur=14;
  ctx.strokeStyle='#fff2c8';ctx.lineWidth=4;
  if(onMap){
-  const x=Math.max(left+18,Math.min(left+width-18,0)),y=top+markerHeight;
+  const x=Math.max(left+18,Math.min(left+width-18,0)),y=top+height;
   ctx.save();
   ctx.globalAlpha*=Math.max(0,Math.min(1,(340-Math.hypot(x,y))/200,-y/32));
   ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(x,y);ctx.stroke();
   ctx.restore();
  }
  ctx.fillStyle='#253b34';
- ctx.fillRect(left,top,width,markerHeight);
+ ctx.fillRect(left,top,width,height);
  ctx.shadowBlur=0;
- ctx.strokeStyle='#e5c481';ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,width-2,markerHeight-2);
+ ctx.strokeStyle='#e5c481';ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,width-2,height-2);
  ctx.textAlign='left';ctx.textBaseline='middle';
  ctx.fillStyle='#fff9e8';ctx.fillText(name,left+27,top+77,width-54);
- ctx.font=markerDetailFont;ctx.fillStyle='#e2ece2';ctx.fillText(detail,left+27,top+126,width-54);
+ ctx.font=markerDetailFont;ctx.fillStyle='#e2ece2';
+ detailLines.forEach((line,i)=>ctx.fillText(line,left+27,top+126+i*markerDetailLineHeight,width-54));
  ctx.font=nomosFont(24);ctx.fillStyle='#efd398';ctx.fillText(title,left+27,top+30);
- if(onMap&&!(left<0&&left+width>0&&top<0&&top+markerHeight>0)){
+ if(onMap&&!(left<0&&left+width>0&&top<0&&top+height>0)){
   ctx.beginPath();ctx.arc(0,0,19,0,Math.PI*2);
   ctx.fillStyle='#9b3925';ctx.fill();ctx.strokeStyle='#fff4d0';ctx.lineWidth=5;ctx.stroke();
   ctx.beginPath();ctx.arc(0,0,7,0,Math.PI*2);
@@ -587,20 +631,31 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  const layout=projection.frame(w,h);
  const regions=photoOwnership(scene.photoEdits??[]).regions;
  const editMask=regions.length?surface():undefined;
+ const units=new WeakMap<PhotoFilmScene['rings'][number],Vec3[]>();
  const editedBorder:PhotoFilmScene['rings'][number]=[];
  let from=Infinity,to=-Infinity;
- function countryOutline(frame:GlobeFrame){
+ function projectCountry(frame:GlobeFrame){
   const overview=frame===layout;
-  let outline=new Path2D();
+  const outline=new Path2D();
   function project(ring:PhotoFilmScene['rings'][number],path:Path2D,required:boolean){
-   ring.forEach(([x,y],i)=>{
-    const p=projection.projectMercator(x,y,frame);
+   let vectors=units.get(ring);
+   if(!vectors){
+    vectors=ring.map(([x,y])=>{
+     const ll=mercatorToLonLat(x,y);
+     return lonLatToUnit(ll.lon,ll.lat);
+    });
+    units.set(ring,vectors);
+   }
+   for(let i=0;i<vectors.length;i++){
+    const p=projectUnit(vectors[i],frame);
     if(!p.visible&&required&&overview)throw Error('国土超出球面镜头');
     const offset=p.x+p.y*sweepSlope;
     if(required&&overview){from=Math.min(from,offset);to=Math.max(to,offset);}
     if(i)path.lineTo(p.x,p.y);else path.moveTo(p.x,p.y);
-   });
-   path.closePath();
+   }
+   // Canvas fill and clip close each subpath implicitly. Keep an explicit
+   // closure for the overview, which also supplies the sweep geometry.
+   if(overview)path.closePath();
   }
   for(const ring of rings.slice(0,scene.baseRings??rings.length))project(ring,outline,true);
   // Resolve overlapping edits in order, including regions given away by the subject.
@@ -616,7 +671,14 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
      mask.fill(path,'evenodd');
     }
    }
-   const pixels=mask.getImageData(0,0,w,h).data;
+  }
+  return outline;
+ }
+ function countryOutline(frame:GlobeFrame){
+  const overview=frame===layout;
+  let outline=projectCountry(frame);
+  if(editMask){
+   const pixels=editMask.getImageData(0,0,w,h).data;
    outline=new Path2D();
    let area=0;
    for(let y=0;y<h;y++){
@@ -648,11 +710,11 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  const regional=diplomaticCamera(scene,camera);
  const relations=profile?.diplomacy??scene.diplomacyReference;
  const palette=scene.diplomacyMap&&diplomaticPalette(scene.diplomacyMap,scene.subjectId!,relations);
- async function render(layers:ReturnType<typeof filmLayers>,shot=settled,stage:Stage='complete'){
+ async function render(layers:ReturnType<typeof filmLayers>,shot=settled,stage:Stage='complete',measured?:GlobeFrame){
   const diplomatic=stage==='diplomacy';
   signal.throwIfAborted();
   const removeMeter=map.prepareFrame(frame=>{
-   if(frame.globeFrame)meterShot(frame.globeFrame);
+   if(frame.globeFrame)meterShot(frame.globeFrame,measured);
    // Edits still supply border ownership on the unpainted subject pass.
    frame.externalTerritories=!layers.regionFill;
    // Unpainted chapters still own their province labels. Core chooses the
@@ -745,8 +807,8 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    const local=projection.frame(w,h,view.globeLighting,view.sunLon);
    drawNeighbors(target,projection,local,scene.diplomacyMap,relations,marker&&{
     left:marker.left+marker.p.x-10,right:marker.left+marker.p.x+marker.width+10,
-    top:marker.top+marker.p.y-10,bottom:marker.top+marker.p.y+markerHeight+10,
-    x:marker.onMap?marker.p.x:marker.left+marker.p.x,y:marker.onMap?marker.p.y:marker.top+marker.p.y+markerHeight,opacity:marker.opacity
+    top:marker.top+marker.p.y-10,bottom:marker.top+marker.p.y+marker.height+10,
+    x:marker.onMap?marker.p.x:marker.left+marker.p.x,y:marker.onMap?marker.p.y:marker.top+marker.p.y+marker.height,opacity:marker.opacity
    });
   }
   if(marker)drawMarker(target,marker);
@@ -826,7 +888,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    const p=projection.projectMercator(stamp.x,stamp.y,local);
    const x=p.x-marker.p.x,y=p.y-marker.p.y;
    const pin=Math.max(Math.abs(x)-150,Math.abs(y)-60);
-   const title=Math.max(marker.left-155-x,x-marker.left-marker.width-45,marker.top-35-y,y-marker.top-markerHeight-35);
+   const title=Math.max(marker.left-155-x,x-marker.left-marker.width-45,marker.top-35-y,y-marker.top-marker.height-35);
    const gap=Math.max(0,Math.min(1,Math.min(pin,title)/70));
    stamp.alpha*=1-marker.opacity*(1-gap*gap*(3-2*gap));
   }
@@ -840,7 +902,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   meterShot(local);
   const marker=markerLayout(ctx,frame,projection,local);
   if(frame.stage==='complete'){
-   await render(surrounding,shot);
+   await render(surrounding,shot,'complete',local);
    movingLabels(time,shot,local,frame.stage);
    return;
   }
@@ -855,13 +917,33 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
     backdrop.drawImage(await render(flags,shot,frame.stage),0,0);
     held={stage:frame.stage,shot};
    }else{
-    const boundary=countryOutline(local);
-    backdrop.drawImage(await render(surrounding,shot),0,0);
+    // Start the window reads before projecting the silhouette. Only ethnic
+    // labels need a CPU path for point-in-polygon tests on moving shots.
+    const background=render(surrounding,shot,'complete',local);
+    const mask=flags.ethnicity?undefined:editMask;
+    const boundary=mask?undefined:countryOutline(local);
+    if(mask)projectCountry(local);
+    backdrop.drawImage(await background,0,0);
     // The surrounding pass has selected this frame's exact border window.
     // Overlap the next window with subject rendering and frame readback.
-    prefetchBorders(time);
-    const source=await render({...flags,cities:false},shot,frame.stage);
-    drawSubject(backdrop,boundary,source,frame.stage,lineInk(frame.stage));
+    prefetchWindows(time);
+    const source=await render({...flags,cities:false},shot,frame.stage,local);
+    const strokes=lineInk(frame.stage);
+    if(mask){
+     // Preserve the original antialiased edges instead of reading back an
+     // entire frame to threshold alpha and rebuild scanlines in JavaScript.
+     mask.save();
+     mask.globalCompositeOperation='source-in';
+     mask.filter=subjectFilters[frame.stage]??'none';
+     mask.drawImage(source,0,0);
+     if(strokes){
+      mask.filter='none';
+      mask.globalCompositeOperation='source-atop';
+      mask.drawImage(strokes,0,0);
+     }
+     mask.restore();
+     backdrop.drawImage(mask.canvas,0,0);
+    }else drawSubject(backdrop,boundary!,source,frame.stage,strokes);
     held={stage:frame.stage,shot,boundary};
    }
   }
@@ -873,17 +955,20 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  }
  const forecastCamera=new GlobeCamera();
  let previousFrame=-1;
- function prefetchBorders(time:number){
+ function prefetchWindows(time:number){
   const index=Math.round(time*photoFilm.fps),step=index-previousFrame;
   if(!step)return;
   previousFrame=index;
   if(!shotAt||!timeline||step<1||step>3||!state.countryPaintMap)return;
   const lines=map.renderer.getRecordLines();
   if(!lines.prefetchBorderFrame)return;
-  const viewState={...state,regionFill:true,paintCountries:map.renderer.packedCountries?.data.countries};
+  const viewState={...state,...view,regionFill:true,waterOverlay:true,paintCountries:map.renderer.packedCountries?.data.countries};
   // The stride is a hint only. A seek, a different lane or a layer switch
   // always renders the actual frame and the engine checks the full query.
-  for(let ahead=step;ahead<=12;ahead+=step){
+  let borderReady=false;
+  for(let ahead=step;ahead<=24;ahead+=step){
+   const waterCheck=ahead===step||ahead===step*4||ahead===12||ahead===24;
+   if(borderReady&&!waterCheck)continue;
    const at=(index+ahead)/photoFilm.fps;
    if(at>=timeline.duration)break;
    const next=shotAt(at);
@@ -891,7 +976,10 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    forecastCamera.pitch=next.pitch*DEG;
    forecastCamera.bearing=next.bearing*DEG;
    forecastCamera.syncFromMercator(next.camera);
-   if(lines.prefetchBorderFrame(forecastCamera.frame(w,h),viewState,signal))break;
+   const future=forecastCamera.frame(w,h);
+   if(ahead===12)gpu.prefetchFieldFrame?.(future,{...viewState,heightOverlay:true,landscapeOverlay:true},signal);
+   if(!borderReady)borderReady=lines.prefetchBorderFrame(future,viewState,signal);
+   if(waterCheck)lines.prefetchWaterFrame?.(future,viewState,signal,ahead===12);
   }
  }
  async function renderAt(time:number){
@@ -923,7 +1011,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   const {x,y,scale}=hudCamera;
   const ground=hudGroundScale(scale,mercatorToLonLat(x,y).lat);
   drawMapHud(ctx,hudCamera,w,frame.hudTime,0,ground,profile.name,logo,photoHudPanel);
-  prefetchBorders(time);
+  prefetchWindows(time);
  }
  return {renderAt,cityLabels,reference(stage:Stage){
   if(!stages.includes(stage)||stage==='blank')throw Error('无效的参考图层');

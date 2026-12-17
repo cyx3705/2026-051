@@ -36,7 +36,7 @@ export async function exportFilm(scene:PhotoFilmScene,outputDir:string,filename:
  if(!gdp)throw Error('单国成片缺少全国 GDP 指标，请先读取经济轮');
  const gdpMetadata=`Nominal GDP estimates in current US dollars, ${gdp.year}. World Bank WDI (NY.GDP.MKTP.CD and SP.POP.TOTL), CC BY 4.0, https://data.worldbank.org/indicator/NY.GDP.MKTP.CD. Population denominators from GHS-POP. Nomos estimates, GDP rank ${gdp.rank}/${gdp.sample}, per-capita rank ${gdp.perCapitaRank}/${gdp.perCapitaSample}.`;
  const comment=[populationMetadata,urbanMetadata,flowMetadata,ethnicMetadata,gdpMetadata].filter(Boolean).join('\n');
- await encodeVideo({...view,appearance,duration:timeline.duration,outputDir,filename,music,independentFrames:true,
+ await encodeVideo({...view,appearance,duration:timeline.duration,outputDir,filename,music,independentFrames:true,preferHardwareH264:true,
   ...(comment?{metadata:{comment}}:{}),
   prepare:async page=>{await page.evaluate(data=>(window as unknown as Player).nomosRender.load(data),scene);},
  },signal,progress);

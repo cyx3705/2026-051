@@ -17,9 +17,9 @@ export interface FilmScript {
 }
 // The reference frames keep the surrounding countries and their labels visible.
 export const roundHelp:Record<Round,string>={
- complete:'左上角常驻简介写国家形成与版图演变。按时间顺序选两三个关键转折，交代原先的局面、发生的事件和结果，讲清怎样形成今天的国家和图中版图。点明关键年代，结合具体地区或边界说明独立、统一、分治或条约带来的变化。边界长期稳定时讲清其沿革，别硬编领土变动。避免罗列年代、地理位置和邻国。另填 nativeName 和 flag，真实国旗用 ISO 两字母代码，低地联邦用 lowlands-lion 金狮双波旗，其他自拟旗用横纹或竖纹色值。',
- terrain:'先说哪类地形面积占比最高、约占多少。只用 terrainShares（按最终疆界从高度场估算，percent 已是百分数，按面积降序），显示并列就说并列，缺数据时只讲地势。饼图自动绘制，正文无需罗列四项。再沿地图讲清最大平原的名称与位置、最高峰的名称与海拔（米），以及一处有名字的特色地貌（如盆地）和它的成因或影响。按正文顺序优先标注这些地点。按最终国界查证地名、排名和峰高，在 notes 记录依据。只有确属本国独有才能称“特有”。没有平原或山峰时改讲主要地形或最高点，无法核实排名时不要写“最大”“最高”。',
- water:'点名国内著名河流和流经本国的世界名河，讲清流向、沿岸城市或汇流地点。指出境内多年平均流量最大的河流，核实有“母亲河”之称的河流及文化缘由。尊重当地称呼，无公认称谓时不要硬套。正文对比全国多雨、少雨地区，分别给出同一气候期的代表性年降水量（毫米）。标注与讲解对应的河段。无常年河流时讲季节性水系或淡水来源。缺依据就省略相应断言。',
+ complete:'左上角常驻简介写国家形成与版图演变。按时间顺序选两三个关键转折，交代原先的局面、发生的事件和结果，讲清怎样形成今天的国家和图中版图。点明关键年代，结合具体地区或边界说明独立、统一、分治或条约带来的变化。现实国家边界长期稳定时讲清其沿革，不硬编领土变动。避免罗列年代、地理位置和邻国。另填 nativeName 和 flag，真实国旗用 ISO 两字母代码，低地联邦用 lowlands-lion 金狮双波旗，波旁联合王国用 bourbon 白底金百合旗，其他自拟旗用横纹或竖纹色值。',
+ terrain:'先说哪类地形面积占比最高、约占多少。只用 terrainShares（按最终疆界从高度场估算，percent 已是百分数，按面积降序），显示并列就说并列，缺数据时只讲地势。饼图自动绘制，正文无需罗列四项。再沿地图讲清最大平原的名称与位置、最高峰的名称与海拔（米），以及一处有名字的特色地貌（如盆地）和它的成因或影响。按正文顺序优先标注这些地点。按最终国界核对地名、排名和峰高，在 notes 记录依据。只有确属本国独有才能称“特有”。没有平原或山峰时改讲主要地形或最高点，无法核实排名时不要写“最大”“最高”。',
+ water:'点名国内著名河流和流经本国的世界名河，讲清流向、沿岸城市或汇流地点。指出境内多年平均流量最大的河流，讲清有“母亲河”之称的河流及文化或历史缘由；现实国家无公认称谓时不硬套。正文对比全国多雨、少雨地区，分别给出同一气候期的代表性年降水量（毫米）。标注与讲解对应的河段。无常年河流时讲季节性水系或淡水来源。缺依据就省略相应断言。',
  landscape:'开头交代主要气候带（如热带、亚热带、温带、寒带），跨带时简述地域差异。再讲一两种主要景观及分布。面积比例只用 landscapeShares（2024 年卫星分类估算，按面积降序，percent 已是百分数），用“约”，无需罗列整个饼图。没有数据就省略比例。选一处具名特色景观，讲清它有何不同。结合当地自然保护区或国家公园说明保护对象，再介绍有代表性的世界自然遗产、世界文化遗产或自然与文化双遗产。优先标注上述地点。按最终疆界查证气候带、保护地名称和范围，按联合国教科文组织名录核实遗产类别，跨境项目只讲境内部分，依据记入 notes。缺少相应项目时改讲可核实的当地景观，不得编造名录身份或凭图色推断气候。',
  population:'先点名人口最多的一级行政区，交代估算年份和约有多少人。对照人口密度图，选两三个省、州或大区，讲清人口集中在哪里、哪里相对稀疏，以及河谷、交通或特色产业怎样影响聚落。标注两处能看出差异的具体地点，避免重复区划轮。',
  diplomacy:'写清外国如何看待本国。正文先讲国际评价、哪些地区的观感有差异及原因，再按有年份和范围的居民调查讲本国对外来者的接纳或排斥、跨国交流与国际化程度。区分政府立场、外国公众与本国受访者，不能把政策、护照或外来人口占比当作全民态度。事件从 neighbors 中挑至少两个邻国，在邻国境内标注地点，标题点名该国，小字用具体交往或争议解释其看法。仅一个邻国时选该国两个地方。没有邻国才改用境内两处外交地点。',
@@ -29,38 +29,38 @@ export const roundHelp:Record<Round,string>={
  divisions:'正文先点名面积最大的一级行政区，说明方位和范围。用当地的省、州、大区等称谓。再挑两三个有代表性的一级行政区，分别讲清特色产业、具体产品及一处当地独特的自然或人文特点，说明两者的联系。'
 };
 const fictionalHelp:Record<Round,string>={
- complete:'以用户的 setting 和最终疆界为准，讲清哪些地区怎样组成这个国家。保留指定的建国经过、本地国名和旗色。未设定的部分结合当地历史合理推演，在 notes 区分史实、设定和推演，不能照搬原国家的建国史。',
- terrain:'改界后重新核对平原范围和峰顶归属，不能照搬原国家排名。可以讲真实地貌如何影响本国聚落或往来。',
- water:'按最终疆界重新分段、合计河长并判断跨境属性。不能照搬原国排名或“母亲河”称谓，按改界后的地域核对降水分布。',
- landscape:'改界后重新核对气候带和保护地范围。可以讲真实遗产地的景观及当地生活，不能将原国的列名身份直接转给架空国家。',
- population:'按最终辖境分片汇总，只算留在境内的人口。沿用设定和区划轮使用的地名，不照搬原国家整省人口和排名。',
- diplomacy:'架空国家按 setting 和各地民众感受由 AI 推演，basis=fiction。综合共同历史、贸易、文化和摩擦，记录推演理由，不冒充民调。为全体邻国及全球最友好、最不友好各四国给出分值。',
- ethnicity:'架空国家由 AI 根据 setting、最终疆界、地方历史和人口分布填写 ethnicity.basis=fiction 及 groups 百分比，合计 100，设定与推演记入 notes。可引用与设定吻合的区域或自行选点，勿冒充现实普查。',
- economy:'按最终辖区核算。economyShares 的 share 为对应来源地划入或保留的净份额，已经扣除划出部分。',
- cities:'尊重指定首都。未指定时从境内真实聚落里选址，用交通、历史或区域平衡解释。若无城市依据，写聚落格局，不凭空搬来境外名城。',
- divisions:'改界后的统计按最终辖境内的原一级区划分片积分，只计留在境内的部分。沿用用户设定，说明与旧地名的对应关系；不得照搬原国家整省面积和排名。'
+ complete:'以用户的 setting 和最终疆界为准，面向历史爱好者，用架空编年史笔法写清哪些地区经何次建国征战、决胜战役、和约名称、政体/王朝演进及疆界定型年代组成今日版图。保留指定的建国经过、本地国名与旗色，未设定部分结合地缘格局严谨自洽地补全史事，在 notes 区分史实、设定和推演，绝不照搬原国家建国史。',
+ terrain:'改界后按最终疆界重核最大平原与最高峰归属，不照搬原国排名。左下角正文用 1 句锚定主体地形或最高峰数据后，主体改为讲山河的军事与边疆史——点明最高峰与核心平原在何年因何场战役、条约或勘界归入本国，历代在此修筑过何种关隘、炮台、矿区或以平原为大后方决战。地图事件标注标题按“年代/战事/史称+地标”拟定，detail 写出夺取或勘界年份、守御史实及其对今日国界或地名的影响，赋予地标扎实的架空历史故事。',
+ water:'按最终疆界重新分段、合计河长并判定跨境属性，不照搬原国排名，按改界后地域核对降水分布。左下角正文简明交代流量与多雨/少雨降水锚点后，主体写大河的兴衰史——明确将境内一条核心大河定义为本国的“母亲河”，写出它在何代定都、开凿漕运、筑坝分洪、水战抵御或条约划界中的历史地位。地图事件标题点出河段与历史称号，detail 写入该河段关联的建闸年代、渡河战役、界河和约或水旱治理史实。',
+ landscape:'改界后重核气候带和保护地范围，严禁将原国的现实名录头衔转给架空国家。左下角正文简要交代气候带与景观占比后，主体转向生态与遗迹背后的人类史——讲清森林、草原或海岸曾如何因海军造林、军马牧场、战火荒废或圣地巡礼而变迁，并交代政权在何年通过何种诏令/法案封护为皇家猎苑、国家公园或战功纪念林。地图事件标题突出历史身份，detail 写出封护或建园年代、历史典故及其留存至今的文化仪式或遗风。',
+ divisions:'改界后的统计按最终辖境内的原一级区划分片积分，只计留在境内的部分。沿用用户设定，说明与旧地名的对应关系，不得照搬原国家整省面积和排名。左下角正文以最大省区与特色产业作简明锚点后，重点展开省制与地方史渊源——写明现行区划源自何时何代的行省改制、军区改土、总督辖区并入或王室特许状，以及地方传统如何塑造今日产业。区划事件标注按历史档案笔法写出各省围绕自治权、税赋、语言或主权归属的百年风波与结局。',
+ population:'按最终辖境分片汇总，只算留在境内的人口，沿用设定和区划轮地名，不照搬原国家整省人口和排名。左下角正文以人口最多省区与密度色阶作简短锚点后，全部聚焦人口聚散的架空迁移史——点明特定年代的改界移民、王朝迁都、大运河/干线铁路通车、战后屯垦实边或军工基地迁建如何造就今日稠密走廊与稀疏边地。地图事件标题点出聚落与历史浪潮，detail 写出当地人口聚散的年代、政策或战事动因及留存至今的城市/边地肌理。',
+ ethnicity:'架空国家由 AI 根据 setting、最终疆界、地方历史和人口分布填写 ethnicity.basis=fiction 及 groups 百分比，合计 100，设定与推演记入 notes，勿冒充现实普查。可引用与设定吻合的区域或自行选点。左下角正文与事件标注围绕多民族共处的历史契约与磨合史展开——交代何年颁布的多语王室宪章、地方议席配额、宗派宽容令或某次族群起义、自治和谈与跨界迁徙，写出年份、地点及对今日政局的余韵。',
+ economy:'按最终辖区核算。economyShares 的 share 为对应来源地划入或保留的净份额，已经扣除划出部分。左下角正文保持 GDP 与积分口径准确，以数字作简明锚点后，主体写百年工商业与贸易演进史——讲述昔日王室兵工厂、特许贸易公司、统一度量衡与关税同盟或自由港条约，如何在特定历史节点转化为今日的工业走廊与国际枢纽港。地图事件标题突出历史枢纽身份，detail 写出基地或港口兴起与转型的具体年代、契机与今日产业格局。',
+ cities:'尊重指定首都，未指定时从境内真实聚落里选址，用交通、历史或区域平衡解释，若无城市依据则写聚落格局，不凭空搬来境外名城。左下角正文按城市史脉络展开——先交代首都建国史（何年经何战役或条约定鼎或扩建、为何不迁他处），再选两三座历史名城讲清其昔日作为陪都行宫、海军军港、和约签署地或铁路要冲的兴起史与今日市民生活。地图事件标题用“历史角色+城名”，detail 写出每座城在架空史上的转折年份、关键史事与保留至今的地标职能。',
+ diplomacy:'架空国家按 setting 和各地民众感受由 AI 推演，basis=fiction。综合共同历史、贸易、文化和摩擦，记录推演理由，不冒充民调。为全体邻国及全球最友好、最不友好各四国给出分值。左下角正文与邻国标注 detail 用国际关系史笔法交代根源——写出历史上曾共同缔结的同盟条约、王室联姻、领土瓜分、海峡争夺战或长期关税博弈，让邻国好恶与本国民众心态立足于真实的架空历史恩怨之上。'
 };
 export function writingContext(edited:boolean,parent?:string){
  const voice=edited
-  ?'以本国出品的地理纪录片口吻，用第三人称介绍这个国家。优先遵守 setting 和已定国名、首都、历史、文化。空白处依据真实山河、城市和地方传统合理推演。把推演与史实分开记在 notes，成片直接叙述本国生活，不提创作过程，也不在每段重复国名。'
+  ?'面向历史爱好者，以架空历史地理纪录片旁白口吻、第三人称介绍这个国家。优先遵守 setting 和已定国名、首都、历史、文化；每轮保持面积、高程、河长、人口、GDP 等统计口径绝对准确，但绝不写成枯燥地理教材或统计年鉴。左下角正文采取“以史带地”写法：数据仅用 1 至 2 行精准作锚，其余篇幅全部写成历史脉络——写出具体纪年、王朝/政体转折、战役和约、筑城治水、迁徙改制等因果演变；每个图层只留能凸显历史厚重感的事实，把设定依据与推演脉络记在 notes，成片直接叙述，不提创作过程，也不每段重复国名。'
   :parent?`本片介绍单独取景的地区，所属国代码为 ${parent}。“国家”指本选区，讲清地区沿革与归属，按实际情况介绍行政中心。勿虚构建国、首都或独立地位，旗帜优先用经核实的地方旗，缺失时用所属国旗。只统计区内数据。`
   :'用第三人称介绍现实国家。只写可核实的地理、历史、文化和制度，勿虚构。';
- return voice+'地图以 2000 年为底，统计另注明年份。按最终疆界看图，境外仍有地名。cityLabels 是境内标注样本（经纬度为度），不代表完整名单、首都或人口排名。每轮读图并对照 script.lines 和 notes，保持地名译法和设定一致。修订时核对受影响的后文。九个图层的讲解用具体地方讲清事件和影响。删掉换个国名也成立的句子，例如“资源丰富、区位优越”。每行不超过 17 字，按语意断行。整段正文须达到 minChars，标点计入，空白不计。行数上限见 maxLines。';
+ return voice+'地图以 2000 年为底，统计另注明年份。按最终疆界看图，境外仍有地名。cityLabels 是境内标注样本（经纬度为度），不代表完整名单、首都或人口排名。每轮读图并对照 script.lines 和 notes，保持地名译法和设定一致。修订时核对受影响的后文。九个图层的讲解用具体地方讲清事件和影响。删掉换个国名也成立的句子，例如“资源丰富、区位优越”。直接用自然语言撰写完整段落（可传整段文字或分段数组），画面将按栏宽与中文标点自动换行，无需手动按固定行宽断行。整段正文须在 minChars 至 maxChars 字之间（标点计入，空白不计）。';
 }
-const titleMin=5,titleMax=10,detailMin=20,detailLimit=22;
+const titleMin=4,titleMax=18,detailMin=10,detailLimit=120;
 export const divisionMarkerTopic=(edited:boolean)=>edited?'省份分离主义相关事件':'省份介绍';
 function divisionMarkerHelp(edited:boolean){
  const topic=divisionMarkerTopic(edited);
  const scope='标注优先选两个不同的一级行政区，按当地称谓命名，坐标落在对应辖区内的具体地点。';
  return scope+(edited
-  ?`架空国家的每个标注都讲${topic}。标题点出省名和事件，小字写清当地谁因何主张分离、反对分离或选择留下，以及具体行动或结果。结合 setting、最终疆界和已写历史推演。若设定中没有分离运动，写当地维持统一的具体选择和原因，不虚构独立公投或冲突，不把自治、语言差异或财政争议直接等同于分离主义。在 notes 区分既定设定和推演。`
+  ?`架空国家的每个标注都讲${topic}。结合 setting、最终疆界和已写历史大胆推演：标题按“省名+历史事变/年份”拟定，小字以历史档案体写清何年何派系因何主张分离、曾爆发何种抗税、兵变或独立风波、最终遭平定还是借自治宪章留邦；若设定倾向统一，也可写当地因特定条约利益而维持统一的关键历史博弈及今日影响。在 notes 区分既定设定和推演。`
   :`现实国家的每个标注都做${topic}。标题点出省名和代表特色，小字用省会、地貌、物产、产业或历史文化解释该省的独特之处。联网核实省名、地点和事实，在 notes 留资料出处。没有省级划分时按当地实际区划选两个代表地点，不虚构省份或政治情节。`);
 }
 export function writingHelp(key:Round,edited:boolean,usa=false){
- const parts=[`本轮正文合计至少 ${minChars(key)} 字，标点计入，空白不计。最多 ${lineLimit(key)} 行，每行最多 17 个字符。`,roundHelp[key]];
+ const parts=[`本轮正文合计 ${minChars(key)} 至 ${maxChars(key)} 字（标点计入，空白不计）；可直接传整段文字（或分段数组），画面将按栏宽与中文标点自动换行，无需一行一行手动折行。`,roundHelp[key]];
  if(key!=='complete'){
-  const subject=key==='divisions'?'，detail 用一句话补充本轮指定的省份内容':'的地名或地标，detail 用一句话点明这里与本层有关的特征、成因或作用';
-  parts.push(`结合本轮参考图和正文，按讲解顺序在 markers 填至少两个不同地点。每项含标题 name、小字解释 detail、经度 lon 和纬度 lat（度），可参考 cityLabels，也可选山口、河湾等。标题用 ${titleMin} 至 ${titleMax} 字${subject}，避免重复标题。小字解释至少 ${detailMin} 字，最多 ${detailLimit} 字。标题和解释均计标点、忽略空白，不计入正文。每个标注共 ${markerSeconds} 秒，标注先显示，0.25 秒后镜头移向目标。目标可以位于初始画面外。总时长包含移动、阅读和淡出。`);
+  const subject=key==='divisions'?'，detail 补充本轮指定的省份事件与来龙去脉':edited?'的历史冠名地点（推荐“年代/史称/历史角色 + 地标”），detail 按历史档案三要素展开：1) 具体纪年与条约/战事/敕令，2) 转折博弈过程，3) 留存至今的格局或地名印记':'的地名或地标，detail 用一句话点明这里与本层有关的特征、成因或作用';
+  parts.push(`结合本轮参考图和正文，按讲解顺序在 markers 填至少两个不同地点。每项含标题 name、小字解释 detail、经度 lon 和纬度 lat（度），可参考 cityLabels，也可选山口、河湾等。标题用 ${titleMin} 至 ${titleMax} 字${subject}，避免重复标题。小字解释至少 ${detailMin} 字，最多 ${detailLimit} 字（支持卡片自动换行）。标题和解释均计标点、忽略空白，不计入正文。每个标注共 ${markerSeconds} 秒，标注先显示，0.25 秒后镜头移向目标。目标可以位于初始画面外。总时长包含移动、阅读和淡出。`);
  }
  if(edited)parts.push(fictionalHelp[key]);
  if(key==='terrain')parts.push('大字卡自动显示 nationalArea 的领土面积 areaKm2（平方公里）、世界排名 rank 和面积最接近的现实国家 comparison。按最终选区与同版地图样本估算，正文不必复述。不要当成官方面积排名，不加回分出的海外领土。收到 areaWarning 时省略面积和排名。');
@@ -109,7 +109,8 @@ export function authorNote(value:unknown){
 }
 export const roundLabel=(stage:Round)=>stage==='complete'?'国家简介':layerNames[stage];
 export const minChars=(stage:Round)=>stage==='complete'?50:100;
-export const lineLimit=(stage:Round)=>stage==='complete'?4:8;
+export const maxChars=(stage:Round)=>stage==='complete'?90:200;
+export const lineLimit=(stage:Round)=>stage==='complete'?5:12;
 const charCount=(lines:string[])=>Array.from(lines.join('').replace(/[\s\u200b]/gu,'')).length;
 function validTitle(name:unknown):name is string{
  return typeof name==='string'&&charCount([name])>=titleMin&&charCount([name])<=titleMax&&
@@ -172,9 +173,20 @@ function parseMarkers(input:unknown):FilmMarker[]{
   seen.add(key);
   if(!validTitle(name))throw Error(`第 ${i+1} 个标注标题 name 须为 ${titleMin} 至 ${titleMax} 字，标点计入，空白不计`);
   const title=name.trim();
-  if(!validDetail(detail,title))throw Error(`第 ${i+1} 个标注请用 detail 填写一行小字解释，须为 ${detailMin} 至 ${detailLimit} 字，标点计入，空白不计`);
+  if(!validDetail(detail,title))throw Error(`第 ${i+1} 个标注请用 detail 填写解释文字，须为 ${detailMin} 至 ${detailLimit} 字，标点计入，空白不计`);
   return {name:title,detail:detail.trim(),lon,lat};
  });
+}
+function normalizeLines(input:unknown,key:Round):string[]{
+ const maximum=maxChars(key),maxSegs=lineLimit(key),maxLen=maximum+60;
+ if(typeof input==='string'){
+  if(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/.test(input))throw Error('正文不能包含控制字符');
+  const lines=input.split(/\r?\n+/).map(s=>s.trim()).filter(Boolean);
+  if(!lines.length||lines.length>maxSegs)throw Error('本轮正文请填写 1 至 '+maxSegs+' 段');
+  return lines.map(line=>checkText(line,maxLen,'每段'));
+ }
+ if(!Array.isArray(input)||!input.length||input.length>maxSegs)throw Error('本轮正文请填写 1 至 '+maxSegs+' 段（或直接传整段文字）');
+ return input.map(line=>checkText(line,maxLen,'每段'));
 }
 export function fillRound(script:FilmScript,args:Record<string,unknown>):FilmScript{
  const key=roundKey(args.stage);
@@ -186,10 +198,10 @@ export function fillRound(script:FilmScript,args:Record<string,unknown>):FilmScr
  if(args.gdpUsd!==undefined&&key!=='economy')throw Error('GDP 仅用于经济轮');
  if(args.cityNames!==undefined&&key!=='cities')throw Error('城市榜名称仅用于城市轮');
  const input=args.lines===undefined&&(args.markers!==undefined||args.diplomacy!==undefined||args.ethnicity!==undefined||riverEdit||args.gdpUsd!==undefined||args.cityNames!==undefined)?script.lines[key]:args.lines;
- if(!Array.isArray(input)||!input.length||input.length>lineLimit(key))throw Error('本轮请填写 1 至 '+lineLimit(key)+' 行');
- const lines=input.map(line=>checkText(line,17));
- const count=charCount(lines),minimum=minChars(key);
+ const lines=normalizeLines(input,key);
+ const count=charCount(lines),minimum=minChars(key),maximum=maxChars(key);
  if(count<minimum)throw Error(`${roundLabel(key)}正文至少 ${minimum} 字，当前 ${count} 字，还差 ${minimum-count} 字。标点计入，空白不计。`);
+ if(count>maximum)throw Error(`${roundLabel(key)}正文最多 ${maximum} 字，当前 ${count} 字，超出 ${count-maximum} 字。标点计入，空白不计。`);
  const next={...script,lines:{...script.lines,[key]:lines}};
  if(key!=='complete'){
   const points=parseMarkers(args.markers===undefined?script.markers?.[key]:args.markers);
@@ -208,11 +220,11 @@ export function fillRound(script:FilmScript,args:Record<string,unknown>):FilmScr
   if(args.markers!==undefined)throw Error('国家简介无需标注，请为九个讲解图层选点');
   next.nativeName=checkText(args.nativeName??script.nativeName,48);
   const flag=(args.flag??script.flag) as Flag;
-  if(typeof flag==='string'&&(flag==='lowlands-lion'||/^[a-z]{2}$/i.test(flag)))next.flag=flag.toLowerCase();
+  if(typeof flag==='string'&&(flag==='lowlands-lion'||flag==='bourbon'||/^[a-z]{2}$/i.test(flag)))next.flag=flag.toLowerCase();
   else if(flag&&typeof flag==='object'&&Array.isArray(flag.stripes)&&flag.stripes.length>0&&flag.stripes.length<=8&&
    flag.stripes.every(s=>typeof s==='string'&&/^#[0-9a-f]{6}$/i.test(s))&&(flag.vertical===undefined||typeof flag.vertical==='boolean')){
    next.flag={stripes:flag.stripes,vertical:flag.vertical===true};
-  }else throw Error('flag 需为两字母国旗代码、lowlands-lion，或含 1 至 8 个 #RRGGBB 色值的 stripes 对象');
+  }else throw Error('flag 需为两字母国旗代码、lowlands-lion、bourbon，或含 1 至 8 个 #RRGGBB 色值的 stripes 对象');
  }
  return next;
 }
@@ -252,7 +264,13 @@ export const filmTool={
    properties:{lon:{type:'number',minimum:-180,maximum:180},lat:{type:'number',minimum:-85,maximum:85}}},
   setting:{type:'string',maxLength:4000,description:'start 时传用户已给的历史、文化、首都和制度等设定，十轮共用'},
   notes:{type:'string',maxLength:4000,description:'fill 时记本轮资料来源、统计计算和推演设定，仅供后续写作与核对，不上屏'},
-  session:{type:'string'},stage:{enum:rounds},lines:{type:'array',description:`国家简介讲清国家形成与版图演变，至少 ${minChars('complete')} 字，最多 ${lineLimit('complete')} 行。其余每段至少 ${minChars('terrain')} 字，最多 ${lineLimit('terrain')} 行。标点计入，空白不计。`,items:{type:'string',maxLength:17},maxItems:lineLimit('terrain'),minItems:1},
+  session:{type:'string'},stage:{enum:rounds},lines:{
+   description:`国家简介写国家形成与版图演变，合计 ${minChars('complete')} 至 ${maxChars('complete')} 字；其余每段 ${minChars('terrain')} 至 ${maxChars('terrain')} 字（标点计入，空白不计）。可直接传整段文字（或分段数组），画面按栏宽自动换行。`,
+   oneOf:[
+    {type:'string',minLength:1,maxLength:300},
+    {type:'array',items:{type:'string',minLength:1,maxLength:300},minItems:1,maxItems:lineLimit('terrain')}
+   ]
+  },
   rivers:{type:'array',description:'可选的人工核实/更正项。默认从 NomosData 自动估算，不必手填。手动传入须与 riverSource 一起提交；最长八条，按境内河长排序。',items:{
   type:'object',additionalProperties:false,required:['name','km','international'],properties:{
     name:{type:'string',minLength:1,maxLength:10},km:{type:'number',exclusiveMinimum:0,description:'境内河段总长度，单位公里'},
@@ -263,10 +281,10 @@ export const filmTool={
   omitFlow:{type:'boolean',description:'水文轮查证模型流量与河流错配时可隐藏该估值，须同时在 notes 说明依据。传 false 恢复显示。'},
   markers:{type:'array',minItems:2,description:`九个讲解图层按顺序选点。区划轮按 markerTopic 和 help 撰写事件。每个标注含运镜共 ${markerSeconds} 秒。可单独重填本层完整标注列表，保留正文和底稿。`,items:{
    type:'object',additionalProperties:false,required:['name','detail','lon','lat'],properties:{
-    detail:{type:'string',minLength:detailMin,maxLength:detailLimit,description:'标题下的一行小字，说明该地点与本层主题相关的特征、成因或作用。'},
+    detail:{type:'string',minLength:detailMin,maxLength:detailLimit,description:'标题下的解释文字（支持自动换行），说明该地点与本层主题相关的特征、历史事件、成因或作用。'},
     name:{type:'string',minLength:titleMin,maxLength:titleMax},lon:{type:'number',minimum:-180,maximum:180},lat:{type:'number',minimum:-85.051129,maximum:85.051129}
    }}},
-  nativeName:{type:'string',maxLength:48},flag:{oneOf:[{const:'lowlands-lion'},{type:'string',pattern:'^[a-zA-Z]{2}$'},
+  nativeName:{type:'string',maxLength:48},flag:{oneOf:[{const:'lowlands-lion'},{const:'bourbon'},{type:'string',pattern:'^[a-zA-Z]{2}$'},
    {type:'object',properties:{stripes:{type:'array',items:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}},vertical:{type:'boolean'}},required:['stripes']}]},
   clipId:{type:'string'},displayQuality:{type:'number'}
  }}
