@@ -76,11 +76,8 @@ export async function integrateDivisions(file:FileHandle,rows:Rows,units:Catalog
     const people=line[2*x],index=line[2*x+1];
     if(!Number.isInteger(index)||index<0||index>=units.length)throw Error('一级区划索引损坏');
     const value=economyLine[x]*cellArea;
-    if(readEconomy){
-     // A missing cell can turn a province into a spurious last place.
-     if(!Number.isFinite(value)||value<0)readEconomy=undefined;
-     else national+=value;
-    }
+    const validEconomy=Boolean(readEconomy)&&Number.isFinite(value)&&value>=0;
+    if(validEconomy)national+=value;
     if(!Number.isFinite(people)||people<0)continue;
     population+=people;
     const unit=units[index];
@@ -90,7 +87,7 @@ export async function integrateDivisions(file:FileHandle,rows:Rows,units:Catalog
     if(!sum){sum={...unit,population:0,areaKm2:0};sums.set(index,sum);}
     sum.population+=people;
     sum.areaKm2+=cellArea;
-    if(readEconomy)values[index]+=value;
+    if(validEconomy)values[index]+=value;
     mapped+=cellArea;assigned+=people;
    }
   }

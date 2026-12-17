@@ -61,8 +61,8 @@ export function chapterBlend(blend:FieldBlend,stage:Stage){
 }
 export interface FilmCity {name:string;lon:number;lat:number}
 export interface CityStats {
- year:number;worldCount?:number;
- top:(FilmCity & {population:number;worldRank?:number})[];
+ year:number;worldCount?:number;metric?:'gdp'|'population';
+ top:(FilmCity & {population:number;gdpUsd?:number;worldRank?:number})[];
 }
 export interface FilmMarker extends FilmCity {detail:string}
 export type FilmMarkers=Record<Chapter,FilmMarker[]>;

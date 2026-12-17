@@ -94,11 +94,9 @@ export function writingHelp(key:Round,edited:boolean,usa=false){
   if(edited)parts.push('系统逐项计算来源国 GDP × 经济场积分占比，再求和。不要再次加减，标明估算。');
  }
  if(key==='cities'){
-  parts.push('读取 cityStats.top，按最终疆界内 2025 年连续城区人口估算，取满五万人的前八，population 单位人。相连城区跨行政区合并，联名只算一项。国内前三项 worldRank 是各自的连续城区人口世界估算排名，worldCount 是全球样本数，大字卡自动展示。不足三座按实显示，不得补位或手填名次。点出最大城区，不逐条念榜，不用 cityLabels 排名。不得写成行政市人口或都会区人口。收到 cityWarning 时只引用仍有数据的榜项，缺少 worldRank 时不报世界名次。');
+  parts.push('读取 cityStats.top：按最终疆界内 2025 年满五万人的连续城区统计，当 cityStats.metric 为 gdp 时按各格 2025 年人口乘原属国人均 GDP 累加估算城市 GDP（gdpUsd，单位美元，仅估算规模对比，不直接套用省榜经济场格值），否则按连续城区人口排序，取前八。相连城区跨行政区合并，联名只算一项。国内前三项 worldRank 是各自的连续城区同口径世界估算排名，worldCount 是全球样本数，大字卡自动展示。不足三座按实显示，不得补位或手填名次。点出首善或首位城市，不逐条念榜，不用 cityLabels 排名。不得写成行政市或都会区统计。收到 cityWarning 时只引用仍有数据的榜项，缺少 worldRank 时不报世界名次。');
   parts.push('联网核实真实首都、著名城市、译名与地标，多首都要讲清分工。核对每行 lon、lat，遇到外文、歧义或未命名城区时查证后按榜单顺序用 cityNames 补齐整组中文短名，保持连片关系及名次，无法确定时不猜。在 notes 留下依据与链接。');
- }
- if(key==='cities'){
-  parts.push('人口按同年人口统计或人口栅格另算，不套经济权重。城市人口须分清市域和都会区。只在最后取整。注明年份，推算值写“约”，在 notes 留来源、原值、比例和算式。资料不足就省略数字。');
+  parts.push('涉及具体城市人口时须按同年人口统计或人口栅格另算，分清市域、连续城区和都会区，只在最后取整；注明年份，推算值写“约”，在 notes 留来源、原值、比例和算式，资料不足就省略数字。');
  }
  return parts.join('');
 }
@@ -237,7 +235,7 @@ export function makeProfile(name:string,script:FilmScript,flagImage?:string):Cou
 
 export const filmTool={
  name:'nomos_country_video',
- description:'生成国家地图视频。左上角常驻简介讲述国家形成与版图演变，随后依次讲解地形、水文、景观、区划、人口、民族、经济、城市和外交。地形轮 nationalArea 自动展示最终疆界面积和世界估算排名。外交轮传 diplomacy、标注和 notes，全球友好与不友好各四国，地图只染邻国，现实按政府、权威调查、第三国资料顺序核实。民族轮按 ethnicTable、ethnicAreas 填 ethnicity，美国普查小区自动出图并省略 ethnicity，其他现实国家先查联合国，缺项以政府官方资料补齐，架空由 AI 设定。各层至少两个 markers，视频随点数延长。区划轮展示一级行政区面积前八 divisionStats.areaTop，标注按 markerTopic 分流，架空国家讲省份分离主义相关事件，现实国家做省份介绍。人口轮展示 nationalPopulation 的全国总人口、人口密度和两项世界排名，以及人口密度图和一级行政区人口前八 divisionStats.top，均按最终选区积分。经济轮 nationalGdp 大字展示名义 GDP、人均 GDP、两项世界估算排名和现实对标国，按 divisionStats.economy 展示省级经济场积分占比前八，查证经济质量及各省产业。城市轮按 cityStats.top 展示 2025 年连续城区人口前八和前三座的 worldRank 世界排名，介绍首都与著名城市。水文河长和最高可用境内流量由本地 NomosData 按最终选区自动估算，可通过 rivers 与 riverSource 手动更正。数据不可用时返回 cityWarning、divisionWarning、regionalEconomyWarning 或 riverWarning。可单独 fill 指定轮的 markers 修改选点。start 传 country 三字码或拍照页 selection，架空国家 start 用 setting 保留用户设定，已定首都时另传 capital 经纬度。按返回的 session 用 status 取图。遵照 context 和 help 看一张图再 fill 一段，notes 保存设定与数据依据，十轮后用 nomos_music 试听，select_music 选 clipId，export 自动生成 16:9 和 4:3 封面，轮询 status 获取成片及封面路径 coverPath、coverPath4x3。read 可回看，fill 可修订。',
+ description:'生成国家地图视频。左上角常驻简介讲述国家形成与版图演变，随后依次讲解地形、水文、景观、区划、人口、民族、经济、城市和外交。地形轮 nationalArea 自动展示最终疆界面积和世界估算排名。外交轮传 diplomacy、标注和 notes，全球友好与不友好各四国，地图只染邻国，现实按政府、权威调查、第三国资料顺序核实。民族轮按 ethnicTable、ethnicAreas 填 ethnicity，美国普查小区自动出图并省略 ethnicity，其他现实国家先查联合国，缺项以政府官方资料补齐，架空由 AI 设定。各层至少两个 markers，视频随点数延长。区划轮展示一级行政区面积前八 divisionStats.areaTop，标注按 markerTopic 分流，架空国家讲省份分离主义相关事件，现实国家做省份介绍。人口轮展示 nationalPopulation 的全国总人口、人口密度和两项世界排名，以及人口密度图和一级行政区人口前八 divisionStats.top，均按最终选区积分。经济轮 nationalGdp 大字展示名义 GDP、人均 GDP、两项世界估算排名和现实对标国，按 divisionStats.economy 展示省级经济场积分占比前八，查证经济质量及各省产业。城市轮按 cityStats.top 展示 2025 年连续城区估算 GDP 前八（缺少人均基准时回退人口）和前三座的 worldRank 世界排名，介绍首都与著名城市。水文河长和最高可用境内流量由本地 NomosData 按最终选区自动估算，可通过 rivers 与 riverSource 手动更正。数据不可用时返回 cityWarning、divisionWarning、regionalEconomyWarning 或 riverWarning。可单独 fill 指定轮的 markers 修改选点。start 传 country 三字码或拍照页 selection，架空国家 start 用 setting 保留用户设定，已定首都时另传 capital 经纬度。按返回的 session 用 status 取图。遵照 context 和 help 看一张图再 fill 一段，notes 保存设定与数据依据，十轮后用 nomos_music 试听，select_music 选 clipId，export 自动生成 16:9 和 4:3 封面，轮询 status 获取成片及封面路径 coverPath、coverPath4x3。read 可回看，fill 可修订。',
  inputSchema:{type:'object',additionalProperties:false,required:['action'],properties:{
   action:{enum:['start','status','read','fill','select_music','export','cancel']},
   country:{type:'string',description:'拍照基准地图三字代码，例如 DEU'},
@@ -259,7 +257,7 @@ export const filmTool={
     }}}
   }},
   gdpUsd:{type:'number',exclusiveMinimum:0,description:'仅在经济轮 gdpWarning 要求补录时，填最终选区 2025 年名义 GDP，单位美元。notes 须含年份、依据链接与算式。人均、排名和对标国均自动计算。'},
-  cityNames:{type:'array',minItems:1,maxItems:8,items:{type:'string',minLength:1,maxLength:16},description:'仅城市轮。按 cityStats.top 原顺序提供已核实的全部城区短名，只改显示名，不改人口、位置、国内排序或世界名次。'},
+  cityNames:{type:'array',minItems:1,maxItems:8,items:{type:'string',minLength:1,maxLength:16},description:'仅城市轮。按 cityStats.top 原顺序提供已核实的全部城区短名，只改显示名，不改人口、估算 GDP、位置、国内排序或世界名次。'},
   capital:{type:'object',description:'start 时如设定指定了首都，传该城中心经纬度，匹配境内最近的城市（15 公里内）',required:['lon','lat'],additionalProperties:false,
    properties:{lon:{type:'number',minimum:-180,maximum:180},lat:{type:'number',minimum:-85,maximum:85}}},
   setting:{type:'string',maxLength:4000,description:'start 时传用户已给的历史、文化、首都和制度等设定，十轮共用'},

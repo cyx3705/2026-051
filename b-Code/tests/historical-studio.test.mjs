@@ -671,7 +671,7 @@ test('NOMOS-STUDIO-PHOTO-022 grounds every chapter in the selected country and k
  for(const key of rounds)assert.notEqual(writingHelp(key,true),writingHelp(key,false));
  assert.match(writingHelp('economy',true),/GDP × 经济场积分占比/);
  assert.doesNotMatch(writingHelp('economy',false),/economyShares/);
- assert.match(writingHelp('cities',true),/不套经济权重/);
+ assert.match(writingHelp('cities',true),/估算城市 GDP/);
  const script=fillRound({lines:{}},{stage:'complete',lines:captions('complete'),nativeName:'Demo',flag:'de',notes:'仅底稿'});
  assert.ok(!JSON.stringify(script).includes('仅底稿'));
 });
@@ -951,7 +951,9 @@ test('NOMOS-STUDIO-PHOTO-022 integrates final ownership across native tiles, hol
  const b=await integrate(file,origin,true,[remove],signal);
  assert.ok(Math.abs(a.share-.7/(1+Math.tan(Math.PI/32768)))<1e-10);
  assert.ok(Math.abs(a.share+b.share-1)<1e-10);
- const gap=await integrate({async read(values,_,bytes){values.fill(1);values[254]=NaN;return {bytesRead:bytes};}},origin,false,[add],signal);
+ const partial=await integrate({async read(values,_,bytes){values.fill(1);values[254]=NaN;return {bytesRead:bytes};}},origin,false,[add],signal);
+ assert.ok(typeof partial.share==='number'&&partial.share>0&&partial.share<1);
+ const gap=await integrate({async read(values,_,bytes){values.fill(NaN);return {bytesRead:bytes};}},origin,false,[add],signal);
  assert.equal(gap.share,null);
  assert.equal(await integrate(file,origin,false,[add,remove],signal),undefined);
  assert.deepEqual(await integrate(file,origin,true,[remove,add],signal),{share:1,whole:true});
@@ -1517,7 +1519,10 @@ test('NOMOS-STUDIO-PHOTO-035 compares all provinces, normalizes before truncatio
  const empty=await measure(Array(10).fill(0));
  assert.equal(empty.economy,undefined);
  assert.equal(empty.top.length,8);
- assert.equal((await measure([NaN,...values.slice(1)])).economy,undefined);
+ const partialGap=await measure([NaN,...values.slice(1)]);
+ assert.equal(partialGap.economy?.weakest.id,'1');
+ assert.equal(partialGap.economy?.weakest.percent,0);
+ assert.equal((await measure(Array(10).fill(NaN))).economy,undefined);
  assert.equal((await measure([...values.slice(0,9),0])).economy.weakest.percent,0);
  const latitudes=await integrateDivisions({async read(data,_,bytes,offset){
   data[0]=100;data[1]=offset/bytes===128*32?1:2;return {bytesRead:bytes};
@@ -1597,6 +1602,12 @@ test('NOMOS-STUDIO-PHOTO-058 joins only cities with the same final owner, with n
  const shifted=run([{level:1,geometry:[[ring]],destination:'A'}],[100,102,200,201]);
  assert.equal(shifted.worldCount,3);
  assert.deepEqual(shifted.top.map(c=>[c.population,c.worldRank]),[[100000,1],[70000,3]]);
+ const gdpWorld=rankCities(new Map([[j,[100,101,200,201]]]),field,{
+  owners:new Uint16Array([2,0,2,2,0,2]),
+  perCapita:new Float64Array([50000,10000,50000,50000,40000,50000]),
+ });
+ assert.equal(gdpWorld.metric,'gdp');
+ assert.deepEqual(gdpWorld.top.map(c=>[c.population,c.gdpUsd,c.worldRank]),[[70000,2800000000,3],[60000,600000000,4]]);
 });
 
 test('NOMOS-STUDIO-PHOTO-058 draws up to three world ranks above all domestic bars',async()=>{
@@ -1604,10 +1615,11 @@ test('NOMOS-STUDIO-PHOTO-058 draws up to three world ranks above all domestic ba
  for(const n of [1,2,8]){
   const texts=[];
   const ctx=new Proxy({measureText(){return {width:100};},fillText(s){texts.push(s);}}, {get:(t,k)=>t[k]??(()=>{})});
-  const top=Array.from({length:n},(_,i)=>({name:'城区'+i,population:1000000-i,worldRank:i+1}));
-  drawCityChart(ctx,{year:2025,worldCount:10000,top});
+  const top=Array.from({length:n},(_,i)=>({name:'城区'+i,population:1000000-i,gdpUsd:(100-i)*1e9,worldRank:i+1}));
+  drawCityChart(ctx,{year:2025,worldCount:10000,metric:'gdp',top});
   assert.equal(texts.filter(s=>s.startsWith('世界第')).length,Math.min(n,3));
   assert.ok(top.every(c=>texts.includes(c.name)));
+  assert.ok(texts.some(s=>s.includes('估算 GDP')));
   assert.ok(!texts.some(s=>s.includes('undefined')));
  }
 });

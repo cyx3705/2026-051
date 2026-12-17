@@ -276,10 +276,22 @@ export function drawCityChart(ctx:CanvasRenderingContext2D,stats:CityStats){
   ctx.fillStyle='#b49762';ctx.fillRect(64,130,chartRight-64,1);
   ctx.textAlign='left';ctx.translate(0,cityRankHeight);
  }
- const {unit,bars}=populationBars(stats.top);
+ const gdpMode=stats.metric==='gdp'||(stats.metric===undefined&&stats.top[0]?.gdpUsd!==undefined);
+ const {unit,bars}=gdpMode?cityGdpBars(stats.top):populationBars(stats.top);
+ const title=gdpMode?`连续城区估算 GDP（${unit}）`:`连续城区人口（${unit}）`;
  const source=stats.worldCount?stats.year+' 估算 · 全球 '+stats.worldCount.toLocaleString('en-US')+' 个城区':'GHS-POP · '+stats.year+' 年估算';
- drawRankBars(ctx,'连续城区人口（'+unit+'）',source,bars);
+ drawRankBars(ctx,title,source,bars);
  ctx.restore();
+}
+function cityGdpBars(top:CityStats['top']){
+ const unit=(top[0]?.gdpUsd??0)>=1e8?1e8:1e4;
+ const labelUnit=unit===1e8?'亿美元':'万美元';
+ const bars=top.map(({name,gdpUsd})=>{
+  const value=(gdpUsd??0)/unit;
+  const label=unit===1e4?String(Math.max(1,Math.round(value))):value<.1?'<0.1':value>=100?Math.round(value).toLocaleString('en-US'):String(Number(value.toFixed(1)));
+  return {name,value,label};
+ });
+ return {unit:labelUnit,bars};
 }
 function populationBars(top:{name:string;population:number}[]){
  const unit=top[0]?.population>=100000?10000:1;
