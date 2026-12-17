@@ -36,6 +36,36 @@ test('NOMOS-MAP-ENGINE-002 modes never depend on the retired Core host directory
  }
 });
 
+test('NOMOS-STUDIO-PHOTO-073 mask workers keep one request, release on abort and fall back on errors',async t=>{
+ const {maskRenderer}=await loadTs('../viewer/photo-mask.ts');
+ const orig=globalThis.Worker;
+ t.after(()=>{if(orig)globalThis.Worker=orig;else delete globalThis.Worker;});
+ const workers=[];
+ globalThis.Worker=class {
+  messages=[];
+  constructor(){workers.push(this);}
+  postMessage(data){this.messages.push(data);}
+  terminate(){this.stopped=true;}
+ };
+ const abort=new AbortController(),geometry={base:[],edits:[]};
+ const draw=maskRenderer(geometry,abort.signal);
+ const first=draw({width:32});
+ assert.equal(draw({width:48}),undefined);
+ const image={};
+ workers[0].onmessage({data:image});
+ assert.equal(await first,image);
+ const next=draw({width:32});
+ assert.equal(workers[0].messages.length,3);
+ abort.abort();
+ assert.equal(await next,undefined);
+ assert.ok(workers[0].stopped);
+ const retry=maskRenderer(geometry,new AbortController().signal);
+ const pending=retry({});
+ workers[1].onerror();
+ assert.equal(await pending,undefined);
+ assert.equal(retry({}),undefined);
+});
+
 test('NOMOS-HOST-VIDEO-001 both studio renderers use the common canvas exporter',async()=>{
  const adapter=await readFile(new URL('../host/encode-video.ts',import.meta.url),'utf8');
  assert.match(adapter,/b-code-共享组件\/server\/video-export/);

@@ -23,6 +23,7 @@ const modeBuild=await build({
   (await readFile(resolve(codeDir,'../../2026-052-NomosCore/z-MapLab账号/logo.svg'))).toString('base64'))},
  metafile:true,
  entryPoints:{...Object.fromEntries(['historical-map','country-photo'].map(id=>[id,resolve(codeDir,'viewer',id+'-mode.ts')])),
+  'photo-mask-worker':resolve(codeDir,'viewer/photo-mask-worker.ts'),
   'photo-island-worker':resolve(codeDir,'viewer/photo-island-worker.ts')},
  outdir:resolve(codeDir,'dist/mode'),entryNames:'[name]',bundle:true,format:'esm',splitting:true,target:'es2022',
  loader:{'.html':'text','.css':'text'},minify:true,

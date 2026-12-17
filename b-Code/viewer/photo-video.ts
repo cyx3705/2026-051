@@ -5,7 +5,8 @@ import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/s
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/nomos-map.js';
 import type {CityStamp} from '../../../2026-052-NomosCore/b-code-图引擎/src/city-surface.js';
 import {chapterBlend,filmOwnerNames} from '../contracts/photo-video.js';
-import {DEG,GlobeCamera,lonLatToUnit,mercatorToLonLat,projectUnit,type GlobeFrame,type Vec3} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {DEG,GlobeCamera,lonLatToUnit,mercatorToLonLat,projectUnit,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {maskRenderer,paintMask} from './photo-mask.js';
 import {drawMapHud,hudGroundScale} from '../../../2026-052-NomosCore/b-code-共享组件/map/index.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
 import {diplomaticPalette} from '../contracts/diplomacy.js';
@@ -630,24 +631,47 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  projection.syncFromMercator(camera);
  const layout=projection.frame(w,h);
  const regions=photoOwnership(scene.photoEdits??[]).regions;
+ // Let the same region worker build the edited border index for the
+ // overview and later moving windows, before the first mask is ready.
+ if(profile&&!only&&state.countryPaintMap&&state.exportMode&&state.deterministicFields){
+  const lines=map.renderer.getRecordLines();
+  lines.prefetchBorderFrame?.(layout,{...state,width:w,height:h,displayQuality,
+   projection:'globe',regionFill:true,paintCountries:map.renderer.packedCountries?.data.countries},signal);
+ }
  const editMask=regions.length?surface():undefined;
- const units=new WeakMap<PhotoFilmScene['rings'][number],Vec3[]>();
+ type Ring=PhotoFilmScene['rings'][number];
+ // Different ownership edits can carry separate copies of the same polygon.
+ // Compare every coordinate once. Only geometry is shared, never paint order.
+ const shapes=new Map<string,{rings:Ring[];units:Float64Array[]}[]>();
+ function pack(polygon:Ring[]){
+  const key=polygon.map(r=>r.length+':'+r[0]).join('/');
+  const bucket=shapes.get(key)??[];
+  const match=bucket.find(s=>s.rings.length===polygon.length&&polygon.every((ring,j)=>
+   ring.length===s.rings[j].length&&ring.every(([x,y],i)=>x===s.rings[j][i][0]&&y===s.rings[j][i][1])));
+  if(match)return match.units;
+  const units=polygon.map(ring=>{
+   const data=new Float64Array(ring.length*3);
+   for(let i=0;i<ring.length;i++){
+    const ll=mercatorToLonLat(ring[i][0],ring[i][1]);
+    data.set(lonLatToUnit(ll.lon,ll.lat),i*3);
+   }
+   return data;
+  });
+  bucket.push({rings:polygon,units});shapes.set(key,bucket);
+  return units;
+ }
+ const baseUnits=pack(rings.slice(0,scene.baseRings??rings.length));
+ const edits=regions.map(edit=>({include:edit.destination===scene.subjectId,polygons:edit.geometry.map(pack)}));
+ shapes.clear();
+ const geometry={base:baseUnits,edits};
  const editedBorder:PhotoFilmScene['rings'][number]=[];
  let from=Infinity,to=-Infinity;
  function projectCountry(frame:GlobeFrame){
   const overview=frame===layout;
   const outline=new Path2D();
-  function project(ring:PhotoFilmScene['rings'][number],path:Path2D,required:boolean){
-   let vectors=units.get(ring);
-   if(!vectors){
-    vectors=ring.map(([x,y])=>{
-     const ll=mercatorToLonLat(x,y);
-     return lonLatToUnit(ll.lon,ll.lat);
-    });
-    units.set(ring,vectors);
-   }
-   for(let i=0;i<vectors.length;i++){
-    const p=projectUnit(vectors[i],frame);
+  function project(vectors:Float64Array,path:Path2D,required:boolean){
+   for(let i=0;i<vectors.length;i+=3){
+    const p=projectUnit([vectors[i],vectors[i+1],vectors[i+2]],frame);
     if(!p.visible&&required&&overview)throw Error('国土超出球面镜头');
     const offset=p.x+p.y*sweepSlope;
     if(required&&overview){from=Math.min(from,offset);to=Math.max(to,offset);}
@@ -657,15 +681,14 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    // closure for the overview, which also supplies the sweep geometry.
    if(overview)path.closePath();
   }
-  for(const ring of rings.slice(0,scene.baseRings??rings.length))project(ring,outline,true);
+  for(const ring of baseUnits)project(ring,outline,true);
   // Resolve overlapping edits in order, including regions given away by the subject.
   if(editMask){
    const mask=editMask;
    mask.globalCompositeOperation='source-over';mask.clearRect(0,0,w,h);mask.fill(outline,'evenodd');
-   for(const edit of regions){
-    const include=edit.destination===scene.subjectId;
+   for(const {include,polygons} of edits){
     mask.globalCompositeOperation=include?'source-over':'destination-out';
-    for(const polygon of edit.geometry){
+    for(const polygon of polygons){
      const path=new Path2D();
      for(const ring of polygon)project(ring,path,include);
      mask.fill(path,'evenodd');
@@ -849,6 +872,39 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  const drawNotes=profile?noteRenderer(profile,flag):undefined;
  const timeline=profile?filmTimeline(profile.markers):undefined;
  const shotAt=timeline?filmTrack(camera,timeline,regional,profile?.nationalArea?.areaKm2):undefined;
+ const forecastCamera=new GlobeCamera();
+ function predictedFrame(shot:typeof settled){
+  forecastCamera.pitch=shot.pitch*DEG;
+  forecastCamera.bearing=shot.bearing*DEG;
+  forecastCamera.syncFromMercator(shot.camera);
+  return forecastCamera.frame(w,h);
+ }
+ // Only the silhouettes run ahead. The map, labels, composer and encoder
+ // remain on one sequential timeline. Each slot holds at most one bitmap.
+ const masks=editMask?[maskRenderer(geometry,signal),maskRenderer(geometry,signal)]:[];
+ type MaskSlot={shot:typeof settled;task:Promise<ImageBitmap|undefined>};
+ let upcoming:MaskSlot|undefined;
+ signal.addEventListener('abort',()=>{
+  upcoming?.task.then(image=>image?.close());
+  upcoming=undefined;
+ },{once:true});
+ function maskAt(time:number,shot:typeof settled,local:GlobeFrame){
+  const index=Math.round(time*photoFilm.fps);
+  const expected=upcoming;
+  const hit=expected&&expected.shot.camera===shot.camera&&expected.shot.pitch===shot.pitch&&expected.shot.bearing===shot.bearing;
+  if(!hit)expected?.task.then(image=>image?.close());
+  upcoming=undefined;
+  const task=hit?expected.task:masks[index%2](local);
+  const at=(index+1)/photoFilm.fps;
+  if(shotAt&&timeline&&at<timeline.duration){
+   const next=shotAt(at);
+   if(next.camera!==shot.camera&&next.camera!==camera&&next.camera!==regional){
+    const pending=masks[(index+1)%2](predictedFrame(next));
+    if(pending)upcoming={shot:next,task:pending};
+   }
+  }
+  return task;
+ }
  const backdrop=surface();
  // All snapshots have copied foreignLabels. Use it for label layout so
  // sampling a new tick never erases the map held in backdrop.
@@ -922,7 +978,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
     const background=render(surrounding,shot,'complete',local);
     const mask=flags.ethnicity?undefined:editMask;
     const boundary=mask?undefined:countryOutline(local);
-    if(mask)projectCountry(local);
+    const maskTask=mask&&maskAt(time,shot,local);
     backdrop.drawImage(await background,0,0);
     // The surrounding pass has selected this frame's exact border window.
     // Overlap the next window with subject rendering and frame readback.
@@ -930,6 +986,11 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
     const source=await render({...flags,cities:false},shot,frame.stage,local);
     const strokes=lineInk(frame.stage);
     if(mask){
+     const image=await maskTask;
+     if(image){
+      mask.globalCompositeOperation='copy';
+      try{mask.drawImage(image,0,0);}finally{image.close();}
+     }else paintMask(mask,geometry,local);
      // Preserve the original antialiased edges instead of reading back an
      // entire frame to threshold alpha and rebuild scanlines in JavaScript.
      mask.save();
@@ -953,10 +1014,9 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   if(flags.ethnicity)drawEthnicity(ctx,scene,projection,local,held.boundary!,marker);
   if(marker)drawMarker(ctx,marker);
  }
- const forecastCamera=new GlobeCamera();
  let previousFrame=-1;
  function prefetchWindows(time:number){
-  const index=Math.round(time*photoFilm.fps),step=index-previousFrame;
+  const index=Math.round(time*photoFilm.fps),step=previousFrame<0?1:index-previousFrame;
   if(!step)return;
   previousFrame=index;
   if(!shotAt||!timeline||step<1||step>3||!state.countryPaintMap)return;
@@ -966,17 +1026,15 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   // The stride is a hint only. A seek, a different lane or a layer switch
   // always renders the actual frame and the engine checks the full query.
   let borderReady=false;
-  for(let ahead=step;ahead<=24;ahead+=step){
+  for(let ahead=step;ahead<=48;ahead+=step){
    const waterCheck=ahead===step||ahead===step*4||ahead===12||ahead===24;
+   if(borderReady&&ahead>24)break;
    if(borderReady&&!waterCheck)continue;
    const at=(index+ahead)/photoFilm.fps;
    if(at>=timeline.duration)break;
    const next=shotAt(at);
    if(next.camera===camera||next.camera===regional)continue;
-   forecastCamera.pitch=next.pitch*DEG;
-   forecastCamera.bearing=next.bearing*DEG;
-   forecastCamera.syncFromMercator(next.camera);
-   const future=forecastCamera.frame(w,h);
+   const future=predictedFrame(next);
    if(ahead===12)gpu.prefetchFieldFrame?.(future,{...viewState,heightOverlay:true,landscapeOverlay:true},signal);
    if(!borderReady)borderReady=lines.prefetchBorderFrame(future,viewState,signal);
    if(waterCheck)lines.prefetchWaterFrame?.(future,viewState,signal,ahead===12);
@@ -986,6 +1044,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   signal.throwIfAborted();
   if(!drawNotes||!profile||!timeline||!shotAt)throw Error('缺少视频介绍');
   const frame=filmFrame(time,timeline);
+  if(previousFrame<0)prefetchWindows(time);
   const shot=shotAt(time);
   // Keep the thematic layer visible on the return after the last label fades.
   if(frame.diplomaticShot&&shot.camera!==camera){
