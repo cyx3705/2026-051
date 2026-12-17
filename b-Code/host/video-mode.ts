@@ -1,7 +1,7 @@
 import {existsSync} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {DATA} from '../src/paths.js';
+import {DATA,historyAssetPath} from '../src/paths.js';
 import {viewerSettingsToView,type VideoHostMode} from '../src/engine-types.js';
 import {historicalEventsPath,historicalModeId,parseHistoricalTimeline} from '../contracts/project.js';
 import {westwardTerrainInputs} from './westward-terrain.js';
@@ -35,8 +35,8 @@ export const historicalVideoMode:VideoHostMode={
     return file;
    },
    fingerprint:{files:[
-    ...(timeline.regionCountry?[join(DATA,'区域场','history-regions.json')]:[]),
-    ...(isWestward(timeline)?['polity-subdivision.json','province-history.json','north-america-history.json','westward-frontiers.json','history-state-changes.json','westward-parcels.json'].map(file=>join(DATA,'区域场',file)):[]),
+    ...(timeline.regionCountry?[historyAssetPath('history-regions.json')]:[]),
+    ...(isWestward(timeline)?['polity-subdivision.json','province-history.json','north-america-history.json','westward-frontiers.json','history-state-changes.json','westward-parcels.json'].map(file=>historyAssetPath(file)):[]),
     ...(timeline.terrainPrediction?westwardTerrainInputs:[]),
     ...(timeline.direction&&existsSync(footprintFile)?[footprintFile]:[]),
     ...(timeline.direction?.series||isWestward(timeline)?[join(DATA,historicalEventsPath)]:[]),

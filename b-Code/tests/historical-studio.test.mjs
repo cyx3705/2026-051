@@ -1925,8 +1925,8 @@ test('MODE-HISTORY-054 the opening respects host field settings, title side and 
 test('MODE-HISTORY-021/031 links tracts, states and changed outlines to dated events using one shared event per instrument',async()=>{
  const {readWestwardProject}=await loadTs('../host/video-mode.ts');
  const {payload:t}=await readWestwardProject();
- const {DATA}=await loadTs('../src/paths.ts');
- const read=async key=>JSON.parse(await fields.readFile(join(DATA,'区域场',key+'.json'),'utf8'));
+ const {historyAssetPath}=await loadTs('../src/paths.ts');
+ const read=async key=>JSON.parse(await fields.readFile(historyAssetPath(key+'.json'),'utf8'));
  const [polity,states,areas]=await Promise.all(['polity-subdivision','province-history','history-footprints'].map(read));
  const reads=t.shots.filter(s=>s.phase==='read');
  const ids=reads.flatMap(s=>s.ids);
@@ -2617,8 +2617,8 @@ test('MODE-HISTORY-026/040 keeps secession light across the change of owner and 
  const {journeyAt,journeyTime}=await loadTs('../contracts/journey.ts');
  const {compileControlField,resolvePolityFlash}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/control-field.ts');
  const {compileFlashes,createDepartureEffect}=await loadTs('../viewer/history-changes.ts');
- const {DATA}=await loadTs('../src/paths.ts');
- const read=async name=>JSON.parse(await fields.readFile(join(DATA,'区域场',name+'.json'),'utf8'));
+ const {historyAssetPath}=await loadTs('../src/paths.ts');
+ const read=async name=>JSON.parse(await fields.readFile(historyAssetPath(name+'.json'),'utf8'));
  const {payload:t}=await readWestwardProject();
  const [polity,areas,states,parcels]=await Promise.all(['polity-subdivision','history-footprints','history-state-changes','westward-parcels'].map(read));
  const periods=areas.USA;
@@ -3129,8 +3129,8 @@ test('MAP-RELIEF-013 plans worldwide terrain and preserves nonblocking viewport 
 
 test('MODE-HISTORY-042 keeps US claims, negotiating lines, occupation and awards on independent dates',async()=>{
  const {activeBorders}=await loadTs('../viewer/northern-borders.ts');
- const {DATA}=await loadTs('../src/paths.ts');
- const {version,features}=JSON.parse(await fields.readFile(join(DATA,'区域场/westward-frontiers.json'),'utf8'));
+ const {historyAssetPath}=await loadTs('../src/paths.ts');
+ const {version,features}=JSON.parse(await fields.readFile(historyAssetPath('westward-frontiers.json'),'utf8'));
  assert.equal(version,1);
  const names=(day,mode='changes')=>activeBorders(features,day,mode).map(r=>r.id.slice('us-border-'.length));
  const has=(day,id,mode)=>names(day,mode).includes(id);
@@ -3368,9 +3368,9 @@ test('MODE-HISTORY-046 local images override one event, fit without cropping and
 });
 
 test('MODE-HISTORY-043 northern claims belong to the host polity without extra main-map fills',async()=>{
- const {DATA}=await loadTs('../src/paths.ts');
+ const {historyAssetPath}=await loadTs('../src/paths.ts');
  const {drawBorders}=await loadTs('../viewer/northern-borders.ts');
- const read=async name=>JSON.parse(await fields.readFile(join(DATA,'区域场',name+'.json'),'utf8'));
+ const read=async name=>JSON.parse(await fields.readFile(historyAssetPath(name+'.json'),'utf8'));
  const {features}=await read('westward-frontiers');
  const {owner,spans}=await read('polity-subdivision');
  assert.equal(owner,'United States of America');

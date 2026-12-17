@@ -133,7 +133,8 @@ export async function mount(ctx:NomosModeContext){
  };
 
  photoMode=mountCountryPhoto(photoButton,panel,request,snapshot,draw,()=>{
-  // Match the current display precision, but never polygonize a culled display window.
+  // Use the active view as input. regionClosurePrecision requests original
+  // vertices independently of the display LOD for every saved edit.
   const coverage=map.renderer.lines?.administrativeWindow(state)?.coverage;
   if(coverage)return {scale:coverage.scale,detail:coverage.detail,quality:coverage.quality};
   const frame=state.projection==='globe'?globe.frame(state.width,state.height,state.globeLighting,state.sunLon):null;

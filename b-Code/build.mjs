@@ -1,4 +1,5 @@
 import {build} from 'esbuild';
+import {historyAssetPath} from './src/paths.ts';
 import {readFile} from '../../2026-052-NomosCore/b-code-图引擎/server/field-store.ts';
 import {mkdir,readdir,unlink,copyFile,rm,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -31,14 +32,14 @@ const modeBuild=await build({
 const modeDir=resolve(codeDir,'dist/mode');
 // A map asset, not part of the server bundle. Developers without the local
 // atlas can still build other modes. Never leave a stale atlas in dist.
-const dataDir=process.env.NOMOS_DATA_DIR||resolve(codeDir,'../../2026-050-NomosData/b-Data');
+
 for(const historyAsset of ['north-america-history.json','history-footprints.json','history-state-changes.json','westward-parcels.json']){
 try{
- const source=resolve(dataDir,'区域场',historyAsset),target=resolve(modeDir,historyAsset);
+ const source=historyAssetPath(historyAsset),target=resolve(modeDir,historyAsset);
  if(historyAsset==='north-america-history.json'){
   // The inspector only needs the records. The host owns the actual map fields.
   const {version,crosswalk,features}=JSON.parse(await readFile(source,'utf8'));
-  const borders=JSON.parse(await readFile(resolve(dataDir,'区域场/westward-frontiers.json'),'utf8'));
+  const borders=JSON.parse(await readFile(historyAssetPath('westward-frontiers.json'),'utf8'));
   if(borders.version!==1||!borders.features.length)throw Error('北部争界资料版本不匹配');
   // DATA-042 replaces two coarse DATA-028 sketches in this film only.
   const replaced=new Set(['Maine–New Brunswick Boundary Dispute','Alaska–Canada Provisional Boundary, Lynn Canal']);

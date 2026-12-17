@@ -1,7 +1,7 @@
 import {readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
-import {join} from 'node:path';
+
 import type {Camera,Point} from '../src/engine-types.js';
-import {DATA} from '../src/paths.js';
+import {historyAssetPath} from '../src/paths.js';
 import {DEG,GlobeCamera,fitDeclarationOutlines,lonLatToMercator} from '../src/globe-math.js';
 import {historicalTimelineEvents,type HistoricalTimeline} from '../contracts/project.js';
 import {isWestward} from '../contracts/westward.js';
@@ -14,7 +14,7 @@ import {cardWidth,eventPanelLayout,insetLayout} from '../contracts/history-panel
 import {readHistoricalEventField} from './events.js';
 import {historyEntries,type Entry,type ChangeSources,type Extent} from './history-entries.js';
 
-export const footprintFile=join(DATA,'区域场','history-footprints.json');
+export const footprintFile=historyAssetPath('history-footprints.json');
 
 // Measure on the globe: the centre of the map is left of the optical axis.
 // Reserve more clearance for pins than for an unmarked shoreline.
@@ -249,7 +249,7 @@ export async function resolveHistory(t:HistoricalTimeline){
    .filter(e=>westward?!e.series||e.series==='us-westward':!d?.series||e.series===d.series);
  }
  if(!d)return t;
- const read=async(name:string)=>JSON.parse(await readFile(join(DATA,'区域场',name+'.json'),'utf8'));
+ const read=async(name:string)=>JSON.parse(await readFile(historyAssetPath(name+'.json'),'utf8'));
  const areas=await read('history-footprints').catch(e=>{
   if(westward||e.code!=='ENOENT')throw e;
   return {};
