@@ -370,6 +370,29 @@ test('NOMOS-STUDIO-PHOTO-026 NOMOS-STUDIO-PHOTO-048 introduces the marker before
  }
 });
 
+test('NOMOS-STUDIO-PHOTO-067 interleaved workers share a camera only during exact marker stops',()=>{
+ const base={x:755246,y:6640220,scale:1136},regional={...base,scale:1680};
+ const at=filmTrack(base,timeline,regional);
+ for(const cue of timeline.cues.filter(c=>c.points)){
+  for(const [i] of cue.points.entries()){
+   const start=cue.start+cue.duration+4*i;
+   const end=i+1===cue.points.length?3.75:4.25;
+   const stop=at(start+2.5),saved=structuredClone(stop);
+   for(const step of [1,2,3]){
+    for(let n=Math.round(end*60);n>=150;n-=step){
+     const shot=at(start+n/60);
+     assert.equal(shot.camera,stop.camera);
+     assert.equal(shot.bearing,stop.bearing);
+     assert.equal(shot.pitch,stop.pitch);
+    }
+   }
+   assert.notEqual(at(start+149/60).camera,stop.camera);
+   assert.notEqual(at(start+end+1/60).camera,stop.camera);
+   assert.deepEqual(stop,saved);
+  }
+ }
+});
+
 test('NOMOS-STUDIO-PHOTO-027 follows smoothly within each layer and settles without a sudden stop',()=>{
  const base={x:755246,y:6640220,scale:1136},at=filmTrack(base,timeline);
  const {fps}=photoFilm;

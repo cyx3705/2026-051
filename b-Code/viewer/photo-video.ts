@@ -733,9 +733,12 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  }
 
  const layers={} as Record<Stage,HTMLCanvasElement>;
- async function diplomaticFrame(target:CanvasRenderingContext2D,shot:typeof settled,marker?:Pin){
+ async function diplomaticFrame(target:CanvasRenderingContext2D,shot:typeof settled){
   const source=await render(filmLayers('diplomacy'),shot,'diplomacy');
   if(source!==target.canvas)target.drawImage(source,0,0);
+  diplomaticLabels(target,shot);
+ }
+ function diplomaticLabels(target:CanvasRenderingContext2D,shot:typeof settled,marker?:Pin){
   if(scene.diplomacyMap){
    projection.bearing=shot.bearing*DEG;
    projection.syncFromMercator(shot.camera);
@@ -785,6 +788,10 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  const timeline=profile?filmTimeline(profile.markers):undefined;
  const shotAt=timeline?filmTrack(camera,timeline,regional,profile?.nationalArea?.areaKm2):undefined;
  const backdrop=surface();
+ // All snapshots have copied foreignLabels. Use it for label layout so
+ // sampling a new tick never erases the map held in backdrop.
+ const labelScratch=foreignLabels;
+ let held: {stage:Stage;shot:typeof settled;boundary?:Path2D}|undefined;
  // Workers render interleaved frames and can seek backwards. Resolve collisions
  // at fixed quarter-second poses, never relative to the last frame rendered.
  const sampleCamera=new GlobeCamera(),layouts=new Map<string,CityStamp[]>();
@@ -799,8 +806,8 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   sampleCamera.syncFromMercator(shot.camera);
   const f=sampleCamera.frame(w,h,view.globeLighting,view.sunLon);
   meterShot(f);
-  backdrop.clearRect(0,0,w,h);
-  cities.draw(backdrop,shot.camera,{...cityState,globe:sampleCamera,globeFrame:f},showAll?undefined:foreign);
+  labelScratch.clearRect(0,0,w,h);
+  cities.draw(labelScratch,shot.camera,{...cityState,globe:sampleCamera,globeFrame:f},showAll?undefined:foreign);
   const stamps=cities.snapshotStamps();
   if(layouts.size>=6)layouts.delete(layouts.keys().next().value!);
   layouts.set(key,stamps);
@@ -832,24 +839,63 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   const local=projection.frame(w,h,view.globeLighting,view.sunLon);
   meterShot(local);
   const marker=markerLayout(ctx,frame,projection,local);
-  if(frame.stage==='diplomacy')return diplomaticFrame(ctx,shot,marker);
   if(frame.stage==='complete'){
    await render(surrounding,shot);
    movingLabels(time,shot,local,frame.stage);
    return;
   }
-  const boundary=countryOutline(local);
   const flags=filmLayers(frame.stage);
-  backdrop.clearRect(0,0,w,h);
-  backdrop.drawImage(await render(surrounding,shot),0,0);
-  const source=await render({...flags,cities:false},shot,frame.stage);
-  drawSubject(backdrop,boundary,source,frame.stage,lineInk(frame.stage));
+  // filmTrack shares immutable cameras only at exact stops. Each worker
+  // keeps one clean map, never a marker, label fade or HUD from a prior time.
+  if(!held||held.stage!==frame.stage||held.shot.camera!==shot.camera||
+     held.shot.pitch!==shot.pitch||held.shot.bearing!==shot.bearing){
+   held=undefined;
+   backdrop.clearRect(0,0,w,h);
+   if(frame.stage==='diplomacy'){
+    backdrop.drawImage(await render(flags,shot,frame.stage),0,0);
+    held={stage:frame.stage,shot};
+   }else{
+    const boundary=countryOutline(local);
+    backdrop.drawImage(await render(surrounding,shot),0,0);
+    // The surrounding pass has selected this frame's exact border window.
+    // Overlap the next window with subject rendering and frame readback.
+    prefetchBorders(time);
+    const source=await render({...flags,cities:false},shot,frame.stage);
+    drawSubject(backdrop,boundary,source,frame.stage,lineInk(frame.stage));
+    held={stage:frame.stage,shot,boundary};
+   }
+  }
   ctx.drawImage(backdrop.canvas,0,0);
+  if(frame.stage==='diplomacy')return diplomaticLabels(ctx,shot,marker);
   movingLabels(time,shot,local,frame.stage,marker);
-  if(flags.ethnicity)drawEthnicity(ctx,scene,projection,local,boundary,marker);
+  if(flags.ethnicity)drawEthnicity(ctx,scene,projection,local,held.boundary!,marker);
   if(marker)drawMarker(ctx,marker);
  }
+ const forecastCamera=new GlobeCamera();
+ let previousFrame=-1;
+ function prefetchBorders(time:number){
+  const index=Math.round(time*photoFilm.fps),step=index-previousFrame;
+  if(!step)return;
+  previousFrame=index;
+  if(!shotAt||!timeline||step<1||step>3||!state.countryPaintMap)return;
+  const lines=map.renderer.getRecordLines();
+  if(!lines.prefetchBorderFrame)return;
+  const viewState={...state,regionFill:true,paintCountries:map.renderer.packedCountries?.data.countries};
+  // The stride is a hint only. A seek, a different lane or a layer switch
+  // always renders the actual frame and the engine checks the full query.
+  for(let ahead=step;ahead<=12;ahead+=step){
+   const at=(index+ahead)/photoFilm.fps;
+   if(at>=timeline.duration)break;
+   const next=shotAt(at);
+   if(next.camera===camera||next.camera===regional)continue;
+   forecastCamera.pitch=next.pitch*DEG;
+   forecastCamera.bearing=next.bearing*DEG;
+   forecastCamera.syncFromMercator(next.camera);
+   if(lines.prefetchBorderFrame(forecastCamera.frame(w,h),viewState,signal))break;
+  }
+ }
  async function renderAt(time:number){
+  signal.throwIfAborted();
   if(!drawNotes||!profile||!timeline||!shotAt)throw Error('缺少视频介绍');
   const frame=filmFrame(time,timeline);
   const shot=shotAt(time);
@@ -877,6 +923,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   const {x,y,scale}=hudCamera;
   const ground=hudGroundScale(scale,mercatorToLonLat(x,y).lat);
   drawMapHud(ctx,hudCamera,w,frame.hudTime,0,ground,profile.name,logo,photoHudPanel);
+  prefetchBorders(time);
  }
  return {renderAt,cityLabels,reference(stage:Stage){
   if(!stages.includes(stage)||stage==='blank')throw Error('无效的参考图层');
