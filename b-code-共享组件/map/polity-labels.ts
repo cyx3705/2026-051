@@ -11,6 +11,7 @@ type Shape={
   bounds?:number[];
   customName?:string;
   edits?:Shape[];
+  cacheKey?:object;
   evenOdd?:boolean;
   components:{bounds:number[];first:number;count:number}[];
   _binPts:Float32Array; _binRingStarts:Uint32Array; _binRingCounts:Uint32Array;
@@ -18,22 +19,107 @@ type Shape={
 type Snapshot={countries:Shape[];aliases?:Record<string,string>};
 type Box={x:number;y:number;size:number;cos:number;sin:number};
 const placements=new WeakMap<object,Map<number,Box|null>>();
-const placementKey=(c:Shape)=>c.edits?c:c._binPts;
+const placementKey=(c:Shape)=>c.edits?(c.cacheKey??c):c._binPts;
+
+interface PackedRingShape {
+  components:{bounds:number[];first:number;count:number}[];
+  _binPts:Float32Array; _binRingStarts:Uint32Array; _binRingCounts:Uint32Array;
+}
+const packedRingShapes=new WeakMap<Point[][],PackedRingShape>();
 
 /** Adapt a set of even/odd rings to the same fitter used by packed snapshots. */
 export function polityShape(id:string,rings:Point[][]):Shape{
-  const points=new Float32Array(2*rings.reduce((n,ring)=>n+ring.length,0));
-  const starts=new Uint32Array(rings.length),counts=new Uint32Array(rings.length);
-  let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity,k=0;
-  rings.forEach((ring,i)=>{
-    starts[i]=k/2;counts[i]=ring.length;
-    for(const [x,y] of ring){
-      points[k++]=x;points[k++]=y;
-      w=Math.min(w,x);s=Math.min(s,y);e=Math.max(e,x);n=Math.max(n,y);
+  let packed=packedRingShapes.get(rings);
+  if(!packed){
+    const points=new Float32Array(2*rings.reduce((n,ring)=>n+ring.length,0));
+    const starts=new Uint32Array(rings.length),counts=new Uint32Array(rings.length);
+    let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity,k=0;
+    rings.forEach((ring,i)=>{
+      starts[i]=k/2;counts[i]=ring.length;
+      for(const [x,y] of ring){
+        points[k++]=x;points[k++]=y;
+        w=Math.min(w,x);s=Math.min(s,y);e=Math.max(e,x);n=Math.max(n,y);
+      }
+    });
+    packed={components:[{bounds:[w,s,e,n],first:0,count:rings.length}],
+      _binPts:points,_binRingStarts:starts,_binRingCounts:counts};
+    packedRingShapes.set(rings,packed);
+  }
+  return {id,name:id,evenOdd:true,...packed};
+}
+
+class BoxGrid {
+  private readonly side:number;
+  private readonly west:number;
+  private readonly south:number;
+  private readonly cw:number;
+  private readonly ch:number;
+  private readonly cells:(number[]|undefined)[];
+  private readonly wide:number[]=[];
+  constructor(private readonly boxes:readonly number[][]){
+    let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity;
+    for(const b of boxes){
+      if(b[0]<w)w=b[0];if(b[1]<s)s=b[1];if(b[2]>e)e=b[2];if(b[3]>n)n=b[3];
     }
-  });
-  return {id,name:id,evenOdd:true,components:[{bounds:[w,s,e,n],first:0,count:rings.length}],
-    _binPts:points,_binRingStarts:starts,_binRingCounts:counts};
+    this.side=Math.max(1,Math.min(64,Math.ceil(Math.sqrt(boxes.length/4))));
+    this.west=Number.isFinite(w)?w:0;
+    this.south=Number.isFinite(s)?s:0;
+    this.cw=Math.max(1,(e-w)/this.side);
+    this.ch=Math.max(1,(n-s)/this.side);
+    this.cells=new Array(this.side*this.side);
+    for(let id=0;id<boxes.length;id++){
+      const b=boxes[id];
+      const l=this.col(b[0]),r=this.col(b[2]),bo=this.row(b[1]),t=this.row(b[3]);
+      if((r-l+1)*(t-bo+1)>32){this.wide.push(id);continue;}
+      for(let row=bo;row<=t;row++)for(let col=l;col<=r;col++){
+        const idx=row*this.side+col;
+        (this.cells[idx]??=[]).push(id);
+      }
+    }
+  }
+  private col(x:number){return Math.max(0,Math.min(this.side-1,Math.floor((x-this.west)/this.cw)));}
+  private row(y:number){return Math.max(0,Math.min(this.side-1,Math.floor((y-this.south)/this.ch)));}
+  query(box:number[],minId=0,out=new Set<number>()){
+    for(const id of this.wide)if(id>=minId&&intersects(this.boxes[id],box))out.add(id);
+    const l=this.col(box[0]),r=this.col(box[2]),bo=this.row(box[1]),t=this.row(box[3]);
+    for(let row=bo;row<=t;row++)for(let col=l;col<=r;col++){
+      const cell=this.cells[row*this.side+col];
+      if(!cell)continue;
+      for(const id of cell)if(id>=minId&&intersects(this.boxes[id],box))out.add(id);
+    }
+    return out;
+  }
+  queryPoint(x:number,y:number):number[]{
+    const found:number[]=[];
+    for(const id of this.wide){
+      const b=this.boxes[id];
+      if(x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3])found.push(id);
+    }
+    const cell=this.cells[this.row(y)*this.side+this.col(x)];
+    if(cell)for(const id of cell){
+      const b=this.boxes[id];
+      if(x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3])found.push(id);
+    }
+    return found.length>1?found.sort((a,b)=>b-a):found;
+  }
+}
+
+interface CacheTrieNode {
+  key:object;
+  same?:WeakMap<Float32Array,CacheTrieNode>;
+  diff?:WeakMap<Float32Array,CacheTrieNode>;
+}
+const editCacheTrie=new WeakMap<Float32Array,CacheTrieNode>();
+function editCacheKey(basePts:Float32Array,ownerId:string,edits:Shape[]):object{
+  let node=editCacheTrie.get(basePts);
+  if(!node)editCacheTrie.set(basePts,node={key:{}});
+  for(const edit of edits){
+    const map=edit.id===ownerId?(node.same??=new WeakMap()):(node.diff??=new WeakMap());
+    let next=map.get(edit._binPts);
+    if(!next)map.set(edit._binPts,next={key:{}});
+    node=next;
+  }
+  return node.key;
 }
 
 const painted=new WeakMap<TerritoryOverrideMap,{source:Snapshot;countries:Shape[]}>();
@@ -46,14 +132,24 @@ function labelCountries(data:Snapshot,paint?:TerritoryOverrideMap){
   if(previous?.source===data)return previous.countries;
   const names=new Map(data.countries.map(c=>[c.id,c.name]));
   const edits=paint.countries.map(c=>polityShape(c.id,c.rings));
+  const editGrid=edits.length?new BoxGrid(edits.map(e=>e.components[0].bounds)):undefined;
+  const baseCount=data.countries.length;
   // Each original territory and addition is a candidate for its final owner.
-  // Keep unaffected geometry on the original placement cache.
+  // Keep unaffected geometry and unchanged edit intersections on stable cache keys.
   const countries=[...data.countries,...edits].map((shape,i)=>{
-    const id=i<data.countries.length?paint.countryOwners?.get(shape.id)??shape.id:shape.id;
-    const relevant=edits.filter((edit,j)=>j>i-data.countries.length&&
-      shape.components.some(p=>intersects(p.bounds,edit.components[0].bounds)));
+    const id=i<baseCount?paint.countryOwners?.get(shape.id)??shape.id:shape.id;
+    let relevant:Shape[]|undefined;
+    if(editGrid){
+      const minEdit=Math.max(0,i-baseCount+1);
+      if(minEdit<edits.length){
+        const hits=new Set<number>();
+        for(const p of shape.components)editGrid.query(p.bounds,minEdit,hits);
+        if(hits.size)relevant=[...hits].sort((a,b)=>a-b).map(j=>edits[j]);
+      }
+    }
     const customName=paint.ownerNames?.[id];
-    return {...shape,id,name:names.get(id)??id,customName,edits:relevant.length?relevant:undefined};
+    const cacheKey=relevant&&shape._binPts?editCacheKey(shape._binPts,id,relevant):undefined;
+    return {...shape,id,name:names.get(id)??id,customName,edits:relevant,cacheKey};
   });
   painted.set(paint,{source:data,countries});
   return countries;
@@ -101,15 +197,41 @@ function interior(c:Shape,part:Shape['components'][number],cols:number,rows:numb
     const row=cuts[k].sort((a,b)=>a-b);
     for(let j=1;j<row.length;j+=2)mask.fill(1,k*cols+cell(row[j-1]),k*cols+cell(row[j]));
   }
-  // Restrict each candidate to cells still owned after all edits, in paint order.
+  // Restrict each candidate to cells still owned after all edits, in paint order,
+  // rasterizing each overlapping edit directly onto only its intersecting rows.
   if(c.edits){
     const original=exclusive?undefined:mask.slice();
     for(const edit of c.edits){
-      const part=edit.components[0];
-      if(!intersects(bounds,part.bounds))continue;
-      const coverage=interior(edit,part,cols,rows,bounds);
-      // For area, count overlapping additions only once, even for the same owner.
-      for(let i=0;i<mask.length;i++)if(coverage[i])mask[i]=original&&edit.id===c.id?original[i]:0;
+      const ePart=edit.components[0];
+      const [ew,es,ee,en]=ePart.bounds;
+      if(w>=ee||s>=en||e<=ew||n<=es)continue;
+      const rowLo=Math.max(0,Math.ceil((es-s)/step-.5));
+      const rowHi=Math.min(rows,Math.ceil((en-s)/step-.5));
+      if(rowLo>=rowHi)continue;
+      const ePts=edit._binPts;
+      const eCuts:number[][]=Array.from({length:rowHi-rowLo},():number[]=>[]);
+      for(let r=ePart.first;r<ePart.first+ePart.count;r++){
+        const start=edit._binRingStarts[r]*2,end=start+edit._binRingCounts[r]*2;
+        for(let i=start,j=end-2;i<end;j=i,i+=2){
+          const y=ePts[j+1],dy=ePts[i+1]-y;
+          if(!dy)continue;
+          const lo=Math.max(rowLo,Math.ceil((Math.min(y,y+dy)-s)/step-.5));
+          const hi=Math.min(rowHi,Math.ceil((Math.max(y,y+dy)-s)/step-.5));
+          for(let k=lo;k<hi;k++)eCuts[k-rowLo].push(ePts[j]+(ePts[i]-ePts[j])*(s+(k+.5)*step-y)/dy);
+        }
+      }
+      const restore=!!(original&&edit.id===c.id);
+      for(let k=rowLo;k<rowHi;k++){
+        const row=eCuts[k-rowLo];
+        if(row.length<2)continue;
+        row.sort((a,b)=>a-b);
+        const base=k*cols;
+        for(let j=1;j<row.length;j+=2){
+          const c0=cell(row[j-1]),c1=cell(row[j]);
+          if(restore)for(let x=base+c0;x<base+c1;x++)mask[x]=original![x];
+          else mask.fill(0,base+c0,base+c1);
+        }
+      }
     }
   }
   return mask;
@@ -315,16 +437,31 @@ function footprintArea(c:Shape){
 }
 
 // Province rows have no stable political owner. Locate the fitted anchor
-// in the dated snapshot, testing the last painted territory first.
+// in the dated snapshot, testing the last painted territory first via spatial grid.
 const owners=new WeakMap<Shape[],WeakMap<Box,string>>();
+const countryGrids=new WeakMap<Shape[],BoxGrid>();
+function shapeOuterBounds(c:Shape){
+  if(c.bounds)return c.bounds;
+  let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity;
+  for(const p of c.components){
+    const b=p.bounds;
+    if(b[0]<w)w=b[0];if(b[1]<s)s=b[1];if(b[2]>e)e=b[2];if(b[3]>n)n=b[3];
+  }
+  return [w,s,e,n];
+}
 function parentOf(countries:Shape[],box:Box){
   let cache=owners.get(countries);
   if(!cache)owners.set(countries,cache=new WeakMap());
   const cached=cache.get(box);
   if(cached!==undefined)return cached;
+  let grid=countryGrids.get(countries);
+  if(!grid){
+    grid=new BoxGrid(countries.map(shapeOuterBounds));
+    countryGrids.set(countries,grid);
+  }
   const {x,y}=box;
   const outside=(b:number[])=>x<b[0]||x>b[2]||y<b[1]||y>b[3];
-  for(let k=countries.length-1;k>=0;k--){
+  for(const k of grid.queryPoint(x,y)){
     const c=countries[k],pts=c._binPts;
     if(!pts||c.bounds&&outside(c.bounds))continue;
     for(const part of c.components){
@@ -343,6 +480,9 @@ function parentOf(countries:Shape[],box:Box){
   cache.set(box,'');
   return '';
 }
+
+type OwnerEntry={id:string;text:string;layout:ReturnType<typeof measureLabel>;box:Box;area:number};
+const ownerSummaries=new WeakMap<Snapshot,WeakMap<Shape[],Map<string,OwnerEntry[]>>>();
 
 const maxParentShare=.08,minChildShare=.002;
 const movingDetail=new WeakMap<CanvasRenderingContext2D,Set<string>>();
@@ -388,6 +528,15 @@ export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapSt
     if(live)remaining-=performance.now()-start;
     return result;
   }
+  function fitArea(c:Shape){
+    const cached=areas.get(placementKey(c));
+    if(cached!==undefined)return cached;
+    if(live&&remaining<=0){pending=true;return 0;}
+    const start=live?performance.now():0;
+    const result=footprintArea(c);
+    if(live)remaining-=performance.now()-start;
+    return result;
+  }
   const project=(x:number,y:number)=>frame?state.globe.projectMercator(x,y,frame):
     {x:width/2+(x-cam.x)/scale,y:height/2-(y-cam.y)/scale,limb:1,visible:true};
   ctx.save();
@@ -410,20 +559,35 @@ export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapSt
     return t*t*(3-2*t);
   }
   if(national){
-    const best=new Map<string,{text:string;layout:Layout;box:Box;area:number}>();
-    for(const c of countries){
-      const text=c.customName?polityName({id:'',name:c.customName},undefined,language)||c.customName:
-        polityName(c,data.aliases,language);
-      if(!text)continue;
-      const layout=measureLabel(text,language);
-      const box=fitLabel(c,layout.width/layout.height);
-      if(!box)continue;
-      const prior=best.get(c.id);
-      const area=(prior?.area??0)+(local?footprintArea(c):0);
-      if(!prior||box.size>prior.box.size)best.set(c.id,{text,layout,box,area});
-      else prior.area=area;
+    const summaryKey=`${language}:${local?1:0}`;
+    let byShapes=ownerSummaries.get(data);
+    let byKey=byShapes?.get(countries);
+    let summary=byKey?.get(summaryKey);
+    if(!summary){
+      const best=new Map<string,{text:string;layout:Layout;box:Box;area:number}>();
+      const beforePending=pending;
+      for(const c of countries){
+        const text=c.customName?polityName({id:'',name:c.customName},undefined,language)||c.customName:
+          polityName(c,data.aliases,language);
+        if(!text)continue;
+        const layout=measureLabel(text,language);
+        const box=fitLabel(c,layout.width/layout.height);
+        if(!box)continue;
+        const prior=best.get(c.id);
+        const area=(prior?.area??0)+(local?fitArea(c):0);
+        if(!prior||box.size>prior.box.size)best.set(c.id,{text,layout,box,area});
+        else prior.area=area;
+      }
+      const list:OwnerEntry[]=[];
+      for(const [id,entry] of best)list.push({id,...entry});
+      if(!pending&&!beforePending){
+        if(!byShapes)ownerSummaries.set(data,byShapes=new WeakMap());
+        if(!byKey)byShapes.set(countries,byKey=new Map());
+        byKey.set(summaryKey,list);
+      }
+      summary=list;
     }
-    for(const [id,{text,layout,box,area}] of best){
+    for(const {id,text,layout,box,area} of summary){
       const candidate=prepare(text,layout,box,area,false);
       if(candidate){candidate.branch=id;parents.set(id,candidate);}
     }

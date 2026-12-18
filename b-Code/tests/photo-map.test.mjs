@@ -219,3 +219,20 @@ test('NOMOS-STUDIO-PHOTO-016 rejects continental land and islands clipped or beh
  assert.deepEqual(select({...view,rect:[0,0,501,800]}),[]);
  assert.deepEqual(select({...view,frame:null}),[[ring]]);
 });
+
+test('NOMOS-MAP-BORDER-007 photoMap spatial index matches linear last-writer-wins across many edits',async()=>{
+ const {photoMap}=await moduleFrom('../../b-code-拍照模式/viewer/photo-map.ts');
+ const sq=(x,y,s)=>[[[x,y],[x+s,y],[x+s,y+s],[x,y+s],[x,y]]];
+ const edits=[];
+ for(let i=0;i<24;i++){
+  edits.push({level:2,destination:'P'+(i%5),geometry:[sq(i*100,0,150)]});
+ }
+ edits.push({level:2,destination:'TOP',geometry:[sq(220,20,80)]});
+ edits.push({level:0,source:'BASE',destination:'MERGED'});
+ const map=photoMap(edits);
+ assert.equal(map.ownerAt(250,50,'BASE'),'TOP');
+ assert.equal(map.ownerAt(210,50,'BASE'),'P2');
+ assert.equal(map.ownerAt(2350,50,'BASE'),'P3');
+ assert.equal(map.ownerAt(-500,-500,'BASE'),'MERGED');
+ assert.equal(map.ownerAt(-500,-500,'OTHER'),'OTHER');
+});

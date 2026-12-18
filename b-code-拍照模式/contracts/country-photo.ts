@@ -171,7 +171,10 @@ export function parseCountryPhotoRequest(input:unknown){
   ...(displayQuality!==undefined?{displayQuality}:{})};
 }
 
+const ownershipCache=new WeakMap<readonly PhotoEdit[],{length:number;countries:Map<string,string>;regions:PhotoRegionEdit[]}>();
 export function photoOwnership(edits:readonly PhotoEdit[]){
+ const cached=ownershipCache.get(edits);
+ if(cached&&cached.length===edits.length)return cached;
  const countries=new Map<string,string>();
  const regions:PhotoRegionEdit[]=[];
  for(let i=edits.length-1;i>=0;i--){
@@ -180,7 +183,9 @@ export function photoOwnership(edits:readonly PhotoEdit[]){
   if(edit.level===0)countries.set(edit.source,destination);
   else regions.push({...edit,destination});
  }
- return {countries,regions:regions.reverse()};
+ const result={length:edits.length,countries,regions:regions.reverse()};
+ ownershipCache.set(edits,result);
+ return result;
 }
 
 export function countryPhotoFilename(country:string,width:number,height:number,date?:string){
