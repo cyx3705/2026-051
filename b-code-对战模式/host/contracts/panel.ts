@@ -1,3 +1,4 @@
+import {VIEWER_ACTIONS as mapActions} from '../../../b-code-共享组件/contracts/view-presets.js';
 import type {Camera,ExportConfig} from './index.js';
 export const PANEL_VERSION=1;
 export const PANEL_CHANNEL='nomos-control';
@@ -19,7 +20,7 @@ export function viewerHistoricalSettings(saved:Record<string,unknown>):Pick<View
  const historical=year!==undefined&&Number.isInteger(year)&&year>=0&&year<2000;
  return {regionTimeline:historical,regionYear:historical?year:2000};
 }
-export const VIEWER_ACTIONS=['reset','viewGlobe','viewEurope','alignNorth','view1','view100','view10000','frontPlay','frontDeclareWar','frontRecord','frontFocus','frontOverview','frontSave','frontSaveScript'] as const;
+export const VIEWER_ACTIONS=[...mapActions,'frontPlay','frontDeclareWar','frontRecord','frontFocus','frontOverview','frontSave','frontSaveScript'] as const;
 export type ViewerAction=typeof VIEWER_ACTIONS[number];
 export type SettingCommand = {[K in keyof ViewerSettings]:{kind:'setting';key:K;value:ViewerSettings[K]}&
  (K extends 'regionYear'?{playback?:boolean}:unknown)}[keyof ViewerSettings];

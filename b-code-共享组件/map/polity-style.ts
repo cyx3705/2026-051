@@ -1,8 +1,13 @@
 // Ordinary atlas ink preserves terrain luminance. Vary chroma as well as hue
 // so the legal stages remain distinct on the same slope.
+export const flashColor=[255,255,255] as const;
 export const claimed={rgb:[145,210,255],alpha:.99} as const;
 export const admitted={rgb:[8,36,161],alpha:1} as const;
 export const controlled={rgb:[0,137,246],alpha:.98} as const;
+
+export function legacyPigment(name:string|undefined,hasStart:boolean){
+ return name==='claimed'?claimed:name==='controlled'?controlled:name==='admitted'||hasStart?admitted:claimed;
+}
 
 export const controlLegend=([claimed,controlled,admitted] as const).map(({rgb},i)=>
  ['rgb('+rgb.join(',')+')',['宣称领土','谈判实控','建州领土'][i]] as const);

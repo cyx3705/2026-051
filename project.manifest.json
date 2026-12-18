@@ -35,6 +35,7 @@
       "b-Backup"
     ],
     "localOnlyRoots": [
+      "z-对战视频",
       "b-Data",
       "b-Backup",
       "z-BGM",
@@ -96,6 +97,7 @@
     "previewTerrainPrediction": "python b-code-历史地图/host/Terrain-Prediction.py preview",
     "installTerrainCuda": "python b-code-历史地图/host/Terrain-Prediction.py install-cuda",
     "trainTerrainSR": "python b-code-历史地图/host/Train-TerrainSR.py",
+    "verifyHot": "npm run test:hot",
     "verifyBattle": "npm run test:battle",
     "testSettlement": "npm run test:settlement",
     "buildCuda": "npm run build:cuda"
@@ -166,15 +168,21 @@
   "bindings": {
     "#nomos/presentation": "./b-code-共享组件/map/presentation.ts",
     "#nomos/theme": "./b-code-共享组件/map/theme.ts",
-    "#nomos/workbench": "./b-code-共享组件/viewer/workbench.ts",
+    "#nomos/extensions": "./b-code-共享组件/viewer/extensions.ts",
     "#nomos/compat/*": "./b-code-共享组件/map/*.ts",
-    "#nomos/overlays": "./b-code-共享组件/contracts/panel-overlays.ts",
+    "#nomos/panel": "./b-code-共享组件/contracts/panel.ts",
     "#nomos/components": "./b-code-共享组件/map/index.ts",
     "#nomos/event-frame": "./b-code-共享组件/map/event-frame.ts"
   },
   "workspace": {
     "public": "b-code-共享组件/public",
-    "ui": "b-code-共享组件/ui",
+    "aliases": {
+      "/workbench.js": "/modes/workbench/viewer.js",
+      "/control-panel": "/modes/control-panel/control-panel.html",
+      "/control-panel.js": "/modes/control-panel/control-panel.js",
+      "/control-panel.css": "/modes/control-panel/control-panel.css",
+      "/panel-app.js": "/modes/control-panel/viewer.js"
+    },
     "web": {
       "map-engine/components": "b-code-共享组件/map/index.ts",
       "fields": "b-code-共享组件/viewer/fields.ts",

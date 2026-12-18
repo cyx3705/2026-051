@@ -1,8 +1,9 @@
+import {viewPresets} from '../contracts/view-presets.js';
 import {economyStops} from '../map/print-style.js';
 import {controls} from '../contracts/viewer-controls.js';
 import {controlWidget} from '../ui/control-widget.js';
 import {MAP_OVERLAY_KEYS,TERRAIN_DETAIL_KEYS,overlayDisabled} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
-import type {PanelCommand,ViewerSnapshot,ViewerSettings,ViewerAction} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
+import type {PanelCommand,ViewerSnapshot,ViewerSettings} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
 
 const SPEEDS=[1,5,20,50,100].map(rate=>({unit:'year' as const,rate,label:`${rate}年/秒`}));
 type TimelinePosition={month:number;unit:typeof SPEEDS[number]['unit']};
@@ -254,12 +255,17 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
   }
   if(toggles.childElementCount&&!toggles.parentNode)group.append(toggles);
   if(index===1){
-   const rowGlobe=document.createElement('div');rowGlobe.className='map-tool-actions';
-   for(const [name,title] of [['viewGlobe','全球轨道'],['viewEurope','欧洲轨道'],['alignNorth','回正北向']]){const button=document.createElement('button');button.textContent=title;button.onclick=()=>void run({kind:'action',name:name as ViewerAction});rowGlobe.append(button);}
-   group.append(rowGlobe);
-   const row=document.createElement('div');row.className='map-tool-actions';
-   for(const [name,title] of [['reset','复位'],['view1','1×'],['view100','100×'],['view10000','10k×']]){const button=document.createElement('button');button.textContent=title;button.onclick=()=>void run({kind:'action',name:name as ViewerAction});row.append(button);}
-   group.append(row);
+   for(const flight of [true,false]){
+    const row=document.createElement('div');row.className='map-tool-actions';
+    for(const preset of viewPresets){
+     if((preset.kind==='flight')!==flight)continue;
+     const button=document.createElement('button');
+     button.textContent='toolbar' in preset?preset.toolbar:preset.title;
+     button.onclick=()=>void run({kind:'action',name:preset.name});
+     row.append(button);
+    }
+    group.append(row);
+   }
   }
   root.append(group);
  });

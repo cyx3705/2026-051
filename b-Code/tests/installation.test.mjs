@@ -33,7 +33,7 @@ test('NOMOS-MODULE-006 all seven modules detach and return without restarting Co
  const ids=modules.map(([id])=>id);
  assert.deepEqual(initial.modules,ids);
  const catalog=await get('/modes?tools');
- assert.equal(catalog.catalog.flatMap(m=>m.tools).length,52);
+ assert.equal(catalog.catalog.flatMap(m=>m.tools).length,56);
  for(const id of ids){
   for(const action of ['disable','enable']){
    const result=await (await fetch(host.url+'/mcp',{method:'POST',headers:{'Content-Type':'application/json'},

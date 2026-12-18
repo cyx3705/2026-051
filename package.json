@@ -18,6 +18,7 @@
     "build": "node b-Code/build.mjs",
     "check": "tsc -p tsconfig.json && tsc -p b-code-共享组件/tsconfig.json && tsc -p b-Code/tsconfig.server.json && tsc -p b-code-对战模式/host/tsconfig.json && tsc -p b-code-对战模式/host/tsconfig.viewer.json",
     "test": "node --test b-Code/tests/*.test.mjs",
+    "test:hot": "node --test b-Code/tests/workspace-hot.e2e.mjs",
     "test:battle": "powershell -NoProfile -ExecutionPolicy Bypass -File ./b-code-对战模式/host/Verify.ps1",
     "render:cover": "node b-code-历史地图/dist/render-cover.js",
     "render:map": "node b-code-拍照模式/dist/render-map.js",

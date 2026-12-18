@@ -327,7 +327,6 @@ export function mount(root:HTMLElement){
   }
  }
  if(sessionStorage.getItem('nomos.manager')==='1')manage.click();
- const timer=setInterval(()=>void update(),4000);
- window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+ window.addEventListener('nomos:directory',()=>void update());
  return ()=>void update();
 }

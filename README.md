@@ -4,7 +4,7 @@
 
 | 目录 | 模块 | 实现 |
 |---|---|---|
-| `b-code-共享组件` | `shared` | 地图、工作台、13 个独立组件、媒体公用代码 |
+| `b-code-共享组件` | `shared` | 工作台、控制面板、地图等 17 个独立组件及媒体公用代码 |
 | `b-code-共享曲库` | `music` | 音乐目录、试听 |
 | `b-code-视频发布` | `publish` | 成片检索、账号、投稿 |
 | `b-code-模块管理` | `tools` | 工具窗口、启停、地图窗口通信 |
@@ -14,11 +14,11 @@
 
 ## 安装和运行
 
-在同级目录准备 Core 和数据。使用 Node.js 24，在 Core 安装依赖并构建原生内核，在本仓执行 `npm ci` 和 `npm run build`。构建脚本读取 `project.manifest.json`，安装工作台绑定，编译各模块及宿主，并更新本机清单。启动 `npm --prefix ../2026-052-NomosCore start`。安装清单只能引用可信本地代码。
+在同级目录准备 Core 和数据。使用 Node.js 24，在 Core 安装依赖并构建原生内核，在本仓执行 `npm ci` 和 `npm run build`。构建脚本读取 `project.manifest.json`，安装共享组件绑定，编译各模块及宿主，并更新本机清单。启动 `npm --prefix ../2026-052-NomosCore start`。安装清单只能引用可信本地代码。
 
 [模块工具](http://127.0.0.1:8047/?panel=tools)和 AI 共用 `/mcp`。调用 `nomos_modules` 的 `list` 查看目标开关和挂载状态。`{"action":"disable","id":"shared","component":"hud"}` 只停用日期角标。省略 `component` 控制整组。模块管理停用后可在工作台首页恢复，恢复命令和窗口通信常驻。
 
-保存已登记入口和依赖的 TS、CSS 或 HTML 后，宿主检查变更并热更新。修改构建脚本、装配绑定、原生求解器或新增入口后执行 `npm run build`。使用 CPU 后端时设置 `NOMOS_FRONT_SOLVER=cpu`。GPU 构建依赖 CUDA、MSVC 和匹配的 Node 开发头文件。仲裁依赖 Python 与 Shapely。对战脚本与视频目录为 `b-code-对战模式/z-剧本与视频导出`。
+首次安装后，保存七个模块的 `module.json`、组件注册表、工作台、控制面板及入口依赖时，052 宿主自动编译并切换。模块只提供源码、声明和首次安装的构建参数。在 051 运行 `npm run test:hot` 可在隔离副本中验证。修改安装绑定、构建参数、原生求解器或新增一级模块时执行 `npm run build`。使用 CPU 后端时设置 `NOMOS_FRONT_SOLVER=cpu`。GPU 构建依赖 CUDA、MSVC 和匹配的 Node 开发头文件。仲裁依赖 Python 与 Shapely。对战脚本与视频目录为 `b-code-对战模式/z-剧本与视频导出`。
 
 打开 [美国西进](http://127.0.0.1:8047/?mode=historical-map&history=westward-expansion) 或 [拍照模式](http://127.0.0.1:8047/?mode=country-photo)。历史地图和单国介绍复用共享组件的视频导出管线，需要 Playwright 的 Chromium 以及 PATH 中的 FFmpeg 和 FFprobe，输出至 `b-Code/exports`。
 

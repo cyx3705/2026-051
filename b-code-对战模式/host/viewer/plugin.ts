@@ -5,6 +5,7 @@ import {battleMcpCommands} from '../../video/contracts/command-bindings.js';
 import {CombatLayer} from '../../video/viewer/combat-layer.js';
 import type { Bounds, Camera, MapState } from '../../video/contracts/battle-types.js';
 import { element, params } from '../../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
+import {viewPresets,type ViewerAction as MapAction} from '../../../b-code-共享组件/contracts/view-presets.js';
 import { MAP_OVERLAY_KEYS, TERRAIN_DETAIL_KEYS, VIEWER_ACTIONS, viewerHistoricalSettings } from '../contracts/panel.js';
 import {currentTrafficRevision} from '../../video/viewer/front-field.js';
 import type { PanelCommand, ViewerSettings, ViewerSnapshot } from '../contracts/panel.js';
@@ -282,10 +283,8 @@ function focusFrontline(overview=false){
 }
 function exportView(){return {camera:{...camera},...viewSettings()};}
 function viewSettings(){return {projection:state.projection,globeLighting:state.globeLighting,globeAtmosphere:state.globeAtmosphere,sunLon:state.sunLon,layers:{borders:state.borders,waterOverlay:state.waterOverlay,cities:state.cities,heightOverlay:state.heightOverlay,landscapeOverlay:state.landscapeOverlay,economyOverlay:state.economyOverlay,boundaryOverlay:!!state.boundaryOverlay,frontfieldOverlay:!!state.frontfieldOverlay,trafficOverlay:!!state.trafficOverlay,events:!!state.eventsOverlay},contourDetail:state.contourDetail,terrainFractal:state.terrainFractal,terrainSuperResolution:state.terrainSuperResolution,phaseShift:state.phaseShift,bendScale:state.bendScale,crossSamples:state.crossSamples,layer:state.layer,frontLayer:frontline?.layer??'control',glowStyle:Number(state.frontGlowStyle??3),situationStyle:Number(state.situationBoxStyle??1),range:state.bendStrength,intensity:state.fractalIntensity,sourceStrength:state.sourceStrength,displayQuality:state.displayQuality,regionTimeline:state.regionTimeline,regionYear:state.regionYear,regionFill:state.regionFill,boundaryYear:state.boundaryYear,boundaryScale:state.boundaryScale};}
-const actions:Record<import('../contracts/panel.js').ViewerAction,()=>void|Promise<void>>={
+const actions:Record<Exclude<import('../contracts/panel.js').ViewerAction,MapAction>,()=>void|Promise<void>>={
 
- reset:()=>map.action('reset'),viewGlobe:()=>map.action('viewGlobe'),viewEurope:()=>map.action('viewEurope'),
- alignNorth:()=>map.action('alignNorth'),view1:()=>map.action('view1'),view100:()=>map.action('view100'),view10000:()=>map.action('view10000'),
  frontDeclareWar:async()=>{
   if(!combatLayer.coalitionReady)throw Error('请先在地图右键选择红方与蓝方国家，再在外交系统点击开战');
   if(shared?.active)shared.leave();
@@ -322,7 +321,7 @@ const actions:Record<import('../contracts/panel.js').ViewerAction,()=>void|Promi
  frontFocus:focusFrontline,
  frontOverview:()=>{
   if(frontline?.active&&frontline.scene)return focusFrontline(true);
-  if(isGlobeActive())actions.viewGlobe();
+  if(isGlobeActive())map.action('viewGlobe');
   else{
    Object.assign(camera,{x:0,y:0,scale:Math.max(MERCATOR_WORLD_WIDTH/state.width,MERCATOR_WORLD_WIDTH/state.height)*1.03});
    state.detailFocus=undefined;syncCameraToGlobe();changed();
@@ -395,7 +394,7 @@ async function execute(command:PanelCommand){
   signal.throwIfAborted();
   if(!combatLayer.data)throw Error('请先重新加载国家数据');
  }
- if(command.kind==='setting'&&command.key==='projection'||command.kind==='action'&&['frontFocus','viewGlobe','viewEurope','alignNorth'].includes(command.name))liveEventCamera?.cancel();
+ if(command.kind==='setting'&&command.key==='projection'||command.kind==='action'&&(command.name==='frontFocus'||viewPresets.some(p=>p.kind==='flight'&&p.name===command.name)))liveEventCamera?.cancel();
  if(command?.kind==='import'||command?.kind==='seek'||command?.kind==='situation'||
     command?.kind==='action'&&command.name.startsWith('front')||
     command?.kind==='setting'&&command.key.startsWith('front')&&command.key!=='frontfieldOverlay'){
@@ -430,7 +429,14 @@ async function execute(command:PanelCommand){
  if(frontline?.scene?.settlement&&command.kind==='situation')throw Error('已确认停战');
  if(frontline?.frozen&&(command.kind==='setting'&&['combatVisible','frontFieldStrength','frontTemperature','frontTemperatureMin','frontSurgeKm'].includes(command.key)||command.kind==='seek'||command.kind==='import'||command.kind==='situation'||command.kind==='action'&&command.name==='frontPlay'))throw Error('请先确认或取消仲裁');
  if(command.kind==='exportView'){if(frontline?.scene?.generic)throw Error('此交战请使用右下角结束录制保存视频。');return exportView();}
- if(command.kind==='action'){if(!VIEWER_ACTIONS.includes(command.name))throw Error('未知地图操作');await actions[command.name]();return;}
+ if(command.kind==='action'){
+  const name=command.name;
+  if(!VIEWER_ACTIONS.includes(name))throw Error('未知地图操作');
+  const preset=viewPresets.find(p=>p.name===name);
+  if(preset)map.action(preset.name);
+  else await actions[name as keyof typeof actions]();
+  return;
+ }
  if(command.kind==='seek'||command.kind==='import'||command.kind==='situation'){
   return playback.execute(command);
  }

@@ -25,7 +25,7 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host '[3/6] Bundling mode panel, battle plugin, workers, and workflow host...'
-    node host/build.mjs
+    node ../b-Code/build.mjs battle
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host '[4/6] Running Python settlement geometry tests...'

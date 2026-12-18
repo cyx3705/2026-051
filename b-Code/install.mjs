@@ -15,9 +15,9 @@ async function save(file,value){
 const entries=Object.entries(manifest.moduleRoots);
 export async function configure(){
  await mkdir(runtime,{recursive:true});
- const {web,sdk,ui,public:assets}=manifest.workspace;
+ const {web,sdk,public:assets}=manifest.workspace;
  const config={compilerOptions:{paths:map(manifest.bindings,path=>[pathFor(path)])},
-  workspace:{logo:pathFor(manifest.workspace.logo),web:map(web,pathFor),sdk:map(sdk,pathFor),ui:pathFor(ui),public:pathFor(assets)},
+  workspace:{aliases:manifest.workspace.aliases,logo:pathFor(manifest.workspace.logo),web:map(web,pathFor),sdk:map(sdk,pathFor),public:pathFor(assets)},
   defaults:entries.filter(([id])=>!manifest.buildEntries[id]).map(([,dir])=>pathFor(dir+'/dist'))};
  await save(resolve(runtime,'bindings.json'),config);
 }

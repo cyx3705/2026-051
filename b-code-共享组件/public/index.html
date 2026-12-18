@@ -18,7 +18,7 @@ body:has(#mapStartup[open]:not(.map-ready)) > :not(#mapStartup){visibility:hidde
 </style><link rel="stylesheet" href="/map-tools.css"></head><body>
 <main id="viewport" tabindex="0" aria-label="可拖动和缩放的连续场地图"></main>
 <canvas id="cornerHud" hidden role="img" aria-label="地图日期"></canvas>
-<button id="openControl" style="position:fixed;top:16px;left:20px;width:auto;height:auto;padding:8px 12px;background:#f6f4ed;color:#252525;border-radius:6px;cursor:pointer" type="button" aria-label="打开 Nomos 控制面板" aria-haspopup="dialog" aria-controls="controlWindow">控制面板</button>
+<button id="openControl" hidden style="position:fixed;top:16px;left:20px;width:auto;height:auto;padding:8px 12px;background:#f6f4ed;color:#252525;border-radius:6px;cursor:pointer" type="button" aria-label="打开 Nomos 控制面板" aria-haspopup="dialog" aria-controls="controlWindow">控制面板</button>
 <button id="jumpMapYear" type="button" aria-label="跳转年份" aria-haspopup="dialog" aria-expanded="false" aria-controls="mapYearJump" title="输入年份并跳转" hidden></button>
 <form id="mapYearJump" class="surface" popover="auto" role="dialog" aria-label="跳转年份">
  <label for="mapYearInput">年份</label>
@@ -50,7 +50,20 @@ if(new URLSearchParams(location.search).has('render')){
  // Let the browser paint and composite the loader before evaluating the map bundle.
 
 }
-try{await import('/viewer-app.js');}
+try{
+ await import('/viewer-app.js');
+ const map=window.nomosMap;
+ if(startup.open&&map){
+  const done=()=>{
+   const gpu=map.renderer.gpu;
+   if(gpu&&!gpu.draws)return;
+   if(startup.open&&!startup.dataset.lost)startup.close();
+   off();
+  };
+  const off=map.on('frame',done);
+  done();
+ }
+}
 catch(error){
  if(!startup.isConnected)throw error;
  startup.querySelector('p').textContent='地图启动失败，请重新加载。';

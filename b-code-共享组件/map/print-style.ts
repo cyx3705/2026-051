@@ -1,5 +1,17 @@
 import {mapStyles,normalizeTone,type MapStyle} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/map-style.js';
 
+import type {FieldBlend} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/field-blend.js';
+
+export const mapBackground='#1b3340';
+export function printBlend(state:Parameters<typeof printStyleId>[0],blend:FieldBlend){
+  if(!printStyleId(state))return blend;
+  const tint=state.mapStyle==='atlas'?.78:state.mapStyle==='etching'?.56:.38;
+  return {...blend,regionFill:blend.regionFill*tint,water:blend.water*.82};
+}
+export function solidBorderInk(state:{mapStyle?:string;layer?:string;resistanceOverlay?:boolean}){
+  return state.mapStyle==='etching'&&state.layer==='background'&&!state.resistanceOverlay;
+}
+
 export function printStyleId(state:{mapStyle?:MapStyle;layer?:string;resistanceOverlay?:boolean}){
   if(!state?.mapStyle||state.resistanceOverlay||state.layer!=='background')return 0;
   return Math.max(0,mapStyles.indexOf(state.mapStyle));

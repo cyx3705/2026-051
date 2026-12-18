@@ -1,6 +1,8 @@
 import type {ViewerSettings,ViewerSnapshot} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
 import type {BlendKey} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/field-blend.js';
 
+export const demographicOwner={id:'demographics',overlays:['populationOverlay','ethnicityOverlay'] as const};
+export const overlayOwners=[demographicOwner];
 export function overlayDisabled(key:keyof ViewerSettings,s:ViewerSnapshot){
  if(key==='populationOverlay')return !s.gpu||!s.populationAvailable;
  if(key==='ethnicityOverlay')return !s.gpu||!s.ethnicityAvailable;

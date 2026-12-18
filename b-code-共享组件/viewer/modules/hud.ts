@@ -49,7 +49,10 @@ export function mount({map,render,signal,snapshot,pauseTimeline,execute}:Extensi
  logo.onload=()=>map.invalidate();logo.src='/logo.svg';
  canvas.style.removeProperty('display');
  canvas.hidden=false;
- const remove=map.on('frame',()=>hud(state.width,(document.getElementById('map') as HTMLCanvasElement).width,
-  camera,state.projection==='globe'?globe.lat:undefined,state.regionYear,0,state.historyDate??undefined));
+ const remove=map.on('frame',()=>{
+  hud(state.width,(document.getElementById('map') as HTMLCanvasElement).width,
+  camera,state.projection==='globe'?globe.lat:undefined,state.regionYear,0,state.historyDate??undefined);
+ });
  signal.addEventListener('abort',()=>{remove();logo.onload=null;canvas.hidden=year.hidden=true;canvas.style.display='none';},{once:true});
+ return {refresh(){year.disabled=!!snapshot().timelineLocked;}};
 }

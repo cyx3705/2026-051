@@ -1,3 +1,4 @@
+import {viewPresets} from '../contracts/view-presets.js';
 import {callTool} from '../contracts/tool-client.js';
 import {managementTool} from '../contracts/viewer-tools.js';
 import {PANEL_CHANNEL,PANEL_VERSION} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
@@ -37,7 +38,7 @@ prediction.setAttribute('aria-label','高程预测');
 prediction.onchange=()=>perform({kind:'setting',key:'terrainPrediction',value:prediction.value||false});
 section(home,'高程预测').append(prediction);
 const presets=section(home,'视角');
-for(const [name,title] of [['reset','复位'],['viewGlobe','全球'],['viewEurope','欧洲'],['alignNorth','正北'],['view1','1×'],['view100','100×'],['view10000','10000×']] as const){
+for(const {name,title} of viewPresets){
  const b=node('button',title);b.onclick=()=>perform({kind:'action',name});presets.append(b);
 }
 const shortcuts=section(home,'更多工具');shortcuts.classList.add('shortcuts');const links=node('div',undefined,'row');for(const [id,title] of pages.filter(([id])=>id!=='home'))shortcut(links,title,id);shortcuts.append(links);
@@ -120,6 +121,7 @@ let revision=0,target='home';
 window.addEventListener('message',e=>{
  const m=e.data;
  if(e.origin!==location.origin||e.source!==parent||m?.channel!==PANEL_CHANNEL||m.version!==PANEL_VERSION)return;
+ if(m.type==='directory')window.dispatchEvent(new Event('nomos:directory'));
  if(m.type==='result'&&!m.ok)tell(m.error);
  if(m.type==='page'){target=m.page;activate(target,false);}
  if(m.type!=='state'||m.revision<=revision)return;

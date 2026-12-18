@@ -1,6 +1,6 @@
 import {cityLabelStyles,cityLabelTier} from './city-label-layout.js';
 import {fieldPrecision} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
-import {EARTH_R,GlobeCamera,globeFrustumPlanes,globePoseKey,lonLatToUnit,mercatorToLonLat,projectUnit,type GlobeFrame,type Vec3,type ViewPlane} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import {EARTH_R,type GlobeCamera,globeFrustumPlanes,globePoseKey,lonLatToUnit,mercatorToLonLat,projectUnit,type GlobeFrame,type Vec3} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {wrapShift} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {riverNamesEnabled,riverThreshold,type RiverChain,type RiverHandoff} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import type {Camera,MapState} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
@@ -22,7 +22,12 @@ const fade=(t:number)=>{const x=clamp(t);return x*x*(3-2*x);};
 // Clip even when both vertices are outside, so zooming into a single long
 // segment still yields its actual visible length.
 function clip(a:Point,b:Point,w:number,h:number,pad=0){
+  if((a.x< -pad&&b.x< -pad)||(a.x>w+pad&&b.x>w+pad)||
+     (a.y< -pad&&b.y< -pad)||(a.y>h+pad&&b.y>h+pad))return;
   const dx=b.x-a.x,dy=b.y-a.y;
+  if(a.x>=-pad&&b.x>=-pad&&a.x<=w+pad&&b.x<=w+pad&&
+     a.y>=-pad&&b.y>=-pad&&a.y<=h+pad&&b.y<=h+pad)
+    return {ax:a.x,ay:a.y,bx:a.x+dx,by:a.y+dy,from:0,to:1};
   let from=0,to=1;
   function bound(p:number,d:number,limit:number){
     if(!d)return p>=-pad&&p<=limit+pad;
@@ -91,17 +96,31 @@ function unitPoint(x:number,y:number){
   const {lon,lat}=mercatorToLonLat(x,y);
   return lonLatToUnit(lon,lat);
 }
-function visibleShape({points,west,east,south,north}:RiverChain,planes:ViewPlane[]){
+function riverView(frame:GlobeFrame,unit:number){
+  const {E,N,U,cF,camEcefU,width,height,fovX,fovY,shiftX=0}=frame;
+  const forward=(i:number)=>cF[0]*E[i]+cF[1]*N[i]+cF[2]*U[i];
+  const x=forward(0),y=forward(1),z=forward(2);
+  const origin=x*camEcefU[0]+y*camEcefU[1]+z*camEcefU[2];
+  // For two visible points inside a sphere, screen separation on each
+  // axis is bounded by diameter * focal length * hypot(1,slope) / near depth.
+  const reach=Math.hypot(width/fovX*Math.hypot(1,fovX+Math.abs(shiftX)),
+    height/fovY*Math.hypot(1,fovY))/(72*unit);
+  return {planes:globeFrustumPlanes(frame,52*unit),x,y,z,origin,reach};
+}
+function visibleShape({points,west,east,south,north}:RiverChain,view:ReturnType<typeof riverView>){
   let shape=shapes.get(points);
   if(!shape){
-    // Inverse Mercator contracts distances by cos(latitude). The half
-    // diagonal bounds the chord distance to every point and segment.
+    // Bound the whole Mercator box using the largest local scale along
+    // any segment (the latitude nearest the equator).
+    const nearY=Math.max(0,south,-north);
     shape={center:unitPoint((west+east)/2,(south+north)/2),
-      radius:Math.hypot(east-west,north-south)/(2*EARTH_R)+1e-8};
+      radius:Math.hypot(east-west,north-south)/(2*EARTH_R*Math.cosh(nearY/EARTH_R))+1e-8};
     shapes.set(points,shape);
   }
   const [x,y,z]=shape.center;
-  for(const plane of planes){
+  const depth=x*view.x+y*view.y+z*view.z-view.origin;
+  if(depth-shape.radius>shape.radius*view.reach)return;
+  for(const plane of view.planes){
     if(x*plane[0]+y*plane[1]+z*plane[2]+plane[3]<-shape.radius)return;
   }
   shape.units??=new Array<Vec3>(points.length/3);
@@ -112,6 +131,12 @@ function visibleShape({points,west,east,south,north}:RiverChain,planes:ViewPlane
 // Repaints for terrain tiles, city fades and print palettes share a projection.
 const projected=new WeakMap<RiverChain[],{key:string;curves:Curve[]}>();
 type ProjectionState=Pick<MapState,'width'|'height'|'displayQuality'>&{globe?:GlobeCamera};
+// Core and the hot-loaded presentation may have different constructors.
+// A full globe frame carries its own basis. Keep the point-by-point path
+// for custom projectors that supply only projectMercator.
+export function hasGlobeBasis(globe:GlobeCamera|undefined,frame:GlobeFrame){
+  return !!frame.camEcefU && !!frame.cF && typeof globe?.frame==='function';
+}
 export function projectionKey(camera:Camera,state:ProjectionState,frame:GlobeFrame|null,unit:number){
   return [frame?.width??state.width,state.height,frame?.scale??camera.scale,
     fieldPrecision(camera,state,frame).projectedMetres,unit,frame?globePoseKey(frame):[camera.x,camera.y]].join('/');
@@ -139,8 +164,7 @@ export function visibleCurves(chains:RiverChain[],camera:Camera,state:Projection
   const minimum=72*unit;
   const minSpan=minimumRiverSpan(scale,unit,frame);
   const result:Curve[]=[];
-  const planes=frame&&state.globe instanceof GlobeCamera&&frame.height===height
-    ?globeFrustumPlanes(frame,52*unit):null;
+  const view=frame&&hasGlobeBasis(state.globe,frame)&&frame.height===height?riverView(frame,unit):null;
   const step=2**Math.floor(Math.log2(scale));
   for(const chain of chains){
     const {points:p,name,west,east,south,north}=chain;
@@ -148,8 +172,8 @@ export function visibleCurves(chains:RiverChain[],camera:Camera,state:Projection
     if(!frame&&(east+shift<camera.x-width*scale/2||west+shift>camera.x+width*scale/2||
       north<camera.y-height*scale/2||south>camera.y+height*scale/2))continue;
     if(Math.hypot(east-west,north-south)<minSpan)continue;
-    const shape=planes?visibleShape(chain,planes):null;
-    if(planes&&!shape)continue;
+    const shape=view?visibleShape(chain,view):null;
+    if(view&&!shape)continue;
     const arc=sourceDistances(p),total=arc.at(-1);
     let line:Sample[]=[],length=0,rank=0;
     let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;

@@ -65,18 +65,19 @@ export function createPublishingTools(runtime:string,service=createBilibili(runt
   running={task,controller};
   tasks.set(task.id,task);
   async function run(){
+   let outcome:Partial<TaskInfo>;
    try{
     await save(task);
     const result=await service.publishBilibiliVideo(video,config,controller.signal,(n,msg)=>{task.progress=n;task.message=msg;});
-    task.result=result;task.output=result.receiptPath||result.url;
-    task.state='completed';task.progress=1;
-    task.message=result.mode==='draft'?'B 站草稿保存完成':'B 站投稿提交完成';
+    outcome={result,output:result.receiptPath||result.url,state:'completed',progress:1,
+     message:result.mode==='draft'?'B 站草稿保存完成':'B 站投稿提交完成'};
    }catch(error){
-    task.state=controller.signal.aborted?'cancelled':'failed';
-    task.message=controller.signal.aborted?'投稿任务已取消':(error as Error).message;
-   }finally{
-    try{await save(task);}finally{running=undefined;}
+    outcome={state:controller.signal.aborted?'cancelled':'failed',
+     message:controller.signal.aborted?'投稿任务已取消':(error as Error).message};
    }
+   // A terminal status must not race the final write or the module's busy flag.
+   try{await save({...task,...outcome});}
+   finally{Object.assign(task,outcome);running=undefined;}
   }
   void run().catch(error=>console.error('投稿任务写盘失败',error));
   return task;

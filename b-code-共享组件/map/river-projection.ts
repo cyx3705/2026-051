@@ -1,5 +1,5 @@
-import {GlobeCamera,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
-import {cachedProjection,cacheProjection,compareCurves,minimumRiverSpan,projectionKey,type Curve} from './river-labels.js';
+import type {GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import {hasGlobeBasis,cachedProjection,cacheProjection,compareCurves,minimumRiverSpan,projectionKey,type Curve} from './river-labels.js';
 import {riverNamesEnabled,type RiverChain,type RiverPaths} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import type {Camera,MapState} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {WorkerPool} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
@@ -84,7 +84,7 @@ export class RiverProjection {
   private disabled=false;
   async prepare(paths:RiverPaths,camera:Camera,state:MapState,frame:GlobeFrame|null){
     if(this.busy||this.disabled||!frame||!riverNamesEnabled(state)||state.stillFieldView||
-      !(state.globe instanceof GlobeCamera)||typeof Worker==='undefined')return;
+      !hasGlobeBasis(state.globe,frame)||typeof Worker==='undefined')return;
     const sources=paths.handoff?[paths.handoff.overview,paths.handoff.detail]:[paths.chains];
     if(!sources.some(s=>s.length))return;
     const unit=state.administrativeLabelScale>0?state.administrativeLabelScale/frame.scale:1;
