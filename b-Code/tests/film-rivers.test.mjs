@@ -8,8 +8,8 @@ async function loadTs(relativePath){
  const {outputFiles:[bundle]}=await build({entryPoints:[fileURLToPath(entry)],platform:'node',format:'esm',bundle:true,write:false,define:{'import.meta.url':JSON.stringify(entry.href)}});
  return import('data:text/javascript;base64,'+Buffer.from(bundle.contents).toString('base64'));
 }
-const {measureRivers,estimateRiverFlows}=await loadTs('../host/film-rivers.ts');
-const {gridRows}=await loadTs('../host/film-grid.ts');
+const {measureRivers,estimateRiverFlows}=await loadTs('../../b-code-拍照模式/host/film-rivers.ts');
+const {gridRows}=await loadTs('../../b-code-拍照模式/host/film-grid.ts');
 const R=6378137,rad=Math.PI/180;
 const merc=(lon,lat)=>[R*lon*rad,R*Math.log(Math.tan(Math.PI/4+lat*rad/2))];
 const polygon=(west,south,east,north)=>[[merc(west,south),merc(east,south),merc(east,north),merc(west,north),merc(west,south)]];

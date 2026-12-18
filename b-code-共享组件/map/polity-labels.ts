@@ -1,0 +1,604 @@
+import {MERCATOR_WORLD_WIDTH, type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import type {MapState,Camera,Point,TerritoryOverrideMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import {advanceLabel,fadeLabel,labelFadeMs,resetsLabelClock,type LabelOpacity,type VideoFrameTime} from './city-transitions.js';
+import type {LabelBox} from './river-labels.js';
+import {historicalNames,territoryNames} from './polity-names.js';
+import {provinces} from './province-index.js';
+import {HISTORICAL_ADMIN_FIRST_YEAR} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+
+type Shape={
+  id:string; name:string;
+  bounds?:number[];
+  customName?:string;
+  edits?:Shape[];
+  evenOdd?:boolean;
+  components:{bounds:number[];first:number;count:number}[];
+  _binPts:Float32Array; _binRingStarts:Uint32Array; _binRingCounts:Uint32Array;
+};
+type Snapshot={countries:Shape[];aliases?:Record<string,string>};
+type Box={x:number;y:number;size:number;cos:number;sin:number};
+const placements=new WeakMap<object,Map<number,Box|null>>();
+const placementKey=(c:Shape)=>c.edits?c:c._binPts;
+
+/** Adapt a set of even/odd rings to the same fitter used by packed snapshots. */
+export function polityShape(id:string,rings:Point[][]):Shape{
+  const points=new Float32Array(2*rings.reduce((n,ring)=>n+ring.length,0));
+  const starts=new Uint32Array(rings.length),counts=new Uint32Array(rings.length);
+  let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity,k=0;
+  rings.forEach((ring,i)=>{
+    starts[i]=k/2;counts[i]=ring.length;
+    for(const [x,y] of ring){
+      points[k++]=x;points[k++]=y;
+      w=Math.min(w,x);s=Math.min(s,y);e=Math.max(e,x);n=Math.max(n,y);
+    }
+  });
+  return {id,name:id,evenOdd:true,components:[{bounds:[w,s,e,n],first:0,count:rings.length}],
+    _binPts:points,_binRingStarts:starts,_binRingCounts:counts};
+}
+
+const painted=new WeakMap<TerritoryOverrideMap,{source:Snapshot;countries:Shape[]}>();
+function intersects([w,s,e,n]:number[],[a,b,c,d]:number[]){
+  return w<c&&s<d&&e>a&&n>b;
+}
+function labelCountries(data:Snapshot,paint?:TerritoryOverrideMap){
+  if(!paint)return data.countries;
+  const previous=painted.get(paint);
+  if(previous?.source===data)return previous.countries;
+  const names=new Map(data.countries.map(c=>[c.id,c.name]));
+  const edits=paint.countries.map(c=>polityShape(c.id,c.rings));
+  // Each original territory and addition is a candidate for its final owner.
+  // Keep unaffected geometry on the original placement cache.
+  const countries=[...data.countries,...edits].map((shape,i)=>{
+    const id=i<data.countries.length?paint.countryOwners?.get(shape.id)??shape.id:shape.id;
+    const relevant=edits.filter((edit,j)=>j>i-data.countries.length&&
+      shape.components.some(p=>intersects(p.bounds,edit.components[0].bounds)));
+    const customName=paint.ownerNames?.[id];
+    return {...shape,id,name:names.get(id)??id,customName,edits:relevant.length?relevant:undefined};
+  });
+  painted.set(paint,{source:data,countries});
+  return countries;
+}
+
+export function polityName(c:Pick<Shape,'id'|'name'>,aliases?:Record<string,string>,language:'en'|'zh'='en'){
+  const alias=aliases?.[c.id];
+  if(language==='en'){
+    for(const name of [territoryNames[c.id],c.name,alias,c.id]){
+      if(name&&/\p{Script=Latin}/u.test(name)&&!/\p{Script=Han}/u.test(name)){
+        return name.replace(/^\(([^()]+)\)$/,'$1');
+      }
+    }
+    return '';
+  }
+  for(const name of [c.name,alias,c.id,historicalNames[c.name],historicalNames[c.id]]){
+    if(name&&/\p{Script=Han}/u.test(name)){
+      return name.replace(/^(\p{Script=Han})(\p{Script=Han})$/u,'$1 $2');
+    }
+  }
+  return '';
+}
+
+
+// Rasterize only one connected component at a time. Even/odd intersections
+// preserve holes without materializing the full-resolution polygon arrays.
+function interior(c:Shape,part:Shape['components'][number],cols:number,rows:number,bounds=part.bounds,exclusive=false){
+  const {first,count}=part;
+  const [w,s,e,n]=bounds;
+  const pts=c._binPts,step=(n-s)/rows;
+  const cuts=Array.from({length:rows},():number[]=>[]);
+  for(let r=first;r<first+count;r++){
+    const start=c._binRingStarts[r]*2,end=start+c._binRingCounts[r]*2;
+    for(let i=start,j=end-2;i<end;j=i,i+=2){
+      const y=pts[j+1],dy=pts[i+1]-y;
+      if(!dy)continue;
+      const lo=Math.max(0,Math.ceil((Math.min(y,y+dy)-s)/step-.5));
+      const hi=Math.min(rows,Math.ceil((Math.max(y,y+dy)-s)/step-.5));
+      for(let k=lo;k<hi;k++)cuts[k].push(pts[j]+(pts[i]-pts[j])*(s+(k+.5)*step-y)/dy);
+    }
+  }
+  const mask=new Uint8Array(rows*cols);
+  const cell=(x:number)=>Math.max(0,Math.min(cols,Math.ceil((x-w)*cols/(e-w)-.5)));
+  for(let k=0;k<rows;k++){
+    const row=cuts[k].sort((a,b)=>a-b);
+    for(let j=1;j<row.length;j+=2)mask.fill(1,k*cols+cell(row[j-1]),k*cols+cell(row[j]));
+  }
+  // Restrict each candidate to cells still owned after all edits, in paint order.
+  if(c.edits){
+    const original=exclusive?undefined:mask.slice();
+    for(const edit of c.edits){
+      const part=edit.components[0];
+      if(!intersects(bounds,part.bounds))continue;
+      const coverage=interior(edit,part,cols,rows,bounds);
+      // For area, count overlapping additions only once, even for the same owner.
+      for(let i=0;i<mask.length;i++)if(coverage[i])mask[i]=original&&edit.id===c.id?original[i]:0;
+    }
+  }
+  return mask;
+}
+
+const orientations=Array.from({length:12},(_,i)=>{
+  const angle=(i<6?i:i-12)*Math.PI/12;
+  const cos=Math.cos(angle),sin=Math.sin(angle);
+  // Prefer a level baseline when tilting adds little usable space.
+  return {cos,sin,bias:i===0?1:.97-.16*Math.abs(sin)};
+});
+
+// Fit a single rectangle with the proportions of the entire name. Rotate the
+// sampling grid, leaving the original polygon and the text metrics unchanged.
+export function polityBox(c:Shape,aspect:number):Box|null{
+  const pts=c._binPts;
+  if(!pts||!(aspect>0))return null;
+  const key=placementKey(c);
+  let cache=placements.get(key);
+  if(!cache)placements.set(key,cache=new Map());
+  if(cache.has(aspect))return cache.get(aspect)!;
+  let best:Box|null=null,score=0;
+  const area=({bounds:[w,s,e,n]}:Shape['components'][number])=>(e-w)*(n-s);
+  const parts=c.components.length>1?[...c.components].sort((a,b)=>area(b)-area(a)):c.components;
+  const maxResolution=96;
+  const capacity=Math.ceil(maxResolution*Math.SQRT2)+2;
+  const heights=new Uint8Array(capacity),starts=new Uint8Array(capacity),levels=new Uint8Array(capacity);
+  for(const part of parts){
+    const [w,s,e,n]=part.bounds,width=e-w,height=n-s;
+    if(width*height<=score*score*aspect)break;
+    if(Math.min(width,height)<=score)continue;
+    const major=Math.max(width,height),minor=Math.min(width,height);
+    const step=major/(major>2.5*minor?maxResolution:52);
+    const cols=Math.ceil(2*width/step),rows=Math.ceil(2*height/step);
+    const mask=interior(c,part,cols,rows);
+    const sx=cols/width,sy=rows/height;
+    for(const {cos,sin,bias} of orientations){
+      const across=Math.abs(sin);
+      if((aspect*cos+across)*score>=width*bias||(aspect*across+cos)*score>=height*bias)continue;
+      const nx=Math.ceil((width*cos+height*across)/step);
+      const ny=Math.ceil((height*cos+width*across)/step);
+      heights.fill(0);
+      for(let j=0;j<ny;j++){
+        const v=(j+.5-ny/2)*step;
+        const x0=width/2-v*sin,y0=height/2+v*cos;
+        let top=0;
+        for(let i=0;i<=nx;i++){
+          const u=(i+.5-nx/2)*step;
+          const x=Math.floor((x0+u*cos)*sx),y=Math.floor((y0+u*sin)*sy);
+          const inside=i<nx&&x>=0&&x<cols&&y>=0&&y<rows&&mask[y*cols+x];
+          const h=heights[i]=inside?heights[i]+1:0;
+          // Widest uninterrupted rectangle at each height ending in this row.
+          let start=i;
+          while(top&&levels[top-1]>h){
+            --top;
+            start=starts[top];
+            const size=Math.min(levels[top],(i-start)/aspect)*step;
+            if(size*bias<score)continue;
+            const a=(start+i-nx)*step/2,b=(j+1-(levels[top]+ny)/2)*step;
+            // Break near ties toward the middle instead of hugging the first edge scanned.
+            const value=size*bias*(1-.12*(a*a+b*b)/(major*major));
+            if(value<=score)continue;
+            score=value;
+            best={x:(w+e)/2+a*cos-b*sin,y:(s+n)/2+a*sin+b*cos,
+              size:size*.90,cos,sin};
+          }
+          if(h&&(!top||levels[top-1]<h)){
+            starts[top]=start;levels[top++]=h;
+          }
+        }
+      }
+    }
+  }
+  cache.set(aspect,best);
+  return best;
+}
+
+const fade=(x:number)=>Math.max(0,Math.min(1,x));
+// Shape and rasterize the whole run once. Its native spacing survives every
+// rotation and zoom, including mixed-script names and punctuation.
+const em=96,pad=12;
+const fonts={
+  en:`600 ${em}px Georgia,"Times New Roman",serif`,
+  zh:`600 ${em}px "Noto Serif SC","Songti SC","SimSun","Microsoft YaHei",serif`,
+};
+type Province=(typeof provinces)[number];
+const footprints=new WeakMap<Province,Shape>();
+
+// Decode only visible provinces. The generator stores each ring separately,
+// preserving enclaves and holes when the shared placement routine rasterizes it.
+export function provinceBox(row:Province,aspect:number){
+  let shape=footprints.get(row);
+  if(!shape){
+    const [x,y,span,en,,encoded]=row;
+    const rings=encoded.split('.').map(r=>atob(r));
+    const pts=new Float32Array(rings.reduce((n,r)=>n+r.length,0));
+    const starts=new Uint32Array(rings.length),counts=new Uint32Array(rings.length);
+    let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity,k=0;
+    rings.forEach((ring,j)=>{
+      starts[j]=k/2;
+      counts[j]=ring.length/2;
+      for(let i=0;i<ring.length;i+=2){
+        const mx=pts[k++]=x+span*(ring.charCodeAt(i)/255-.5);
+        const my=pts[k++]=y+span*(ring.charCodeAt(i+1)/255-.5);
+        w=Math.min(w,mx);s=Math.min(s,my);e=Math.max(e,mx);n=Math.max(n,my);
+      }
+    });
+    shape={id:en,name:en,components:[{first:0,count:rings.length,bounds:[w,s,e,n]}],
+      _binPts:pts,_binRingStarts:starts,_binRingCounts:counts};
+    footprints.set(row,shape);
+  }
+  return polityBox(shape,aspect);
+}
+
+const metrics=new Map<string,{key:string;width:number;height:number;baseline:number;font:string}>();
+let measure:OffscreenCanvasRenderingContext2D|undefined;
+function measureLabel(text:string,language:'en'|'zh'){
+  const key=language+text;
+  const cached=metrics.get(key);
+  if(cached)return cached;
+  measure??=new OffscreenCanvas(1,1).getContext('2d')!;
+  measure.font=fonts[language];
+  const m=measure.measureText(text);
+  const width=Math.ceil(Math.max(m.width,m.actualBoundingBoxLeft+m.actualBoundingBoxRight));
+  const height=Math.ceil(Math.max(em*.75,m.actualBoundingBoxAscent+m.actualBoundingBoxDescent));
+  const result={key,width,height,baseline:(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2,font:measure.font};
+  metrics.set(key,result);
+  return result;
+}
+
+// Dense views can contain hundreds of names. Evict by raster memory and
+// recency, so a small pan keeps the common part of both views resident.
+const labels=new Map<string,OffscreenCanvas>();
+const labelBudget=96*1024*1024;
+let labelBytes=0;
+function label(text:string,layout:ReturnType<typeof measureLabel>){
+  const key=layout.key;
+  const cached=labels.get(key);
+  if(cached){
+    labels.delete(key);
+    labels.set(key,cached);
+    return cached;
+  }
+  const {width,height,baseline,font}=layout;
+  const canvas=new OffscreenCanvas(width+2*pad,height+2*pad);
+  const ink=canvas.getContext('2d')!;
+  ink.font=font;
+  ink.textAlign='center';ink.textBaseline='alphabetic';ink.lineJoin='round';
+  ink.fillStyle='#fff0c8';
+  ink.strokeStyle='rgba(45,32,18,.54)';
+  ink.lineWidth=em/16;
+  const x=canvas.width/2,y=canvas.height/2+baseline;
+  ink.strokeText(text,x,y);
+  ink.fillText(text,x,y);
+  labels.set(key,canvas);
+  labelBytes+=canvas.width*canvas.height*4;
+  while(labelBytes>labelBudget){
+    const oldest=labels.keys().next().value!;
+    const old=labels.get(oldest)!;
+    labelBytes-=old.width*old.height*4;
+    labels.delete(oldest);
+  }
+  return canvas;
+}
+
+
+export function provinceGain(state:MapState){
+  if(!state.borders||(!state.provinceAtlas&&(state.administrativeLabels===false||(state.regionYear??2000)<HISTORICAL_ADMIN_FIRST_YEAR))||state.layer!=='background'||
+    (state.externalTerritories&&state.administrativeLabels!==true)||state.coloredBorders||state.territoryMap||state.resistanceOverlay)return 0;
+  return fade(state.blend?.borders??1);
+}
+
+// Full Mercator area, never clipped to the canvas. Packed components start
+// with the exterior and may have holes of either winding.
+const areas=new WeakMap<object,number>();
+function footprintArea(c:Shape){
+  const key=placementKey(c);
+  const cached=areas.get(key);
+  if(cached!==undefined)return cached;
+  let area=0;
+  const pts=c._binPts;
+  for(const part of c.components){
+    const [w,s,e,n]=part.bounds;
+    if((c.evenOdd&&part.count>1)||c.edits?.some(edit=>intersects(part.bounds,edit.components[0].bounds))){
+      // Edited polygons may overlap arbitrarily. Use the same even/odd
+      // raster as the fitter, subtracting every later paint operation.
+      const resolution=128;
+      const mask=interior(c,part,resolution,resolution,part.bounds,true);
+      area+=mask.reduce((sum,v)=>sum+v,0)*(e-w)*(n-s)/mask.length;
+      continue;
+    }
+    for(let r=part.first;r<part.first+part.count;r++){
+      const start=c._binRingStarts[r]*2,end=start+c._binRingCounts[r]*2;
+      let twice=0;
+      for(let i=start,j=end-2;i<end;j=i,i+=2){
+        twice+=(pts[j]-w)*(pts[i+1]-s)-(pts[i]-w)*(pts[j+1]-s);
+      }
+      area+=(r===part.first?1:-1)*Math.abs(twice)/2;
+    }
+  }
+  areas.set(key,area);
+  return area;
+}
+
+// Province rows have no stable political owner. Locate the fitted anchor
+// in the dated snapshot, testing the last painted territory first.
+const owners=new WeakMap<Shape[],WeakMap<Box,string>>();
+function parentOf(countries:Shape[],box:Box){
+  let cache=owners.get(countries);
+  if(!cache)owners.set(countries,cache=new WeakMap());
+  const cached=cache.get(box);
+  if(cached!==undefined)return cached;
+  const {x,y}=box;
+  const outside=(b:number[])=>x<b[0]||x>b[2]||y<b[1]||y>b[3];
+  for(let k=countries.length-1;k>=0;k--){
+    const c=countries[k],pts=c._binPts;
+    if(!pts||c.bounds&&outside(c.bounds))continue;
+    for(const part of c.components){
+      if(outside(part.bounds))continue;
+      let inside=false;
+      for(let r=part.first;r<part.first+part.count;r++){
+        const start=c._binRingStarts[r]*2,end=start+c._binRingCounts[r]*2;
+        for(let i=start,j=end-2;i<end;j=i,i+=2){
+          const a=pts[j+1],b=pts[i+1];
+          if((a>y)!==(b>y)&&x<pts[j]+(pts[i]-pts[j])*(y-a)/(b-a))inside=!inside;
+        }
+      }
+      if(inside){cache.set(box,c.id);return c.id;}
+    }
+  }
+  cache.set(box,'');
+  return '';
+}
+
+const maxParentShare=.08,minChildShare=.002;
+const movingDetail=new WeakMap<CanvasRenderingContext2D,Set<string>>();
+
+type NameTrack=LabelOpacity & {
+  text:string;layout:ReturnType<typeof measureLabel>;box:Box;province:boolean;branch:string;
+};
+type NameTimeline={tracks:Map<string,NameTrack>;previous?:VideoFrameTime};
+const timelines=new WeakMap<CanvasRenderingContext2D,NameTimeline>();
+
+export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapState,frame:GlobeFrame|null,
+  data:Snapshot|undefined,gain:number,redraw?:()=>void,boxes?:LabelBox[],videoFrame?:VideoFrameTime):boolean|void{
+  // Lay out the full view for every export strip, then crop at draw time.
+  const strip=state.stillFieldView;
+  frame=strip?.frame??frame;
+  const width=strip?.frame.width??state.width,height=state.height;
+  const scale=frame?.scale??cam.scale;
+  const logical=state.administrativeLabelScale>0?scale/state.administrativeLabelScale:1;
+  const national=state.administrativeLabels!==false&&state.regionFill!==false&&data?.countries.length?fade(gain):0;
+  const local=provinceGain(state);
+  const live=!!redraw&&!state.exportMode&&!state.deterministicFields;
+  // A still or strip must never advance a viewer or video clock.
+  const timed=!strip&&(videoFrame||live&&state.liveComposite!==undefined);
+  const timeline=timed?(timelines.get(ctx)??{tracks:new Map<string,NameTrack>(),previous:undefined}):undefined;
+  const settled=!!videoFrame&&!!timeline&&resetsLabelClock(timeline.previous,videoFrame);
+  if(timeline){
+    if(settled)timeline.tracks.clear();
+    timeline.previous=videoFrame?{...videoFrame}:undefined;
+    timelines.set(ctx,timeline);
+  }
+  const now=videoFrame?1000*videoFrame.index/videoFrame.fps:timeline?performance.now():0;
+  let remaining=state.regionInteracting?3:8,pending=false;
+  // A first visit or language change can require hundreds of polygon fits.
+  // Only charge cache misses, so already visible labels always track the pose.
+  function fitLabel(source:Shape|Province,aspect:number){
+    const shape=Array.isArray(source)?footprints.get(source):source;
+    if(shape&&!shape._binPts)return null;
+    const cached=shape&&placements.get(placementKey(shape))?.get(aspect);
+    if(cached!==undefined)return cached;
+    if(live&&remaining<=0){pending=true;return null;}
+    const start=live?performance.now():0;
+    const result=Array.isArray(source)?provinceBox(source,aspect):polityBox(source,aspect);
+    if(live)remaining-=performance.now()-start;
+    return result;
+  }
+  const project=(x:number,y:number)=>frame?state.globe.projectMercator(x,y,frame):
+    {x:width/2+(x-cam.x)/scale,y:height/2-(y-cam.y)/scale,limb:1,visible:true};
+  ctx.save();
+  ctx.imageSmoothingEnabled=true;
+  ctx.imageSmoothingQuality='high';
+  const language=state.polityLanguage??'en';
+  const wrap=(x:number)=>x+Math.round(((frame?.camMercX??cam.x)-x)/MERCATOR_WORLD_WIDTH)*MERCATOR_WORLD_WIDTH;
+  type Layout=ReturnType<typeof measureLabel>;
+  type Candidate=ReturnType<typeof prepare>;
+  const countries=national?labelCountries(data,state.countryPaintMap):[];
+  const parents=new Map<string,Candidate>();
+  const candidates:Candidate[]=[];
+  const replacing=new Set<string>(),shown=new Set<string>();
+  // Only panning retains its previous branch. Zoom and exact frames use the
+  // same continuous distance from all three legibility thresholds.
+  const previous=live&&state.regionInteracting&&!state.zoomMotion?movingDetail.get(ctx):undefined;
+  const approach=new Map<string,number>();
+  function reveal(distance:number){
+    const t=fade(distance/.12);
+    return t*t*(3-2*t);
+  }
+  if(national){
+    const best=new Map<string,{text:string;layout:Layout;box:Box;area:number}>();
+    for(const c of countries){
+      const text=c.customName?polityName({id:'',name:c.customName},undefined,language)||c.customName:
+        polityName(c,data.aliases,language);
+      if(!text)continue;
+      const layout=measureLabel(text,language);
+      const box=fitLabel(c,layout.width/layout.height);
+      if(!box)continue;
+      const prior=best.get(c.id);
+      const area=(prior?.area??0)+(local?footprintArea(c):0);
+      if(!prior||box.size>prior.box.size)best.set(c.id,{text,layout,box,area});
+      else prior.area=area;
+    }
+    for(const [id,{text,layout,box,area}] of best){
+      const candidate=prepare(text,layout,box,area,false);
+      if(candidate){candidate.branch=id;parents.set(id,candidate);}
+    }
+  }
+  if(local){
+    // Reject tiny or distant footprints before decoding their rings.
+    for(const row of state.provinceAtlas?.labels??provinces){
+      const [mx,y,span,en,zh]=row;
+      const extent=span/scale;
+      if(extent*logical<(frame?3:8))continue;
+      const mid=project(wrap(mx),y);
+      if(!mid.visible||mid.x< -extent||mid.x>width+extent||mid.y< -extent||mid.y>height+extent)continue;
+      const text=language==='zh'&&zh?zh:en;
+      if(!text)continue;
+      const layout=measureLabel(text,language);
+      const aspect=layout.width/layout.height;
+      if(extent*logical*(frame?3:Math.SQRT2)<8*aspect)continue;
+      const box=fitLabel(row,aspect);
+      if(!box)continue;
+      const child=prepare(text,layout,box,national?footprintArea(footprints.get(row)):0,true);
+      if(!child)continue;
+      if(national){
+        const id=parentOf(countries,box);
+        child.branch=id;
+        const parent=parents.get(id);
+        const buffer=previous?(previous.has(id) ? .92 : 1.08):1;
+        if(id){
+          const ratio=Math.min(parent?parent.share/(maxParentShare*buffer):Infinity,
+            child.share/(minChildShare*buffer),child.fit/12);
+          if(parent)approach.set(id,Math.max(approach.get(id)??0,ratio));
+          if(ratio<=1)continue;
+          child.opacity=reveal(ratio-1);
+        }
+        if(parent){
+          child.parent=id;
+          replacing.add(id);
+        }
+      }
+      candidates.push(child);
+    }
+  }
+  for(const [id,parent] of parents)if(!replacing.has(id)){
+    parent.opacity=reveal(1-(approach.get(id)??0));
+    candidates.push(parent);
+  }
+  // Give larger, more legible runs first choice, including across branches.
+  const occupied=new Map<number,Candidate[]>();
+  const wanted=new Map<string,Candidate>();
+  for(const candidate of candidates.sort((a,b)=>b.fit-a.fit)){
+    if(draw(candidate)&&candidate.parent)shown.add(candidate.parent);
+  }
+  // Never remove a parent merely because children exist in the atlas.
+  for(const id of replacing)if(!shown.has(id))draw(parents.get(id));
+  if(live)movingDetail.set(ctx,shown);
+  if(timeline)animate(timeline.tracks);
+  ctx.restore();
+  if(pending)redraw?.();
+  return !!timeline?.tracks.size;
+
+  function prepare(text:string,layout:Layout,box:Box,area:number,province:boolean,retiring=false){
+    const x=wrap(box.x),{y,cos,sin}=box;
+    const mid=project(x,y);
+    if(!mid.visible||mid.limb<.12)return;
+    const aspect=layout.width/layout.height;
+    // The determinant measures projected area, including foreshortening on
+    // the globe. Text uses the same local transform as its footprint.
+    const d=scale*2;
+    const u=project(x+d*cos,y+d*sin),v=project(x+d*sin,y-d*cos);
+    if(!u.visible||!v.visible)return;
+    const ux=(u.x-mid.x)/d,uy=(u.y-mid.y)/d,vx=(v.x-mid.x)/d,vy=(v.y-mid.y)/d;
+    const share=area*Math.abs(ux*vy-uy*vx)/(width*height);
+    const pixelsPerMetre=Math.max(Math.hypot(ux,uy),Math.hypot(vx,vy))*logical;
+    const fit=box.size*pixelsPerMetre;
+    if(!(fit>0)||!Number.isFinite(fit)||province&&!retiring&&fit<=8)return;
+    // A tiny root has no larger substitute. Reserve a readable minimum
+    // size, subject to the same collision and horizon checks as all names.
+    const size=Math.min(128,province?fit:Math.max(10,fit))/pixelsPerMetre;
+    const rx=size*(aspect*Math.abs(ux)+Math.abs(vx))*.65;
+    const ry=size*(aspect*Math.abs(uy)+Math.abs(vy))*.65;
+    // Keep an off-screen parent's size for its in-view children. Otherwise
+    // panning past the national anchor alone would expose a new tier.
+    const inView=mid.x>=-rx&&mid.x<=width+rx&&mid.y>=-ry&&mid.y<=height+ry;
+    if(!inView&&province)return;
+    if(frame){
+      const a=size*(layout.width+2*pad)/(2*layout.height);
+      const b=size*(layout.height+2*pad)/(2*layout.height);
+      const onGlobe=(u:number,v:number)=>state.globe.unproject(mid.x+u*ux+v*vx,mid.y+u*uy+v*vy,frame).hit;
+      if(!onGlobe(a,b)||!onGlobe(a,-b)||!onGlobe(-a,b)||!onGlobe(-a,-b))return;
+    }
+    const w=size*aspect*.53,h=size*.56;
+    return {text,layout,box,province,share,fit,size,x,y,mid,ux,uy,vx,vy,inView,parent:'',branch:'',opacity:1,
+      ax:ux*w,ay:uy*w,bx:vx*h,by:vy*h};
+  }
+
+  // Separating axes of both projected (possibly skewed) text rectangles.
+  function overlaps(a:Candidate,b:Pick<Candidate,'mid'|'ax'|'ay'|'bx'|'by'>){
+    const dx=a.mid.x-b.mid.x,dy=a.mid.y-b.mid.y;
+    const crosses=(x:number,y:number)=>Math.abs(dx*y-dy*x)<
+      Math.abs(a.ax*y-a.ay*x)+Math.abs(a.bx*y-a.by*x)+Math.abs(b.ax*y-b.ay*x)+Math.abs(b.bx*y-b.by*x);
+    return crosses(a.ax,a.ay)&&crosses(a.bx,a.by)&&crosses(b.ax,b.ay)&&crosses(b.bx,b.by);
+  }
+
+  function draw(candidate:Candidate){
+    if(!candidate.inView)return false;
+    const {text,layout,province,fit,mid,box}=candidate;
+    const reach=Math.abs(candidate.ay)+Math.abs(candidate.by);
+    const first=Math.floor((mid.y-reach)/96),last=Math.floor((mid.y+reach)/96);
+    for(let i=first;i<=last;i++){
+      if(occupied.get(i)?.some(other=>overlaps(candidate,other)))return false;
+    }
+    for(let i=first;i<=last;i++){
+      const band=occupied.get(i);
+      if(band)band.push(candidate);
+      else occupied.set(i,[candidate]);
+    }
+    candidate.opacity*=province ? .36*local*fade((fit-8)/4) : .54*national;
+    if(timeline)wanted.set(JSON.stringify([province,layout.key,box.x,box.y]),candidate);
+    else paint(candidate,candidate.opacity);
+    return true;
+  }
+
+  function animate(tracks:Map<string,NameTrack>){
+    // Keep the geographic anchor of a retiring name, not its screen position.
+    // Reserve the branch until the previous tier is clear of the new one.
+    const leavingParents=new Set<string>(),leavingChildren=new Set<string>();
+    const outgoing:Candidate[]=[];
+    for(const [id,row] of tracks){
+      advanceLabel(row,now);
+      if(wanted.has(id))continue;
+      const old=prepare(row.text,row.layout,row.box,0,row.province,true);
+      if(!old?.inView||row.alpha<=0){tracks.delete(id);continue;}
+      const switching=row.branch&&(row.province?parents.has(row.branch)&&!shown.has(row.branch):shown.has(row.branch));
+      fadeLabel(row,0,now,switching?labelFadeMs/2:labelFadeMs);
+      if(row.branch)(row.province?leavingChildren:leavingParents).add(row.branch);
+      outgoing.push(old);
+      paint(old,row.alpha);
+      pending=true;
+    }
+    for(const [id,item] of wanted){
+      const {text,layout,box,province,branch,opacity}=item;
+      let row=tracks.get(id);
+      if(!row){
+        if(branch&&(province?leavingParents:leavingChildren).has(branch))continue;
+        if(outgoing.some(old=>overlaps(old,item)))continue;
+        const alpha=settled?opacity:0;
+        row={text,layout,box,province,branch,alpha,from:alpha,target:alpha,since:now,duration:0};
+        tracks.set(id,row);
+      }
+      row.branch=branch;
+      row.box=box;
+      fadeLabel(row,opacity,now);
+      if(row.alpha>0)paint(item,row.alpha);
+      if(row.alpha!==opacity)pending=true;
+    }
+  }
+
+  function paint(candidate:Candidate,opacity:number){
+    const {text,layout,size,x,y,mid,ux,uy,vx,vy}=candidate;
+    const reach=Math.abs(candidate.ay)+Math.abs(candidate.by);
+    if(boxes&&opacity>.02){
+      const halfWidth=Math.abs(candidate.ax)+Math.abs(candidate.bx);
+      boxes.push({x:mid.x-halfWidth,y:mid.y-reach,w:2*halfWidth,h:2*reach,
+        intersects:(x,y,w,h)=>overlaps(candidate,{mid:{...mid,x,y},ax:w,ay:0,bx:0,by:h})});
+    }
+    let daylight=1;
+    if(frame?.lightingMode===1){
+      const lon=x/6378137,lat=Math.atan(Math.sinh(y/6378137)),[a,b,d]=frame.sunDirEcef;
+      const dot=Math.cos(lat)*(a*Math.cos(lon)+b*Math.sin(lon))+d*Math.sin(lat);
+      daylight=.43+.57*fade((dot+.10)/.26);
+    }
+    const run=label(text,layout),k=size/layout.height;
+    ctx.save();
+    ctx.globalAlpha=opacity*fade((mid.limb-.12)/.3)*daylight;
+    ctx.transform(ux*k,uy*k,vx*k,vy*k,mid.x-(strip?.x??0),mid.y);
+    ctx.drawImage(run,-run.width/2,-run.height/2);
+    ctx.restore();
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "id": "shared",
+  "label": "共享组件",
+  "components": "server/tools.ts"
+}

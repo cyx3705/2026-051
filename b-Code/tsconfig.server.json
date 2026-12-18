@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "../b-code-共享组件/server/**/*.ts",
+    "../b-code-共享曲库/server/**/*.ts",
+    "../b-code-视频发布/server/**/*.ts",
+    "../b-code-模块管理/server/**/*.ts"
+  ],
+  "extends": "../../2026-052-NomosCore/b-code-图引擎/runtime/bindings.json"
+}

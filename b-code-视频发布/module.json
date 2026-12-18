@@ -1,0 +1,6 @@
+{
+  "id": "publish",
+  "label": "视频发布",
+  "server": "server/publishing-module.ts",
+  "panel": "ui/publishing-module.ts"
+}

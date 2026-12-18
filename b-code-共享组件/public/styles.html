@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图面风格选样 · Nomos</title>
+<link rel="icon" href="/logo.svg">
+<style>
+:root{--ink:#213733;--muted:#636d65;--line:#cecfc4;--seal:#964e31}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f3f3ec;font:14px/1.55 "Microsoft YaHei",sans-serif}
+main{width:min(1560px,94%);margin:auto;padding:22px 0}
+header,footer,nav,.caption{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{padding:0 0 16px;border-bottom:2px solid var(--ink);flex-wrap:wrap}
+h1,h2{font-family:Georgia,"Noto Serif SC",SimSun,serif;margin:0}
+h1{font-size:25px;letter-spacing:.07em}h1 small{font:600 11px Georgia,serif;color:var(--seal);letter-spacing:.17em;margin-right:22px}
+nav{flex-wrap:wrap;gap:8px}
+nav label{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;margin-right:8px}
+nav label[hidden]{display:none}
+input[type=range]{accent-color:var(--ink);width:112px;cursor:pointer}
+a{color:var(--ink);text-decoration:none}
+nav a{margin-left:12px}
+button,select{font:inherit;color:inherit;cursor:pointer}
+select,dialog button{background:#fafbf6;border:1px solid #c0c4b7;border-radius:2px;padding:6px 11px}
+select:hover,dialog button:hover{border-color:var(--ink)}
+#save{padding:7px 14px;border:0;background:var(--ink);color:white;border-radius:2px}
+#save:disabled{opacity:.45;cursor:wait}
+#proofs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 24px;margin:19px 0 12px}
+article{border:1px solid var(--line);background:#fffef9;box-shadow:0 2px 4px #24362e08}
+.preview{display:block;position:relative;border:none;padding:0;width:100%;background:#e5e9df;cursor:zoom-in}
+.preview:disabled{cursor:progress}
+.preview:disabled:after{content:'绘制中…';position:absolute;inset:45% 0;color:var(--muted);letter-spacing:.1em}
+canvas{display:block;width:100%;height:auto}
+.caption{padding:11px 15px;gap:11px}
+.caption b{color:var(--seal);font:600 17px Georgia,SimSun,serif;border-right:1px solid var(--line);padding-right:12px}
+h2{font-size:18px;white-space:nowrap}
+.caption span{font-size:12px;color:var(--muted);margin-right:auto}
+.caption a{font-size:13px;border-bottom:1px solid var(--ink);white-space:nowrap}
+a:hover{color:var(--seal);border-color:var(--seal)}
+footer{font-size:12px;color:var(--muted);flex-wrap:wrap}
+output{color:var(--ink)}
+dialog{background:#fffef9;color:inherit;max-width:96vw;max-height:96vh;border:0;padding:10px}
+dialog::backdrop{background:#142421d9}
+dialog img[alt$=高清样图]{width:min(88vw,142vh)}
+dialog img{width:min(88vw,121vh);display:block}
+dialog [hidden]{display:none}
+dialog .caption{padding:10px 4px 0}
+dialog .caption a{margin-left:auto}
+#renderSurface,#engine{display:none!important}
+@media(max-width:1100px){.caption span{display:none}.caption a{margin-left:auto}.caption{gap:8px}h1 small{display:none}}
+@media(max-width:730px){#proofs{grid-template-columns:1fr;gap:16px}nav a{margin:0}main{padding-top:14px}h1{font-size:22px}select{padding:6px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1><small>NOMOS　/　ATLAS</small>图面风格选样</h1>
+<nav>
+<label>年份<input type="number" id="year" min="0" max="2000" value="2000" style="width:5em"></label>
+<label><input type="checkbox" id="polities" checked>政权场</label>
+<label>国名与省名<select id="polityLanguage" aria-label="国名与省名语言"><option value="en">英文</option><option value="zh">中文</option></select></label>
+<label><input type="checkbox" id="regions" checked>区域场</label>
+<label>纸面明度<input type="range" id="paper" aria-label="纸面明度" min="0" max="1" step=".01"><span id="level"></span></label>
+<select aria-label="区域" id="area"><option>阿尔卑斯山与亚得里亚海</option><option>东亚沿海</option><option>英吉利海峡</option><option value="oder">德波边界与奥得河</option><option value="liezen">奥地利山地 · Liezen</option><option value="valencia">瓦伦西亚海岸</option><option value="europe">欧洲与地中海</option><option value="alps">阿尔卑斯山 · 背光山谷</option></select>
+<select aria-label="投影" id="projection"><option value="flat">平面</option><option value="globe">球面</option><option value="solar">球面 · 真实晨昏</option></select>
+<label hidden>太阳经度<input type="range" id="sun" aria-label="太阳经度" min="-180" max="180" step="1" value="-40"><span id="degrees"></span></label>
+<button id="save" disabled>保存选样图</button>
+<a href="/">返回地图 ↗</a>
+</nav>
+</header>
+<div id="proofs"></div>
+<footer><span>政权场显示国名、国界和填色。区域场显示省名和省县界，关闭政权场时原国界按省界显示。主地图试用沿用工作台年份和图层。</span><output id="progress">正在启动地图引擎…</output></footer>
+</main>
+<dialog><img hidden alt="四版同视角高清选样图"><div class="caption"><h2></h2><a>在主地图试用 ↗</a><button type="button">关闭</button></div></dialog>
+<div id="engine"></div>
+<script type="module" src="/styles.js"></script>
+</body>
+</html>

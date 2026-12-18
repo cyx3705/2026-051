@@ -8,8 +8,8 @@ async function moduleFrom(path){
 }
 
 test('NOMOS-STUDIO-PHOTO-065 associates changed countries with the chosen name for stills and video',async()=>{
- const {photoMap}=await moduleFrom('../viewer/photo-map.ts');
- const {filmOwnerNames,filmLayers}=await moduleFrom('../contracts/photo-video.ts');
+ const {photoMap}=await moduleFrom('../../b-code-拍照模式/viewer/photo-map.ts');
+ const {filmOwnerNames,filmLayers}=await moduleFrom('../../b-code-拍照模式/contracts/photo-video.ts');
  const edits=[{level:0,source:'France',destination:'photo-new'}];
  const customNames={'photo-new':'Union'};
  const scene={subjectId:'photo-new',photoEdits:edits,customNames};
@@ -32,7 +32,7 @@ test('NOMOS-STUDIO-PHOTO-065 associates changed countries with the chosen name f
 });
 
 test('NOMOS-STUDIO-HOST-002 preserves independent flags from Core and legacy views',async()=>{
- const {historicalLayerSettings,viewerSettingsToView}=await moduleFrom('../src/engine-types.ts');
+ const {historicalLayerSettings,viewerSettingsToView}=await moduleFrom('../../b-code-共享组件/media/src/engine-types.ts');
  for(const regionFill of [true,false])for(const borders of [true,false]){
   const layers={regionFill,borders,water:true,height:false,cities:false,terrainPrediction:'local'};
   const expected={regionFill,borders,waterOverlay:true,heightOverlay:false,cities:false};
@@ -66,7 +66,7 @@ test('NOMOS-STUDIO-PHOTO-061 freezes the saved preset for all workers without co
 });
 
 test('NOMOS-STUDIO-PHOTO-002 returns to ISO selections for an explicit modern date',async()=>{
- const {photoSnapshotDate}=await moduleFrom('../contracts/country-photo.ts');
+ const {photoSnapshotDate}=await moduleFrom('../../b-code-拍照模式/contracts/country-photo.ts');
  assert.equal(photoSnapshotDate(false,'2000-01-01'),undefined);
  assert.equal(photoSnapshotDate(false,null),undefined);
  assert.equal(photoSnapshotDate(true,'1913'),'1913-01-01');
@@ -74,7 +74,7 @@ test('NOMOS-STUDIO-PHOTO-002 returns to ISO selections for an explicit modern da
 });
 
 test('NOMOS-STUDIO-HOST-002 limits photo preferences to supported display keys',async()=>{
- const {parseCountryPhotoRequest}=await moduleFrom('../contracts/country-photo.ts');
+ const {parseCountryPhotoRequest}=await moduleFrom('../../b-code-拍照模式/contracts/country-photo.ts');
  const photo=appearance=>parseCountryPhotoRequest({country:'ITA',size:'standard',appearance});
  const appearance={polityLanguage:'zh',mapStyle:'etching',paperLightness:.5,saturation:1.2,contrast:1,blend:{borders:.4,regionFill:1}};
  assert.deepEqual(photo({...appearance,width:1,camera:{scale:4},photoDate:'1900-01-01'}).appearance,appearance);
@@ -83,7 +83,7 @@ test('NOMOS-STUDIO-HOST-002 limits photo preferences to supported display keys',
 });
 
 test('NOMOS-STUDIO-PHOTO-061 keeps solar light, detail and independent layer switches without importing a camera',async()=>{
- const {photoAppearance}=await moduleFrom('../contracts/country-photo.ts');
+ const {photoAppearance}=await moduleFrom('../../b-code-拍照模式/contracts/country-photo.ts');
  const view={projection:'globe',globeLighting:'solar',globePitch:0,sunLon:-68,globeAtmosphere:false,
   phaseShift:0,contourDetail:false,sourceStrength:.6,terrainFractal:true,bendScale:7,bendStrength:0,
   fractalIntensity:1,crossSamples:true,highlight:false,layers:{regionFill:true,borders:false,population:true,cities:false}};
@@ -94,7 +94,7 @@ test('NOMOS-STUDIO-PHOTO-061 keeps solar light, detail and independent layer swi
 });
 
 test('NOMOS-STUDIO-PHOTO-061 preserves framing and the same globe camera across 8K strips',async t=>{
- const {planCountryPhoto}=await moduleFrom('../src/photo-plan.ts');
+ const {planCountryPhoto}=await moduleFrom('../../b-code-拍照模式/src/photo-plan.ts');
  const rings=[[[800000,4600000],[1800000,4600000],[1800000,5700000],[800000,4600000]]];
  t.mock.method(globalThis,'fetch',async url=>Response.json(url.endsWith('/codes')?{countryCodes:{ITA:'Italy'}}:{rings}));
  const plan=appearance=>planCountryPhoto({origin:'http://localhost',country:'ITA',width:7372,height:8192,appearance},()=> '意大利');
@@ -124,7 +124,7 @@ test('NOMOS-STUDIO-PHOTO-061 preserves framing and the same globe camera across 
 });
 
 test('NOMOS-STUDIO-PHOTO-008 adds exact dated edges to the county rows and promotes them on whole annexation',async()=>{
- const {photoMap}=await moduleFrom('../viewer/photo-map.ts');
+ const {photoMap}=await moduleFrom('../../b-code-拍照模式/viewer/photo-map.ts');
  const {sharedAdministrativeEdges}=await moduleFrom('../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.ts');
  const {borderRows}=await moduleFrom('../../../2026-052-NomosCore/b-code-图引擎/src/region-window.ts');
  const ring=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]];
@@ -147,7 +147,7 @@ test('NOMOS-STUDIO-PHOTO-008 adds exact dated edges to the county rows and promo
 });
 
 test('NOMOS-STUDIO-PHOTO-004 keeps the selected geometry in the shared country renderer',async()=>{
- const {photoMap}=await moduleFrom('../viewer/photo-map.ts');
+ const {photoMap}=await moduleFrom('../../b-code-拍照模式/viewer/photo-map.ts');
  const {borderRows}=await moduleFrom('../../../2026-052-NomosCore/b-code-图引擎/src/region-window.ts');
  const ring=[[.125,.25],[10.5,.125],[11.25,9.5],[.125,.25]];
  const edit={destination:'New',level:2,geometry:[[ring]]};
@@ -182,9 +182,9 @@ function coastFile(rings){
 }
 
 test('NOMOS-STUDIO-PHOTO-016 selects complete islands only and preserves holes in a single reversible edit',async()=>{
- const {islandSelector}=await moduleFrom('../viewer/photo-islands.ts');
- const {photoMap}=await moduleFrom('../viewer/photo-map.ts');
- const {parsePhotoEdits}=await moduleFrom('../contracts/country-photo.ts');
+ const {islandSelector}=await moduleFrom('../../b-code-拍照模式/viewer/photo-islands.ts');
+ const {photoMap}=await moduleFrom('../../b-code-拍照模式/viewer/photo-map.ts');
+ const {parsePhotoEdits}=await moduleFrom('../../b-code-拍照模式/contracts/country-photo.ts');
  const box=(x,y,w)=>[[x,y],[x+w,y],[x+w,y+w],[x,y+w],[x,y]];
  const island=box(0,0,30),lake=box(10,10,10),other=box(38.025,0,8).reverse();
  const select=islandSelector(coastFile([lake,box(-100,0,90),island,box(48,0,15),other]));
@@ -203,7 +203,7 @@ test('NOMOS-STUDIO-PHOTO-016 selects complete islands only and preserves holes i
 });
 
 test('NOMOS-STUDIO-PHOTO-016 rejects continental land and islands clipped or behind the globe',async()=>{
- const {islandSelector}=await moduleFrom('../viewer/photo-islands.ts');
+ const {islandSelector}=await moduleFrom('../../b-code-拍照模式/viewer/photo-islands.ts');
  const {GlobeCamera}=await moduleFrom('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
  const globe=new GlobeCamera();
  const camera={x:0,y:0,scale:20000};

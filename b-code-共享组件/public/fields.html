@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>地理场实验室 · Nomos</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b151b;color:#edf4ef;font:15px/1.55 "Microsoft YaHei",sans-serif;--accent:#71dbc1;--soft:#a3b9be;--line:#294149}
+main{max-width:1280px;margin:auto;padding:28px clamp(18px,4vw,64px)}
+header,.row,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:22px;border-bottom:1px solid var(--line);margin-bottom:26px}
+.brand{font:600 14px monospace;letter-spacing:.15em;color:var(--accent)}
+h1{display:inline;font-size:22px;letter-spacing:.05em;margin:0 0 0 22px;font-weight:500}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 308px;gap:32px}
+button,select{color:inherit;font:inherit;background:#152831;border:1px solid #36505a;border-radius:6px;padding:8px 14px;cursor:pointer}
+select{width:100%}button:hover,select:hover{border-color:var(--accent)}
+button[aria-pressed=true]{background:var(--accent);color:#092729;border-color:transparent;font-weight:bold}
+nav{justify-content:start;gap:6px;flex-wrap:wrap}nav button{font-size:14px}
+small,footer,p{color:var(--soft);font-size:13px}p{margin:10px 0}
+output,#precision,#read{font:14px/1.5 Consolas,monospace;color:var(--accent)}
+#read{text-align:right;color:#c6d7d8}
+h2{margin:0;font-size:17px;font-weight:500}label{display:block;margin:22px 0 9px}aside{border-left:1px solid var(--line);padding-left:28px}
+#box{position:relative;overflow:hidden;margin:16px 0 12px;background:#10242d;border:1px solid #31474e;border-radius:8px}
+canvas{width:100%;display:block;cursor:crosshair}
+#stamp,#scale{position:absolute;background:#0a1922df;padding:5px 10px;border-radius:4px;pointer-events:none}
+#stamp{left:14px;top:14px;font:12px/1.6 Consolas,monospace}#scale{left:14px;bottom:14px;font:12px/1.5 Consolas,monospace}
+#bar{height:6px;border:1px solid #fff;border-top:0;display:block;margin-top:3px}
+#north{position:absolute;top:12px;right:18px;font:14px monospace;text-shadow:0 0 5px #000;pointer-events:none}
+#legend{height:8px;flex:1;border-radius:4px;background:linear-gradient(90deg,#122b38,#17636a,#40b994,#fae69a,#ff874a)}
+#math{font:italic 20px/1.6 Georgia,serif;letter-spacing:.02em;color:#ffdc92;margin:10px 0 6px}
+section{padding:18px 0;border-top:1px solid var(--line);margin-top:22px}
+section label{margin-top:14px}input[type=range]{width:100%;margin:14px 0 4px;accent-color:var(--accent);cursor:pointer}
+#reset{background:none;color:var(--soft);font-size:13px;padding:4px 10px}
+footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);flex-wrap:wrap}#msg{color:var(--accent)}#msg.error{color:#ffac89}#backend{white-space:nowrap}
+@media(max-width:860px){.layout{display:flex;flex-direction:column;gap:18px}aside{padding:0;border:0}main{padding-top:16px}h1{font-size:18px;display:block;margin:4px 0}.row{flex-wrap:wrap}header{margin-bottom:16px;padding-bottom:14px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><span class="brand">NOMOS / FIELD LAB</span><h1>地理场实验室</h1></div><a href="/blend.html" style="color:var(--accent)">多场叠加 ↗</a><small id="backend"></small></header>
+<div class="layout">
+<div>
+<div class="row"><nav aria-label="切换结果"><button aria-pressed="true">生成场</button><button aria-pressed="false">人口密度</button><button aria-pressed="false">地形坡度</button></nav><span id="read"></span></div>
+<div id="box">
+<canvas id="map" width="256" height="160" aria-label="场计算结果，指向格子查看数值"></canvas>
+<span id="stamp"></span><span id="north">↑ N</span><span id="scale">50 km<i id="bar"></i></span>
+</div>
+<div class="row"><small id="low">0</small><span id="legend"></span><small id="high"></small></div>
+<p id="legendText"></p>
+</div>
+<aside>
+<div class="row"><h2>计算参数</h2><button id="reset">恢复默认</button></div>
+<label for="place">观察区域</label>
+<select id="place"><option>东京湾</option><option>长江三角洲</option><option>柏林</option><option>阿尔卑斯山北麓</option><option>珠江三角洲</option></select>
+<label for="level">网格精度</label>
+<select id="level"><option value="-1">¼×　区域概览</option><option value="0" selected>1×　基础网格</option><option value="1">4×　细分两倍</option><option value="2">16×　细分四倍</option></select>
+<section>
+<h2>平滑与坡度加权</h2>
+<div id="math"></div>
+<p>将人口密度 P 在附近做高斯平滑，再按高程 H 的坡度降低权重。结果是自定义指标，不能用于人口统计。</p>
+<label for="sigma" class="row">平滑尺度 σ <output id="sigmaVal"></output></label>
+<input id="sigma" type="range" min="0" max="20" step="0.5" value="4">
+<label for="weight" class="row">坡度权重 λ <output id="weightVal"></output></label>
+<input id="weight" type="range" min="0" max="100" step="1" value="24">
+</section>
+<small id="precision"></small>
+<p><button id="verify" hidden>与 CPU 双精度结果比较</button></p>
+<small id="error" role="status"></small>
+</aside>
+</div>
+<footer><span>GHS-POP 2025 · Terrarium 高程 · EPSG:4326</span><span role="status" id="msg"></span></footer>
+</main>
+<script type="module" src="./fields.js"></script>
+</body>
+</html>

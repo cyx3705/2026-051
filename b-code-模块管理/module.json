@@ -1,0 +1,7 @@
+{
+  "id": "tools",
+  "label": "模块管理",
+  "server": "server/viewer-module.ts",
+  "panel": "ui/module-tools.ts",
+  "retainControl": true
+}

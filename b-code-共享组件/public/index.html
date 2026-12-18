@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nomos · 地图查看器</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/surface.css">
+<link rel="preload" href="/viewer-settings" as="fetch" crossorigin>
+<link rel="modulepreload" href="/viewer-app.js">
+<style>
+#mapStartup{border:0;padding:0;background:transparent;color:#ece8db;text-align:center;font:14px system-ui,sans-serif}
+#mapStartup::backdrop{background:#0c1823}
+body:has(#mapStartup[open]:not(.map-ready)) > :not(#mapStartup){visibility:hidden}
+#mapStartup .orbit{display:block;margin:0 auto 18px;width:44px;height:44px;border:2px solid #40505b;border-top-color:#ded0a5;border-radius:50%;animation:map-orbit 1s linear infinite;will-change:transform}
+#mapStartup p{margin:0;line-height:1.6}#mapStartup button{margin:16px auto 0;padding:6px 14px;border:1px solid #8797a0;color:inherit;background:transparent}
+@keyframes map-orbit{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){#mapStartup .orbit{animation:none}}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#040914;color:var(--ink);font:13px var(--font-editorial)}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}#viewport{position:fixed;inset:0;overflow:hidden;touch-action:none;outline:none}canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}#cornerHud[hidden],#jumpMapYear[hidden]{display:none}#map{pointer-events:auto;cursor:grab}#map.dragging{cursor:grabbing}#controlWindow{position:fixed;z-index:10;width:min(640px,calc(100vw - 24px));height:min(640px,calc(100dvh - 24px));overflow:hidden;display:flex;flex-direction:column}#controlWindow[hidden]{display:none}#panelDrag{display:flex;align-items:center;justify-content:space-between;height:52px;flex:none;padding:0 18px;border-bottom:1px solid var(--line);cursor:move;touch-action:none;user-select:none}#panelDrag strong{font:19px var(--font-editorial);font-weight:400}#panelDrag small{font-size:10px;letter-spacing:2px;color:var(--muted);margin-left:12px}#panelClose{background:transparent;border:0;font-size:23px;line-height:32px;width:32px;border-radius:1px}#panelClose:hover{background:rgba(32,38,35,.07)}#panelContent{flex:1;min-height:0}iframe{width:100%;height:100%;display:block;border:0;background:transparent}.moving iframe{pointer-events:none}
+
+.map-dock{position:fixed;left:24px;bottom:22px;display:flex;flex-direction:column;gap:8px;width:min(360px,calc(100vw - 48px));max-height:calc(100dvh - 110px)}#controlWindow{display:block;min-width:min(320px,calc(100vw - 24px));min-height:min(240px,calc(100dvh - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}#panelContent{height:100%}.resize-handle{position:absolute;z-index:2;touch-action:none}.resize-n,.resize-s{height:7px;left:10px;right:10px;cursor:ns-resize}.resize-n{top:0}.resize-s{bottom:0}.resize-e,.resize-w{width:7px;top:10px;bottom:10px;cursor:ew-resize}.resize-e{right:0}.resize-w{left:0}.resize-ne,.resize-nw,.resize-se,.resize-sw{width:12px;height:12px}.resize-ne{right:0;top:0;cursor:nesw-resize}.resize-nw{left:0;top:0;cursor:nwse-resize}.resize-se{right:0;bottom:0;cursor:nwse-resize}.resize-sw{left:0;bottom:0;cursor:nesw-resize}.resizing iframe{pointer-events:none}@media(max-width:600px){.map-dock{left:12px;bottom:12px;width:min(360px,calc(100vw - 24px))}}
+</style><link rel="stylesheet" href="/map-tools.css"></head><body>
+<main id="viewport" tabindex="0" aria-label="可拖动和缩放的连续场地图"></main>
+<canvas id="cornerHud" hidden role="img" aria-label="地图日期"></canvas>
+<button id="openControl" style="position:fixed;top:16px;left:20px;width:auto;height:auto;padding:8px 12px;background:#f6f4ed;color:#252525;border-radius:6px;cursor:pointer" type="button" aria-label="打开 Nomos 控制面板" aria-haspopup="dialog" aria-controls="controlWindow">控制面板</button>
+<button id="jumpMapYear" type="button" aria-label="跳转年份" aria-haspopup="dialog" aria-expanded="false" aria-controls="mapYearJump" title="输入年份并跳转" hidden></button>
+<form id="mapYearJump" class="surface" popover="auto" role="dialog" aria-label="跳转年份">
+ <label for="mapYearInput">年份</label>
+ <div><input id="mapYearInput" type="number" inputmode="numeric" step="1" required aria-describedby="mapYearRange"><button type="submit">跳转</button></div>
+ <small id="mapYearRange"></small>
+ <p id="mapYearError" role="alert"></p>
+</form>
+<nav id="modeSwitcher" aria-label="地图模式"></nav>
+<aside id="operatorDock"><output id="status" role="status"></output><div id="modeDock"></div></aside>
+<div id="modeOverlay"></div>
+<div class="map-dock surface" hidden><section class="map-tools" id="mapTools" aria-label="地图工具"><div id="mapToolsContent"></div>
+</section></div>
+<section class="surface" id="controlWindow" role="dialog" aria-label="Nomos 控制面板" tabindex="-1" hidden><div id="panelContent"></div></section>
+<dialog id="mapStartup" aria-labelledby="mapStartupStatus"><span class="orbit" aria-hidden="true"></span><p id="mapStartupStatus" role="status">正在加载地图…</p><button type="button" hidden>重新加载</button></dialog>
+<script type="module">
+const startup=document.getElementById('mapStartup');
+if(new URLSearchParams(location.search).has('render')){
+ startup.remove();
+}else{
+ startup.showModal();
+ startup.querySelector('button').onclick=()=>location.reload();
+ const slow=setTimeout(()=>{
+  if(!startup.open)return;
+  const message=startup.querySelector('p');
+  if(message.textContent==='正在加载地图…')message.textContent='地图仍在准备中，请稍候…';
+  startup.querySelector('button').hidden=false;
+ },10000);
+ startup.addEventListener('close',()=>clearTimeout(slow),{once:true});
+ // Let the browser paint and composite the loader before evaluating the map bundle.
+
+}
+try{await import('/viewer-app.js');}
+catch(error){
+ if(!startup.isConnected)throw error;
+ startup.querySelector('p').textContent='地图启动失败，请重新加载。';
+ startup.querySelector('button').hidden=false;
+ console.error(error);
+}
+</script></body></html>

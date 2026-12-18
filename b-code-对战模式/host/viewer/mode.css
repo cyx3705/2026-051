@@ -1,0 +1,210 @@
+/* Same neutral-gray relief pass as drawTerrainRelief in recorded frames. */
+#viewport canvas[data-map-layer="relief"]{mix-blend-mode:hard-light}
+.live-monitor{padding:10px 15px;overflow:auto;max-height:30dvh;font-size:12px}
+.live-monitor header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-bottom:5px;margin-bottom:5px;border-bottom:1px solid var(--line)}
+.live-monitor strong{font-size:14px}
+.live-monitor #clock{color:var(--accent)}
+.live-monitor p{margin:3px 0 0;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere;line-height:1.45}
+.live-monitor #error{color:var(--seal)}
+#modeDock:has(> .combat-controls){
+  display:flex;flex-direction:column;gap:8px;overflow:hidden;
+}
+#modeDock .live-monitor{flex:0 0 auto;max-height:min(24dvh,180px)}
+#modeDock .combat-controls{flex:0 1 auto;min-height:0;overscroll-behavior:contain}
+#modeDock .combat-controls :is(.combat-page,.battle-tool-group,.control-widget,.choice-row,.scene-actions){min-width:0}
+#modeDock .choice-row{display:flex;flex-wrap:wrap;align-items:center}
+#modeDock .combat-controls .combat-tabs button{background:transparent;border:0;padding:6px 1px 8px;white-space:normal;line-height:1.4}
+#modeDock .combat-tabs button[aria-selected=true]{font-weight:600;color:var(--ink)}
+#modeDock .combat-tabs button[aria-selected=false]{color:var(--muted)}
+.combat-tabs{
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:1fr;
+  gap:0;
+  padding:0;
+  margin:0 0 10px;
+  background:transparent;
+  border:0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+}
+.combat-tabs button{
+  position:relative;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  color:var(--muted);
+  white-space:nowrap;
+  font-size:12.5px;
+  font-weight:400;
+  padding:6px 4px 8px;
+  transition:color .15s ease;
+}
+.combat-tabs button:hover:not([aria-selected=true]){
+  color:var(--ink);
+  background:transparent;
+}
+.combat-tabs button[aria-selected=true]{
+  background:transparent;
+  border-color:transparent;
+  color:var(--ink);
+  font-weight:600;
+  box-shadow:none;
+}
+.combat-tabs button[aria-selected=true]::after{
+  content:'';
+  position:absolute;
+  left:6px;
+  right:6px;
+  bottom:-1px;
+  height:2px;
+  background:var(--ink);
+  box-shadow:0 -2px 0 var(--paper),0 -3px 0 var(--accent);
+}
+.combat-controls{
+  position:relative;
+  width:100%;
+  max-width:calc(100vw - 24px);
+  max-height:calc(100dvh - 110px);
+  padding:16px 15px;
+  overflow:auto;
+  overflow-x:hidden;
+  flex-shrink:1;
+  z-index:4;
+  font-size:13.5px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.combat-controls[hidden]{display:none!important}
+.combat-controls>*{flex-shrink:0;min-width:0}
+.battle-tools-heading{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:14.5px;
+  font-weight:600;
+  letter-spacing:.05em;
+  color:var(--ink);
+  padding-bottom:6px;
+  border-bottom:1px solid var(--line);
+}
+.battle-tool-group{display:grid;gap:7px}
+.battle-tool-group h3{margin:0;color:var(--muted);font-size:12px;font-weight:600}
+.battle-tool-group>button{justify-self:start}
+.battle-tool-group>button[hidden]{display:none}
+.battle-video-title{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;font-size:12px}
+.battle-video-title input{width:100%;min-height:28px;padding:4px 7px;font:inherit;color:inherit;border:1px solid var(--line);background:var(--paper,#f2ead8)}
+.combat-controls p{margin:0;line-height:1.55;white-space:pre-line;color:var(--muted)}
+.combat-controls button{
+  font:inherit;
+  font-size:12.5px;
+  padding:7px 10px;
+  border:1px solid var(--line);
+  border-radius:var(--surface-radius);
+  background:var(--paper-tile);
+  color:var(--ink);
+  max-width:100%;
+  overflow-wrap:anywhere;
+  transition:background .14s ease,border-color .14s ease,color .14s ease;
+}
+.combat-controls button:hover:not(:disabled):not([aria-pressed=true]){background:var(--paper-sub);border-color:var(--accent)}
+.combat-controls button:disabled{opacity:.45;cursor:default}
+.combat-controls .choice-row{gap:6px}
+.combat-controls .choice-row:empty{display:none}
+.combat-controls .combat-tabs{grid-template-columns:4fr 5fr 4fr 4fr}
+.combat-controls .combat-tabs button{min-width:0;padding-inline:2px}
+.combat-controls>input{width:100%;accent-color:var(--accent)}
+.combat-controls input[type=range]{box-sizing:border-box;min-width:0}
+@media(max-width:800px){
+  #operatorDock:has(.combat-controls){right:12px;bottom:12px;width:min(340px,calc(100vw - 24px))}
+}
+@media(max-width:680px){
+  #operatorDock:has(.combat-controls){max-height:50dvh}
+  #modeDock .live-monitor{max-height:14dvh}
+  #modeDock .combat-controls{padding:10px}
+}
+#map.arrow-tool{cursor:crosshair}
+.combat-controls .choice[aria-pressed=true]{background:var(--active-bg);border-color:var(--active-bg);color:var(--active-fg)}
+.combat-page{display:flex;flex-direction:column;gap:10px}
+.scene-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.scene-actions button{min-width:0;white-space:nowrap;padding-inline:6px}
+.battle-tool-group .choice-row:empty{display:none}
+.combat-page[hidden]{display:none!important}
+.arbitration>div:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.arbitration select,.diplomacy-roster{white-space:pre-line}
+.alliance-editor{display:grid;gap:6px}
+.alliance-editor input,.alliance-editor select{min-width:0;width:100%;box-sizing:border-box}
+.alliance-editor p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.alliance-list{max-height:min(190px,25dvh);overflow:auto;overscroll-behavior:contain}
+.alliance-country{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px;padding:2px}
+.alliance-country button[aria-pressed=true]{background:var(--active-bg);color:var(--active-fg)}
+.diplomacy-menu{position:fixed;z-index:1000;display:grid;gap:3px;min-width:148px;max-width:calc(100vw - 8px);padding:6px}
+.combat-page .choice-row[hidden],.diplomacy-menu[hidden],.arbitration[hidden]{display:none!important}
+.diplomacy-menu strong{padding:4px 8px;font-size:13px}
+.diplomacy-menu button,.live-monitor button{font:inherit;text-align:left;background:var(--paper-tile);border:1px solid var(--line);padding:6px 9px}
+.diplomacy-menu button:hover:not(:disabled),.live-monitor button:hover{border-color:var(--accent);background:var(--paper-sub)}
+.diplomacy-menu{max-height:calc(100dvh - 8px);overflow:auto}
+.battle-arrow-palette{inset:auto;margin:0}
+.battle-arrow-palette:not(:popover-open){display:none}
+.battle-arrow-palette button{display:flex;align-items:center;gap:8px}
+.battle-arrow-palette button[aria-pressed="true"]{border-color:currentColor}
+.battle-arrow-palette button span{width:10px;height:10px;border-radius:50%}
+.arbitration>div>p,.arbitration>div>div{flex-basis:100%}
+.arbitration>p:not(:empty){margin-top:6px;overflow-wrap:anywhere}
+.arbitration>div>p{font-variant-numeric:tabular-nums}
+.combat-controls .control-widget{margin:0}
+.combat-controls .value-bar{margin-inline:7px}
+@media(max-width:760px){
+  body:has(#battleControls) .map-dock{top:76px;bottom:auto;max-height:calc(46dvh - 78px);overflow:auto}
+  #operatorDock:has(.combat-controls){max-height:50dvh}
+}
+.temperature-range .ruler-fill{left:var(--low);width:calc(var(--high) - var(--low))}
+.temperature-range .ruler-thumb.lower{left:var(--low)}
+.temperature-range .ruler-thumb.upper{left:var(--high)}
+.temperature-range input.lower{clip-path:inset(0 calc(100% - var(--mid)) 0 0)}
+.temperature-range input.upper{clip-path:inset(0 0 0 var(--mid))}
+.temperature-range:has(input.lower:focus-visible) .ruler-thumb.lower,
+.temperature-range:has(input.upper:focus-visible) .ruler-thumb.upper{outline:2px solid var(--ink)}
+.combat-situation{
+  position:fixed;
+  left:50%;
+  bottom:22px;
+  transform:translateX(-50%);
+  width:clamp(280px,calc(100vw - 824px),640px);
+  max-width:calc(100vw - 48px);
+  padding:12px 17px;
+  z-index:4;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  border-left:3.5px solid var(--accent);
+}
+.combat-situation[hidden],.situation-editor[hidden]{display:none!important}
+.situation-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.situation-title-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.situation-badge{
+  flex:none;
+  font-size:10px;
+  font-weight:600;
+  padding:1px 7px;
+  border-radius:1px;
+  border:1px solid var(--accent);
+  background:rgba(140,107,50,.1);
+  color:var(--accent);
+  letter-spacing:.08em;
+}
+.situation-title{font-size:13.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.situation-actions{display:flex;align-items:center;gap:8px;flex:none}
+.situation-time{font:12.5px var(--font-editorial);color:var(--muted);font-variant-numeric:tabular-nums}
+.situation-edit-btn{font-size:11.5px;padding:3px 9px;border:1px solid var(--line);border-radius:var(--surface-radius);background:var(--paper-tile);color:var(--ink)}
+.situation-edit-btn:hover{background:var(--paper-sub);border-color:var(--accent)}
+.situation-body{margin:0;font-size:12.5px;line-height:1.58;color:var(--ink);opacity:.92;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.situation-editor{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding-top:8px;border-top:1px solid var(--line)}
+.situation-editor input,.situation-editor textarea{width:100%;font:inherit;font-size:12.5px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--surface-radius);background:var(--paper-tile);color:var(--ink);resize:vertical}
+.situation-editor-actions{display:flex;justify-content:flex-end;gap:6px}
+.situation-editor-actions button{font-size:12px;padding:5px 11px;border:1px solid var(--line);border-radius:var(--surface-radius);background:var(--paper-tile);color:var(--ink)}
+.situation-editor-actions button.primary{background:var(--active-bg);border-color:var(--active-bg);color:var(--active-fg)}
+@media(max-width:1020px){.combat-situation{top:96px;bottom:auto;left:50%;right:auto;transform:translateX(-50%);width:min(460px,calc(100vw - 48px))}}
+@media(max-width:600px){.combat-situation{top:90px;bottom:auto;left:12px;right:12px;transform:none;width:auto;max-width:none}}
+#liveLink[hidden]{display:none}
+#liveLink[aria-pressed=true] {color:var(--active-fg);background:var(--active-bg)}
+#clock {white-space:nowrap;font-variant-numeric:tabular-nums}

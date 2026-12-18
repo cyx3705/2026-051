@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "Bundler",
+    "strict": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ]
+  },
+  "include": [
+    "contracts/**/*.ts",
+    "ui/**/*.ts",
+    "../b-code-视频发布/ui/**/*.ts",
+    "../b-code-模块管理/ui/**/*.ts",
+    "viewer/**/*.ts",
+    "map/**/*.ts",
+    "../../2026-052-NomosCore/b-code-图引擎/host/viewer-app.ts"
+  ],
+  "extends": "../../2026-052-NomosCore/b-code-图引擎/runtime/bindings.json"
+}

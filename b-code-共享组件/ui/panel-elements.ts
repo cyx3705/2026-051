@@ -1,0 +1,6 @@
+export function node<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,className?:string){const n=document.createElement(tag);if(text)n.textContent=text;if(className)n.className=className;return n;}
+export function section(parent:HTMLElement,title:string){const s=node('section',undefined,'card');s.append(node('h2',title));parent.append(s);return s;}
+export function status(parent:HTMLElement,key:string){const p=node('p',undefined,'status');p.dataset.text=key;parent.append(p);return p;}
+function summary(value:unknown,depth=0):unknown{if(depth>5)return '（深层内容略）';if(Array.isArray(value))return {count:value.length,preview:value.slice(0,3).map(v=>summary(v,depth+1))};if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).slice(0,80).map(([k,v])=>[k,summary(v,depth+1)]));return value;}
+export async function loadDocument(url:string,out:HTMLElement,compact=true){out.hidden=false;out.textContent='正在载入…';try{const r=await fetch(url);if(!r.ok)throw Error('文档载入失败 '+r.status);if(r.headers.get('Content-Type')?.includes('json')){const data=await r.json();out.textContent=JSON.stringify(compact?summary(data):data,null,2);}else out.textContent=(await r.text()).slice(0,60000);}catch(e){out.textContent=(e as Error).message;}}
+

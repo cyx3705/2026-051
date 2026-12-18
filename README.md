@@ -1,18 +1,32 @@
-# NomosStudio
+# NomosModules（2026-051）
 
-> Nomos 生态的历史地图视频项目工作流、120m 地形超分服务与全境制图小工具集。
+在此仓库维护七个一级模块。052 NomosCore 是唯一宿主，050 NomosData 提供只读地图资料。
 
-项目编号：`2026-051`。继承模板：`0000-001-AIReady`。
+| 目录 | 模块 | 实现 |
+|---|---|---|
+| `b-code-共享组件` | `shared` | 地图、工作台、13 个独立组件、媒体公用代码 |
+| `b-code-共享曲库` | `music` | 音乐目录、试听 |
+| `b-code-视频发布` | `publish` | 成片检索、账号、投稿 |
+| `b-code-模块管理` | `tools` | 工具窗口、启停、地图窗口通信 |
+| `b-code-历史地图` | `historical-map` | 项目、历史事件、时间轴、渲染和地形工具 |
+| `b-code-拍照模式` | `country-photo` | 选区、全境制图、单国视频 |
+| `b-code-对战模式` | `battle` | 对战工具、地图编辑、导播、仲裁和专用求解器 |
 
-本项目从 `2026-047-Nomos` 拆分独立而来，专注于两件事：
-1. **历史地图视频**：历史项目校验、时间轴/月度事件回放、`120m` 地形超分推理与训练，以及正片项目（如 `z-正片/1-美国西进/`）。
-2. **制图小工具**：全境单帧海报渲染（`Render-Map.ts`）与拍照模式的国家展示视频。
+## 安装和运行
 
-在 Core 的 `b-code-图引擎/runtime/modes.json` 的 `modes` 数组加入 `../../../2026-051-NomosStudio/b-Code/modes/historical-map` 与 `../../../2026-051-NomosStudio/b-Code/modes/country-photo`。首次构建 Studio 后，由运行中的 Core 自动加载。底图默认使用 `http://127.0.0.1:8047`，可用 `NOMOS_RENDER_URL` 指定。数据通过 `NOMOS_DATA_DIR` 或同级 `../2026-050-NomosData/b-Data` 只读加载。
+在同级目录准备 Core 和数据。使用 Node.js 24，在 Core 安装依赖并构建原生内核，在本仓执行 `npm ci` 和 `npm run build`。构建脚本读取 `project.manifest.json`，安装工作台绑定，编译各模块及宿主，并更新本机清单。启动 `npm --prefix ../2026-052-NomosCore start`。安装清单只能引用可信本地代码。
 
-打开 [美国西进](http://127.0.0.1:8047/?mode=historical-map&history=westward-expansion) 或 [拍照模式](http://127.0.0.1:8047/?mode=country-photo)。历史地图和单国介绍复用 052 宿主视频导出管线，需要 Playwright 的 Chromium 以及 PATH 中的 FFmpeg 和 FFprobe，输出至 `b-Code/exports`。
+[模块工具](http://127.0.0.1:8047/?panel=tools)和 AI 共用 `/mcp`。调用 `nomos_modules` 的 `list` 查看目标开关和挂载状态。`{"action":"disable","id":"shared","component":"hud"}` 只停用日期角标。省略 `component` 控制整组。模块管理停用后可在工作台首页恢复，恢复命令和窗口通信常驻。
 
-历史地图模式在 Core 主图上提供项目面板、时间轴和导出。预览和导出共用宿主的政权配色、行政标注、各场开关与混合系数。保存模式源码后 Core 自动编译并热更新。历史地图和国家拍照共用一个入口，导出结束后一起切换。
+保存已登记入口和依赖的 TS、CSS 或 HTML 后，宿主检查变更并热更新。修改构建脚本、装配绑定、原生求解器或新增入口后执行 `npm run build`。使用 CPU 后端时设置 `NOMOS_FRONT_SOLVER=cpu`。GPU 构建依赖 CUDA、MSVC 和匹配的 Node 开发头文件。仲裁依赖 Python 与 Shapely。对战脚本与视频目录为 `b-code-对战模式/z-剧本与视频导出`。
+
+打开 [美国西进](http://127.0.0.1:8047/?mode=historical-map&history=westward-expansion) 或 [拍照模式](http://127.0.0.1:8047/?mode=country-photo)。历史地图和单国介绍复用共享组件的视频导出管线，需要 Playwright 的 Chromium 以及 PATH 中的 FFmpeg 和 FFprobe，输出至 `b-Code/exports`。
+
+历史地图模式在 Core 主图上提供项目面板、时间轴和导出。预览和导出共用宿主的政权配色、行政标注、各场开关与混合系数。保存模式源码后 Core 自动编译并热更新。历史地图与拍照独立加载，仅共享导出互斥状态。
+打开[模块工具](http://127.0.0.1:8047/?panel=tools)，选择「历史地图模式」。从 `nomos_list_history_projects` 取得专题编号，例如 `westward-expansion`。用 `nomos_history_preview` 和 `{"id":"westward-expansion","time":20}` 查询正文第 20 秒并打开返回的预览地址。`nomos_history_events` 可按专题、日期和关键词查事件，`nomos_history_land` 查地块证据，`nomos_history_sidebar` 查阅或校验右栏稿。
+
+`nomos_export_history` 接收专题 `id` 或完整 `project`。传 `slice`（例 `{"eventId":"westward-treaty-greenville","seconds":15}`）导出事件切片，省略它将导出全片。用返回的 `taskId` 调用 `nomos_history_export_status` 或 `nomos_cancel_history_export`。编辑器和 AI 共用同一条导出队列。
+
 
 ### 复用历史地图专题
 
@@ -48,7 +62,7 @@
 
 在历史项目面板展开 **视频配乐**，按曲名、国家或三字码检索，设置起点后点 **试听 30 秒**，再点 **添加配乐**。播放时间轴可听到所选曲目。选另一首试听后可替换，点 **移除配乐** 恢复无声导出。整片和事件切片共用一首循环配乐，切片从对应的时间点开始。选择只对当前打开的项目有效。试听编号在宿主保留一小时，失效后请重新试听并添加。
 
-历史地图、单国介绍和 Battle 都从 NomosData 的 `b-Data/BGM` 读取音乐。Core 和 Battle 可同时设置 `NOMOS_DATA_DIR` 指向数据根目录，或设置 `NOMOS_BGM_DIR` 直接指定曲库。无需启动 Battle。
+历史地图、单国介绍和对战模式都从 NomosData 的 `b-Data/BGM` 读取音乐。Core 可设置 `NOMOS_DATA_DIR` 指向数据根目录，或设置 `NOMOS_BGM_DIR` 直接指定曲库。无需启动 Battle。
 
 历史地图视频导出沿用单国视频的晨昏光照。整片和事件切片按项目各时期本土轮廓固定同一太阳经度，尽量让最接近晨昏线的边界保持 9° 太阳高度。没有疆界资料时，沿用照片的黄昏取景规则。预览仍使用宿主当前光照。
 
@@ -68,7 +82,7 @@
 
 美国西进专题《昭昭天命》的 9 秒片头从封面全景直接开始。镜头缓慢推近，1849 年的政权填色和州界淡出，地形和水系继续显示。随后进入 1775 年 4 月 19 日的地图和首条事件。选中项目后点“从片头播放”可随时重看。项目文件的 `payload.opening` 控制片头开关、时长和副标题。`cover: "westward"` 使用与封面相同的排版，未指定 `cover` 的片头仍按 `titleSide` 布置标题。整片从片头开始配乐，事件切片直接进入正文。旧项目未设置片头时保留原时长。
 
-《美国西进》以当前三格和后续三件事件取景，紧急避让另检查接下来的两件。条约不单独触发特写。成片左上角沿用 Battle 的 MapLab 标志和宿主日期、比例尺。右栏上下等距。预览时三级图例合并到右下角历史地图面板，折叠专题后仍可见。导出时图例位于右栏底部，关闭事件图层后与片名一起收在右下角。开启事件图层后，旗帜与局势简介随地图日期切换。A、B、C 三格依次接收新事件，满三格后只在原位淡换最早的一格，字母牌和分隔线保持固定。常规淡换用时 1.2 秒，密集时至多占单步时长的四分之三。旧文淡出后新标题先出现，正文跟入，金色底标出当前事件。字母后直接显示标题，下方最多五行正文。默认文案按事件 ID 和日期直接读取共享事件场，包括建州、脱离联邦和条约。标题 5–18 字，正文 65–96 字，计标点、忽略空白。修订时只改 NomosData 的 `b-Code/historical-westward-events.json`，运行 `buildWestwardEvents` 和 `testWestwardEvents`，再重新打开项目。地图上的半透明指针保持字母和方向，尖端始终指向事件地点。每次新事件入列时，指针上方播放一次对应的[分类动画](b-Office/现行约定.md#mode-history-058-昭昭天命事件分类与标记动画)。动画结束后图标保持在指针上方，直到该格被替换时与字母指针一起淡出。右栏标题末端保留相同图案。全片 409 条事件分为 16 类。按事件编号从 NomosData 的 `b-Code/historical-event-kinds.json` 编入事件场，图案、动画、方向避让和贴地标签由 NomosCore 绘制。比如批准宪法用文书落印，建州用星徽升起，脱离联邦用星徽分开。建州、州界调整、谈判实控和领土宣称按生效日期排入时间轴，同一份条约关联多个地块时合并展示，同日不同事件依次进入。仅有分期资料的变动标为“地图分期”。密集期放慢，空档期加快。十一州脱离联邦时，原州域在生效前约 0.24 秒开始亮起，最亮时切换国界和归属，再平滑淡出，露出宿主的新底色。闪白总时长与建州相同，均为 1.2 秒，颜色、州界和州名复用宿主。展开“导出事件切片”可选起始事件和时长，默认从格林维尔条约镜头前两秒开始，连续导出 120 秒。数据更新后依次运行 NomosData 的 `buildNorthAmericaLayers`、`buildWestwardEvents`、`buildHistoryFootprints`、`buildStateChanges`，再重新构建 Studio 并重新打开项目。
+《美国西进》以当前三格和后续三件事件取景，紧急避让另检查接下来的两件。条约不单独触发特写。成片左上角沿用共享的 MapLab 标志和宿主日期、比例尺。右栏上下等距。预览时三级图例合并到右下角历史地图面板，折叠专题后仍可见。导出时图例位于右栏底部，关闭事件图层后与片名一起收在右下角。开启事件图层后，旗帜与局势简介随地图日期切换。A、B、C 三格依次接收新事件，满三格后只在原位淡换最早的一格，字母牌和分隔线保持固定。常规淡换用时 1.2 秒，密集时至多占单步时长的四分之三。旧文淡出后新标题先出现，正文跟入，金色底标出当前事件。字母后直接显示标题，下方最多五行正文。默认文案按事件 ID 和日期直接读取共享事件场，包括建州、脱离联邦和条约。标题 5–18 字，正文 65–96 字，计标点、忽略空白。修订时只改 NomosData 的 `b-Code/historical-westward-events.json`，运行 `buildWestwardEvents` 和 `testWestwardEvents`，再重新打开项目。地图上的半透明指针保持字母和方向，尖端始终指向事件地点。每次新事件入列时，指针上方播放一次对应的[分类动画](b-Office/现行约定.md#mode-history-058-昭昭天命事件分类与标记动画)。动画结束后图标保持在指针上方，直到该格被替换时与字母指针一起淡出。右栏标题末端保留相同图案。全片 409 条事件分为 16 类。按事件编号从 NomosData 的 `b-Code/historical-event-kinds.json` 编入事件场，图案、动画、方向避让和贴地标签由 NomosCore 绘制。比如批准宪法用文书落印，建州用星徽升起，脱离联邦用星徽分开。建州、州界调整、谈判实控和领土宣称按生效日期排入时间轴，同一份条约关联多个地块时合并展示，同日不同事件依次进入。仅有分期资料的变动标为“地图分期”。密集期放慢，空档期加快。十一州脱离联邦时，原州域在生效前约 0.24 秒开始亮起，最亮时切换国界和归属，再平滑淡出，露出宿主的新底色。闪白总时长与建州相同，均为 1.2 秒，颜色、州界和州名复用宿主。展开“导出事件切片”可选起始事件和时长，默认从格林维尔条约镜头前两秒开始，连续导出 120 秒。数据更新后依次运行 NomosData 的 `buildNorthAmericaLayers`、`buildWestwardEvents`、`buildHistoryFootprints`、`buildStateChanges`，再重新构建 Studio 并重新打开项目。
 
 历史地图和视频共用宿主城市场。开启城市图层后，小城镇随年份、取景和缩放显示。更新美国历史聚落时，在 NomosData 运行 `testHistoricalCities` 和 `prepareHistoricalCities`，随后重启本地宿主。只有邮局档案佐证的年份可以显示地名，人口仍为未知。
 
@@ -84,7 +98,7 @@
 
 ## 用 MCP 制作国家视频
 
-构建 Studio 和 Core，启动 Core，并在 Core 挂载拍照模式。客户端连接 `http://127.0.0.1:8047/mcp`，用支持图片、音频内容块的 AI 调用 `nomos_country_video`。模型在客户端读图写稿，无需把模型密钥交给地图服务。
+在 051 构建后启动 Core。客户端连接 `http://127.0.0.1:8047/mcp`，用支持图片、音频内容块的 AI 调用 `nomos_country_video`。模型在客户端读图写稿，无需把模型密钥交给地图服务。
 
 1. 基准国家可直接发 `{"action":"start","country":"DEU"}`。手动改界或新建国家时，在 2000 年基准拍照页选好国家，点「将选区交给 AI」，复制编号给 AI，用 `{"action":"start","selection":"选区编号"}`。此后的地图改动不影响已保存的选区。可在 start 的 `setting` 填入用户给定的首都、语言、历史和制度等设定，最多 4000 字。
 2. 用返回的 `session` 调 `status`。准备完成后，先读完整地图，按时间顺序讲清国家怎样形成、哪些事件改变或确认了图中边界。现实国家核实史料，在 `notes` 留出处。改界和架空国家按用户设定与最终选区写。首轮示例为 `{"action":"fill","session":"会话编号","stage":"complete","nativeName":"Deutschland","flag":"de","lines":["二战后，盟国分区占领德国。","1949年，西德和东德相继成立。","1990年两德统一后，德国与波兰","签约确认奥得河—尼斯河边界。"],"notes":"战后分治与统一 https://www.deutschland.de/en/fall-of-the-berlin-wall-1989 ，德波边界条约 https://www.bundestag.de/parlament/geschichte/19900621-kalenderblatt-garantieerklaerung-700574"}`。国旗可选两字母代码或 `{"stripes":["#224466","#F5E6BA"],"vertical":true}`。
@@ -133,24 +147,24 @@
 
 拍照页、导出的图片、视频参考图和成片都按最终疆界选首都。接收国优先保留原首都。多个国家组成新国家时，默认从境内原首都中按人口选一个。失去首都的国家先找境内大城市，再找小城市，同级优先人口最多者。没有城市记录的地区不画首都。撤销改界会重新计算。
 
-如果设定明确了首都，在 `start` 传入 `"capital":{"lon":4.333,"lat":50.834}` 可指定布鲁塞尔。坐标须在目标国家某个城市中心 15 公里内。低地联邦在首轮 `fill` 使用 `"flag":"lowlands-lion"`，波旁联合王国使用 `"flag":"bourbon"`（[波旁王室旗](b-Code/modes/country-photo/bourbon.svg)），视频和两种封面都使用对应的旗帜图像。
+如果设定明确了首都，在 `start` 传入 `"capital":{"lon":4.333,"lat":50.834}` 可指定布鲁塞尔。坐标须在目标国家某个城市中心 15 公里内。低地联邦在首轮 `fill` 使用 `"flag":"lowlands-lion"`，波旁联合王国使用 `"flag":"bourbon"`（[波旁王室旗](b-code-拍照模式/viewer/bourbon.svg)），视频和两种封面都使用对应的旗帜图像。
 
 ### 历史正片封面
 
-《昭昭天命》的工程保留在 [美国西进目录](z-正片/1-美国西进/project.json)。启动 8047 宿主并构建 Studio 后，在仓库根目录运行以下命令。程序从宿主读取 1849 年 1 月 1 日的政权场和州界，以正片的晨昏光照渲染地图。片名、副标题和年代沿用工程。程序按横版和 4∶3 版分别渲染正片第零帧，更新同目录的 `cover.jpg` 与 `cover-4x3.jpg`，已有视频保持原样。正片用实时地图绘制，播放和导出都不依赖这两个文件。
+《昭昭天命》的工程保留在 [美国西进目录](z-正片/1-美国西进/project.json)。启动 8047 宿主并构建模块后，在仓库根目录运行以下命令。程序从宿主读取 1849 年 1 月 1 日的政权场和州界，以正片的晨昏光照渲染地图。片名、副标题和年代沿用工程。程序按横版和 4∶3 版分别渲染正片第零帧，更新同目录的 `cover.jpg` 与 `cover-4x3.jpg`，已有视频保持原样。正片用实时地图绘制，播放和导出都不依赖这两个文件。
 
 ```powershell
-npm --prefix b-Code run render:cover -- --folder "z-正片/1-美国西进"
+npm run render:cover -- --folder "z-正片/1-美国西进"
 ```
 
 ### 单国视频封面
 
-Studio 用国家简介的全境参考图、选区轮廓、国名与放大国旗分别独立渲染 `cover.jpg`（16:9，1920 × 1080）和 `cover-4x3.jpg`（4:3，1440 × 1080），两种比例各自满幅构图不留黑边。无需启动 Battle。
+拍照模块用国家简介的全境参考图、选区轮廓、国名与放大国旗分别独立渲染 `cover.jpg`（16:9，1920 × 1080）和 `cover-4x3.jpg`（4:3，1440 × 1080），两种比例各自满幅构图不留黑边。无需启动 Battle。
 
 在项目根目录构建后，可用下方命令为已有成片补做封面。指定目录须含 `scene.json`、`draft.json` 和 `参考图/1-国家简介.jpg`。重跑会替换两张同名封面，保留视频和其他资料。
 
 ```powershell
-npm --prefix b-Code run render:cover -- --folder "z-单国介绍/<成片目录名>"
+npm run render:cover -- --folder "z-单国介绍/<成片目录名>"
 ```
 
 2000 年基准地图中，海外选区单独点选。可从拍照页的 `GET /country-photo` 读取三字码及所属国 `parent`。例如 `NLD` 取荷兰欧洲本土，`XBO` 取荷属博奈尔。整国并入默认不包含已拆出的地区，需要时逐一追加。若同一镜头无法容纳离散选区，建议分片生成。水文轮核实自动流量错配时，在 `notes` 记录原因并传 `omitFlow:true`。
@@ -158,11 +172,11 @@ npm --prefix b-Code run render:cover -- --folder "z-单国介绍/<成片目录�
 ## 快速命令
 
 ```powershell
-npm --prefix b-Code run check
-npm --prefix b-Code test
-npm --prefix b-Code run build
+npm run check
+npm test
+npm run build
 npm --prefix ../2026-052-NomosCore start
-npm --prefix b-Code run render:map -- --country ITA --dusk
+npm run render:map -- --country ITA --dusk
 ```
 
 ## 验证

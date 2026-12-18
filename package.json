@@ -1,0 +1,36 @@
+{
+  "name": "@nomos/modules",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "flag-icons": "^7.8.0",
+    "playwright": "1.56.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node b-Code/build.mjs",
+    "check": "tsc -p tsconfig.json && tsc -p b-code-共享组件/tsconfig.json && tsc -p b-Code/tsconfig.server.json && tsc -p b-code-对战模式/host/tsconfig.json && tsc -p b-code-对战模式/host/tsconfig.viewer.json",
+    "test": "node --test b-Code/tests/*.test.mjs",
+    "test:battle": "powershell -NoProfile -ExecutionPolicy Bypass -File ./b-code-对战模式/host/Verify.ps1",
+    "render:cover": "node b-code-历史地图/dist/render-cover.js",
+    "render:map": "node b-code-拍照模式/dist/render-map.js",
+    "bilibili": "node b-code-视频发布/server/publish-cli.ts",
+    "install:core": "node b-Code/install.mjs",
+    "build:field": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\b-code-对战模式/solver\\Build-Field.ps1",
+    "build:cuda": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\b-code-对战模式/solver\\Build-Cuda.ps1",
+    "export": "node b-code-对战模式/host/dist/cli.js export",
+    "compile": "node b-code-对战模式/host/dist/cli.js compile",
+    "validate:script": "node b-code-对战模式/host/dist/cli.js validate:script",
+    "prepare:territory": "node b-code-对战模式/host/dist/cli.js prepare:territory",
+    "mcp": "node b-code-对战模式/host/dist/mcp.js",
+    "module:dev": "node b-code-对战模式/host/dev-cli.mjs",
+    "test:settlement": "python b-code-对战模式/video/host/Test-Settlement.py"
+  }
+}

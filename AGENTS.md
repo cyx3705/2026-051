@@ -29,9 +29,11 @@
 - 不执行 Git commit、tag、push、正式发布或外部部署，除非用户明确要求。
 - 新增活动目录、外部依赖或验证命令时，同步更新 `project.manifest.json` 和相关现行文档。
 
-- **NOMOS-MAP-ENGINE-002** NomosCore 的图引擎直接托管模式。挂载配置位于 `b-code-图引擎/runtime/modes.json`。依赖 Core 的公开契约与共享组件，构建产物只从 `b-code-图引擎/dist/` 加载。禁止引用或重建 Core 旧宿主目录，含脚本和测试。
+- **NOMOS-MAP-ENGINE-002** NomosCore 的图引擎直接托管模式。挂载配置位于 `b-code-图引擎/runtime/modes.json`。依赖 Core 的公开契约与共享组件，本仓模块产物位于每个模块自己的 dist，Core 产物位于图引擎的 dist。禁止引用或重建 Core 旧宿主目录，含脚本和测试。
 
 ## 实施与验证
+
+- **NOMOS-MODULE-006** 本仓维护七个一级模块。以 project.manifest.json 的 moduleRoots 为准。先在根目录运行 npm run build，再运行 npm run check、npm test。改动对战时运行 npm run test:battle。共用一个 Core 宿主，禁止另建模式监听服务。
 
 - 优先沿用仓库现有结构和工具；只在确有复用价值时增加抽象。
 - 每项需求应有可识别的需求编号和对应验收方式。

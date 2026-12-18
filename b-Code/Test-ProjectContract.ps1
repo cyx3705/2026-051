@@ -74,7 +74,7 @@ if (Test-Path -LiteralPath (Join-Path $repoRoot '.git')) {
 $allowedPrefixes = @($manifest.paths.allowedRootDirectoryPrefixes)
 if ($allowedPrefixes.Count -eq 0) { $allowedPrefixes = @('a-', 'b-', 'z-') }
 foreach ($folder in Get-ChildItem -LiteralPath $repoRoot -Directory) {
-    if ($folder.Name.StartsWith('.')) { continue }
+    if ($folder.Name.StartsWith('.') -or $folder.Name -in @($manifest.paths.generatedRoots)) { continue }
     $matched = $false
     foreach ($prefix in $allowedPrefixes) {
         if ($folder.Name.StartsWith($prefix)) { $matched = $true }

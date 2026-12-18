@@ -106,3 +106,10 @@ Thumbs.db
 [abzABZ]-模型/
 /z-正片/**/*全片配乐*.m4a
 # NOMOS-GIT-001 end
+
+/b-code-*/dist/
+/b-code-对战模式/host/dist/
+/b-code-对战模式/host/runtime/
+/b-code-对战模式/solver/build/
+/b-code-对战模式/z-剧本与视频导出/
+**/__pycache__/

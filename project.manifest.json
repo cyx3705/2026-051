@@ -7,10 +7,10 @@
   },
   "project": {
     "id": "2026-051",
-    "name": "NomosStudio",
-    "title": "Nomos 历史视频与制图工具集",
+    "name": "NomosModules",
+    "title": "Nomos 声明式模块与业务工具",
     "kind": [
-      "studio",
+      "modules",
       "video",
       "tools"
     ],
@@ -23,7 +23,16 @@
       "b-Office",
       "b-Code",
       "z-正片",
-      "z-单国介绍"
+      "z-单国介绍",
+      "b-code-共享组件",
+      "b-code-共享曲库",
+      "b-code-视频发布",
+      "b-code-模块管理",
+      "b-code-历史地图",
+      "b-code-拍照模式",
+      "b-code-对战模式",
+      "z-MapLab账号",
+      "b-Backup"
     ],
     "localOnlyRoots": [
       "b-Data",
@@ -32,16 +41,33 @@
       "b-Module"
     ],
     "sourceRoots": [
-      "b-Code"
+      "b-Code",
+      "b-code-共享组件",
+      "b-code-共享曲库",
+      "b-code-视频发布",
+      "b-code-模块管理",
+      "b-code-历史地图",
+      "b-code-拍照模式",
+      "b-code-对战模式"
     ],
     "generatedRoots": [
-      "z-单国介绍",
-      "b-Code/dist",
+      "node_modules",
       "b-Code/exports",
-      "b-Code/node_modules",
-      "b-Code/__pycache__"
+      "z-单国介绍",
+      "b-code-共享组件/dist",
+      "b-code-共享曲库/dist",
+      "b-code-视频发布/dist",
+      "b-code-模块管理/dist",
+      "b-code-历史地图/dist",
+      "b-code-拍照模式/dist",
+      "b-code-对战模式/dist",
+      "b-code-对战模式/solver/build",
+      "b-code-对战模式/host/dist",
+      "b-code-对战模式/host/runtime"
     ],
-    "archiveRoots": [],
+    "archiveRoots": [
+      "z-MapLab账号"
+    ],
     "allowedRootDirectoryPrefixes": [
       "a-",
       "b-",
@@ -53,23 +79,26 @@
     "conventions": "b-Office/现行约定.md"
   },
   "commands": {
-    "setup": "npm --prefix b-Code install",
-    "build": "npm --prefix b-Code run build",
-    "check": "npm --prefix b-Code run check",
-    "test": "npm --prefix b-Code test",
+    "setup": "npm install",
+    "build": "npm run build",
+    "check": "npm run check",
+    "test": "npm test",
     "checkLocalResources": "git -c core.hooksPath=.githooks hook run pre-commit",
     "verify": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\b-Code\\Test-ProjectContract.ps1 -Instantiation",
-    "run": "node b-Code/dist/server.js",
-    "buildUrbanOwners": "node b-Code/tools/Build-Urban-Owners.mjs",
-    "buildArea": "node b-Code/tools/Build-Area.mjs",
-    "buildGdp": "node b-Code/tools/Build-Gdp.mjs <NY.GDP.MKTP.CD.csv> <SP.POP.TOTL.csv>",
-    "renderWestwardCover": "npm --prefix b-Code run render:cover -- --folder \"z-正片/1-美国西进\"",
-    "renderCountryCover": "npm --prefix b-Code run render:cover -- --folder \"z-单国介绍/<成片目录名>\"",
+    "run": "npm --prefix ../2026-052-NomosCore start",
+    "buildUrbanOwners": "node b-code-拍照模式/tools/Build-Urban-Owners.mjs",
+    "buildArea": "node b-code-拍照模式/tools/Build-Area.mjs",
+    "buildGdp": "node b-code-拍照模式/tools/Build-Gdp.mjs <NY.GDP.MKTP.CD.csv> <SP.POP.TOTL.csv>",
+    "renderWestwardCover": "npm run render:cover -- --folder \"z-正片/1-美国西进\"",
+    "renderCountryCover": "npm run render:cover -- --folder \"z-单国介绍/<成片目录名>\"",
     "package": null,
-    "renderCountryMap": "npm --prefix b-Code run render:map -- --country ITA --dusk --sunset-at 1.15 --title-at 0.06,0.53 --width 7372 --height 8192 --elevation <path-to-ITA-z9.json>",
-    "previewTerrainPrediction": "python b-Code/host/Terrain-Prediction.py preview",
-    "installTerrainCuda": "python b-Code/host/Terrain-Prediction.py install-cuda",
-    "trainTerrainSR": "python b-Code/host/Train-TerrainSR.py"
+    "renderCountryMap": "npm run render:map -- --country ITA --dusk --sunset-at 1.15 --title-at 0.06,0.53 --width 7372 --height 8192 --elevation <path-to-ITA-z9.json>",
+    "previewTerrainPrediction": "python b-code-历史地图/host/Terrain-Prediction.py preview",
+    "installTerrainCuda": "python b-code-历史地图/host/Terrain-Prediction.py install-cuda",
+    "trainTerrainSR": "python b-code-历史地图/host/Train-TerrainSR.py",
+    "verifyBattle": "npm run test:battle",
+    "testSettlement": "npm run test:settlement",
+    "buildCuda": "npm run build:cuda"
   },
   "externalDependencies": [
     {
@@ -78,7 +107,7 @@
     },
     {
       "name": "2026-052-NomosCore",
-      "purpose": "提供历史疆界与城市场 HTTP 接口、历年小城读取、WebGL2 地图引擎与共享二进制契约，历史地图预览与导出共用宿主的地图场、政权分区和出帧接口。MODE-HISTORY-046 共享插图支持本地图片和独立相机截图，争端局部图取自事件日的宿主地图。导出复用 Battle 使用的 MapLab 标志，外交轮通过 2000 年区域快照和最终改界识别周边国家，由 8047 托管模式并向 8051 转发请求"
+      "purpose": "提供历史疆界与城市场 HTTP 接口、历年小城读取、WebGL2 地图引擎与共享二进制契约，历史地图预览与导出共用宿主的地图场、政权分区和出帧接口。MODE-HISTORY-046 共享插图支持本地图片和独立相机截图，争端局部图取自事件日的宿主地图。导出复用 Battle 使用的 MapLab 标志，外交轮通过 2000 年区域快照和最终改界识别周边国家，由 Core 在同一进程挂载两个模式及其工具"
     },
     {
       "name": "FFmpeg + FFprobe",
@@ -99,6 +128,14 @@
     {
       "purpose": "自动水文排名与境内流量估算。长度/跨境属性按最终疆界取样估算；仅可用境内reach显示流量，空数据返回警告且不表示无河。",
       "name": "NomosData named-rivers.geojson + HydroRIVERS v1.0"
+    },
+    {
+      "name": "CUDA Toolkit + MSVC + Node headers",
+      "purpose": "对战战线 GPU 求解器，可设置 NOMOS_FRONT_SOLVER=cpu 使用 CPU 后端"
+    },
+    {
+      "name": "Python 3 + Shapely",
+      "purpose": "对战仲裁与边界拓扑验证"
     }
   ],
   "contextExclusions": [
@@ -109,8 +146,53 @@
     "**/node_modules/**",
     "**/.vs/**",
     "artifacts/**",
-    "b-Code/dist/**",
     "b-Code/exports/**",
-    "b-Code/__pycache__/**"
-  ]
+    "**/dist/**",
+    "**/build/**",
+    "**/runtime/**",
+    "**/__pycache__/**",
+    "b-Backup/**",
+    "b-code-对战模式/z-剧本与视频导出/**"
+  ],
+  "moduleRoots": {
+    "shared": "b-code-共享组件",
+    "music": "b-code-共享曲库",
+    "publish": "b-code-视频发布",
+    "tools": "b-code-模块管理",
+    "historical-map": "b-code-历史地图",
+    "country-photo": "b-code-拍照模式",
+    "battle": "b-code-对战模式"
+  },
+  "bindings": {
+    "#nomos/presentation": "./b-code-共享组件/map/presentation.ts",
+    "#nomos/theme": "./b-code-共享组件/map/theme.ts",
+    "#nomos/workbench": "./b-code-共享组件/viewer/workbench.ts",
+    "#nomos/compat/*": "./b-code-共享组件/map/*.ts",
+    "#nomos/overlays": "./b-code-共享组件/contracts/panel-overlays.ts",
+    "#nomos/components": "./b-code-共享组件/map/index.ts",
+    "#nomos/event-frame": "./b-code-共享组件/map/event-frame.ts"
+  },
+  "workspace": {
+    "public": "b-code-共享组件/public",
+    "ui": "b-code-共享组件/ui",
+    "web": {
+      "map-engine/components": "b-code-共享组件/map/index.ts",
+      "fields": "b-code-共享组件/viewer/fields.ts",
+      "blend": "b-code-共享组件/viewer/blend.ts",
+      "styles": "b-code-共享组件/viewer/styles.ts",
+      "record-worker": "b-code-共享组件/viewer/record-worker.ts",
+      "river-label-worker": "b-code-共享组件/map/river-label-worker.ts"
+    },
+    "sdk": {
+      "video-export": "b-code-共享组件/server/video-export.ts",
+      "music-library": "b-code-共享曲库/server/music-library.ts",
+      "publish-cli": "b-code-视频发布/server/publish-cli.ts"
+    },
+    "logo": "z-MapLab账号/logo.svg"
+  },
+  "buildEntries": {
+    "historical-map": "build.mjs",
+    "country-photo": "build.mjs",
+    "battle": "host/build.mjs"
+  }
 }

@@ -8,7 +8,7 @@ async function loadTs(relativePath){
  const {outputFiles:[bundle]}=await build({entryPoints:[fileURLToPath(entry)],platform:'node',format:'esm',bundle:true,write:false});
  return import('data:text/javascript;base64,'+Buffer.from(bundle.contents).toString('base64'));
 }
-const {fillRound,nextRound}=await loadTs('../contracts/film-script.ts');
+const {fillRound,nextRound}=await loadTs('../../b-code-拍照模式/contracts/film-script.ts');
 const longLines=()=>Array(6).fill('河流排名按照最终选区的水系边界计算');
 const markers=[
  {name:'主河入海口',detail:'河流在这里注入海湾，河口两岸分布着大片湿地。',lon:10,lat:20},

@@ -1,0 +1,75 @@
+import {workflowCommands as command} from '../contracts/workflow-commands.js';
+
+export const hostMcpSchemas=[
+ {
+  name:'nomos_system_status',
+  description:'查宿主、战局与最近3个任务。',
+  inputSchema:{type:'object',properties:{includeDiagnostics:{type:'boolean',description:'附加诊断与路径',default:false}}}
+ },
+ {
+  name:command.exportVideo,
+  description:'后台导出H.264，用taskId查nomos_task_status。',
+  inputSchema:{
+   type:'object',
+   properties:{
+    project:{oneOf:[{type:'string'},{type:'object',required:['modeId','schemaVersion','payload'],properties:{modeId:{type:'string'},schemaVersion:{const:1},payload:{}}}],description:'项目对象或路径'},
+    scriptSource:{type:'string',description:'剧本路径或正文'},
+    folder:{type:'string',description:'导出目录全名'},
+    reuseExportSettings:{type:'boolean',description:'沿用folder原片配置'},
+    workers:{type:'integer',minimum:1,maximum:9,description:'并行路数上限，默认按内存分配'},
+    output:{type:'string',description:'统一视频标题，复用于成片文件、封面和投稿。省略时使用剧本标题；续导时填写已有目录全名。'},
+    width:{type:'integer',minimum:16,maximum:4096,multipleOf:2},
+    height:{type:'integer',minimum:16,maximum:4096,multipleOf:2},
+    fps:{type:'integer',minimum:1,maximum:120},
+    start:{type:'number',minimum:0,description:'源剧本起点秒'},
+    duration:{type:'number',exclusiveMinimum:0,description:'正片秒数'},
+    skipIntro:{type:'boolean'},
+    resume:{type:'boolean',description:'按output/folder续导'},
+    generateCover:{type:'boolean',default:true},
+    coverMode:{enum:['auto','first-frame'],description:'同nomos_generate_cover.mode'},
+    waitSeconds:{type:'number',minimum:0,maximum:45,default:0}
+   }
+  }
+ },
+ {
+  name:command.listExports,
+  description:'查成片目录，verbose附路径及统计。',
+  inputSchema:{type:'object',properties:{
+   filter:{type:'string',description:'目录名子串'},
+   limit:{type:'integer',minimum:0,maximum:50,default:12,description:'0返全部'},
+   offset:{type:'integer',minimum:0,default:0,description:'续页nextOffset'},
+   verbose:{type:'boolean'},completedOnly:{type:'boolean',default:false,description:'仅显示已有 MP4 的导出'}
+  }}
+ },
+ {
+  name:'nomos_generate_cover',
+  description:'生成并预览同一版式的 16:9 和 4:3 封面。对战默认自动选帧。',
+  inputSchema:{
+   type:'object',
+   properties:{
+    folder:{type:'string'},
+    scriptSource:{type:'string'},
+    videoPath:{type:'string'},
+    outputPath:{type:'string'},
+    mode:{enum:['auto','first-frame']}
+   }
+  }
+ },
+ {
+  name:command.taskStatus,
+  description:'查任务进度与输出，verbose附成片统计。',
+  inputSchema:{
+   type:'object',
+   properties:{
+    taskId:{type:'string'},
+    verbose:{type:'boolean'},waitSeconds:{type:'number',minimum:0,maximum:60,default:0},
+    limit:{type:'integer',minimum:1,maximum:50,default:5}
+   }
+  }
+ },
+ {
+  name:command.cancelTask,
+  description:'取消后台任务。',
+  inputSchema:{type:'object',properties:{taskId:{type:'string'}},required:['taskId']}
+ }
+];

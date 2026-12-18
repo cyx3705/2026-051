@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多场叠加 · Nomos</title>
+<link rel="icon" href="/logo.svg">
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#eef4ee;background:#0c171c;font:15px/1.6 "Microsoft YaHei",sans-serif;--line:#30434a;--accent:#84e1ca;--muted:#abc1c3}
+main{max-width:1480px;margin:auto;padding:26px 4vw}
+header,.row,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:24px}
+header span{letter-spacing:.14em;color:var(--accent);font:600 14px monospace}
+h1{font-size:22px;letter-spacing:.06em;margin:0 0 0 6px;font-weight:500}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+header a:first-of-type{margin-left:auto}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 258px;gap:28px}
+#compare{background:#162d35;position:relative;aspect-ratio:8/5;overflow:hidden;border-radius:5px;--cut:35%;touch-action:pan-y}
+#compare canvas{position:absolute;inset:0;width:100%;height:100%}
+#base{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.tag{position:absolute;top:14px;padding:4px 12px;color:white;background:#0c171cce;border-radius:4px;font-size:13px}
+.left{left:14px}.right{right:14px}
+#seam{position:absolute;left:var(--cut);height:100%;width:2px;background:white;box-shadow:0 0 4px #0006}
+#seam:after{content:"↔";display:grid;place-items:center;border-radius:50%;background:#fff;color:#102125;font:22px Arial;position:absolute;top:50%;left:50%;width:36px;height:36px;transform:translate(-50%,-50%);box-shadow:0 1px 6px #0005}
+#slider{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
+#compare:focus-within{outline:2px solid var(--accent)}
+aside{display:flex;flex-direction:column;gap:16px}
+button,select{background:#162931;color:inherit;font:inherit;padding:8px 12px;border:1px solid #3b5359;border-radius:5px;cursor:pointer}
+option{background:#162931}button:hover,select:hover{border-color:var(--accent)}
+button:disabled{opacity:.6;cursor:wait}
+#choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:flex;gap:9px;align-items:center;cursor:pointer;border:1px solid var(--line);padding:8px;border-radius:5px}
+label:has(:checked){background:#173633;border-color:#407569;color:#b4f5dd}
+input{accent-color:var(--accent)}
+label input{width:16px;height:16px}
+p,footer,small{font-size:13px;color:var(--muted);margin:0}
+footer{margin-top:14px;justify-content:space-between}
+output{color:var(--accent)}
+#details{font-variant-numeric:tabular-nums;white-space:pre-line}
+#renderSurface,#engine{display:none!important}
+@media(max-width:840px){.layout{grid-template-columns:1fr}#choices{grid-template-columns:repeat(3,1fr)}header{gap:10px}main{padding:18px}header span{display:none}}
+</style>
+</head>
+<body>
+<main>
+<header><span>NOMOS / FIELD LAB</span><h1>多场叠加</h1><a href="/fields.html">场函数</a><a href="/">地图查看器 ↗</a></header>
+<div class="layout">
+<section>
+<div id="compare">
+<canvas id="joint" width="1024" height="640"></canvas>
+<canvas id="base" width="1024" height="640"></canvas>
+<span class="tag left">高度 × 景观</span><span class="tag right">联合配色</span>
+<div id="seam"></div>
+<input type="range" min="0" max="100" value="35" id="slider" aria-label="拖动比较两种配色">
+</div>
+<footer><span>左右拖动分界线，对比同一位置</span><output id="status">正在启动地图引擎…</output></footer>
+</section>
+<aside>
+<select id="place" aria-label="区域"><option>阿尔卑斯山与波河平原</option><option>长江三角洲</option><option>北美五大湖</option><option>北美东岸 · 含事件</option></select>
+<select id="proj" aria-label="投影"><option value="flat">平面地图</option><option value="globe">球面地图</option></select>
+<div id="choices"></div>
+<p>政权场显示填色、国界和政权名，区域场显示省名、省界和县界。关闭政权场后，区域场将原国界画成省界。城市与事件使用独立标注。</p>
+<button id="check" disabled>逐场检查</button>
+<small id="details">依次移除一个场，测量画面中有多少像素随它改变。</small>
+</aside>
+</div>
+</main>
+<div id="engine"></div>
+<script type="module" src="/blend.js"></script>
+</body>
+</html>

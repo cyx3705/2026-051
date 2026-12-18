@@ -1,0 +1,29 @@
+{
+  "id": "battle",
+  "label": "对战模式",
+  "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"#493c2b\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 3l4 1 11 12-2 2L4 7zM14 19l5-5m-2 3 4 4M14 7l3-3 4-1-1 4-3 3M9 14l-3 3m-1-3 5 5m-3-2-4 4\"/></svg>",
+  "order": 10,
+  "dist": "host/dist/mode",
+  "entry": "battle.js",
+  "renderEntry": "battle.js",
+  "contributes": {
+    "server": "host/dist/module.js"
+  },
+  "videoSources": [
+    {
+      "dir": "z-剧本与视频导出",
+      "layout": "folders",
+      "partition": "游戏",
+      "declaration": "含虚构演绎内容",
+      "tags": [
+        "Nomos",
+        "架空世界观",
+        "架空历史",
+        "地图推演",
+        "战线模拟",
+        "策略游戏",
+        "娱乐"
+      ]
+    }
+  ]
+}

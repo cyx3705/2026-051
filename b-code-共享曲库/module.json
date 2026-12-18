@@ -1,0 +1,5 @@
+{
+  "id": "music",
+  "label": "共享曲库",
+  "server": "server/music-module.ts"
+}
