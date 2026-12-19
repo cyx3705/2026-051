@@ -8,7 +8,7 @@ const canvas=el('map') as HTMLCanvasElement, ctx=canvas.getContext('2d')!;
 const {width,height}=canvas;
 const places=[[139.74,35.56],[121.28,31.25],[13.405,52.52],[11.52,47.55],[113.58,22.71]];
 const map=createHostMap(location.origin);
-const F=map.fields, slope=F.height.gradient().magnitude();
+const F=map.fields, slope=F.ops.slope(F.height);
 const gpu=createFieldAccelerator();
 const palette=[[18,43,56],[23,99,106],[64,185,148],[250,230,154],[255,135,74]];
 const ramp=(x:number)=>{
