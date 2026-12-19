@@ -1,21 +1,71 @@
 import {createHostMap,gridCell,gridSize,renderFields,type FieldTile,type ScalarField,type FieldWindow} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
-import {createFieldAccelerator} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import {createFieldAccelerator,prepareWebGLPrograms} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 
 const el=(id:string)=>document.getElementById(id)!;
 const input=(id:string)=>el(id) as HTMLInputElement;
 const place=el('place') as HTMLSelectElement;
-const canvas=el('map') as HTMLCanvasElement, ctx=canvas.getContext('2d')!;
+const canvas=el('map') as HTMLCanvasElement;
 const {width,height}=canvas;
 const places=[[139.74,35.56],[121.28,31.25],[13.405,52.52],[11.52,47.55],[113.58,22.71]];
 const map=createHostMap(location.origin);
 const F=map.fields, slope=F.ops.slope(F.height);
 const gpu=createFieldAccelerator();
-const palette=[[18,43,56],[23,99,106],[64,185,148],[250,230,154],[255,135,74]];
-const ramp=(x:number)=>{
-  const p=Math.min(4,Math.max(0,x*4)),i=Math.min(3,Math.floor(p));
-  return palette[i].map((v,c)=>v+(palette[i+1][c]-v)*(p-i));
-};
-const colours=Array.from({length:512},(_,i)=>ramp(i/511));
+// Display the numeric query result without constructing an RGBA image on the CPU.
+async function createDisplay(){
+  const gl=canvas.getContext('webgl2',{alpha:false,depth:false,antialias:false,failIfMajorPerformanceCaveat:true});
+  if(!gl)throw Error('场预览需要硬件 WebGL2');
+  const programs=prepareWebGLPrograms(gl);
+  const program=programs.link(`#version 300 es
+    void main(){
+      vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+      gl_Position=vec4(p*2.-1.,0.,1.);
+    }`,`#version 300 es
+    precision highp float;
+    uniform highp sampler2D values,coast,coverage;
+    uniform bool slope;
+    out vec4 color;
+    const vec3 palette[5]=vec3[5](vec3(18,43,56),vec3(23,99,106),vec3(64,185,148),vec3(250,230,154),vec3(255,135,74));
+    void main(){
+      ivec2 p=ivec2(gl_FragCoord.xy);
+      p.y=textureSize(values,0).y-1-p.y;
+      vec3 rgb;
+      if(texelFetch(coast,p,0).r<0.)rgb=vec3(8,26,42);
+      else if(texelFetch(coverage,p,0).r==0.)rgb=vec3(72,77,83);
+      else{
+        float v=max(0.,texelFetch(values,p,0).r);
+        float t=slope?sqrt(v*100./60.):log(1.+v)/log(20001.);
+        float k=floor(clamp(t,0.,1.)*511.+.5)*(4./511.);
+        int i=min(3,int(k));
+        rgb=mix(palette[i],palette[i+1],k-float(i));
+      }
+      color=vec4(rgb/255.,1.);
+    }`);
+  await programs.ready();
+  gl.useProgram(program);
+  gl.disable(gl.DITHER);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  const slopeMode=gl.getUniformLocation(program,'slope');
+  for(const [i,name] of ['values','coast','coverage'].entries()){
+    gl.uniform1i(gl.getUniformLocation(program,name),i);
+    gl.activeTexture(gl.TEXTURE0+i);
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D,1,i===2?gl.R8:gl.R32F,width,height);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  }
+  return (tile:FieldTile,sea:FieldTile,slope:boolean)=>{
+    if(gl.isContextLost())throw Error('场预览 GPU 上下文丢失');
+    for(const [i,data] of [tile.values,sea.values,tile.coverage].entries()){
+      gl.activeTexture(gl.TEXTURE0+i);
+      const bytes=data instanceof Uint8Array;
+      gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,width,height,gl.RED,bytes?gl.UNSIGNED_BYTE:gl.FLOAT,
+        bytes?data:new Float32Array(data));
+    }
+    gl.uniform1i(slopeMode,Number(slope));
+    gl.drawArrays(gl.TRIANGLES,0,3);
+  };
+}
+let display:Awaited<ReturnType<typeof createDisplay>>|undefined;
 let mode=0, tiles:FieldTile[]|undefined, pointer=[width/2,height/2], active:AbortController|undefined;
 const verify=el('verify') as HTMLButtonElement;
 let current:{result:ScalarField,window:FieldWindow}|undefined;
@@ -33,17 +83,8 @@ function probe(){
 }
 function draw(){
   if(!tiles)return;
-  const tile=tiles[mode], coast=tiles[3], image=ctx.createImageData(width,height);
   const density=mode!==2, max=density?20000:60;
-  for(let i=0;i<width*height;i++){
-    const v=tile.values[i]*multiplier();
-    const t=density ? Math.log1p(v)/Math.log1p(max) : Math.sqrt(v/max);
-    const colour=coast.values[i]<0 ? [8,26,42] : !tile.coverage[i] ? [72,77,83] :
-      colours[Math.round(Math.max(0,Math.min(1,t))*511)];
-    for(let k=0;k<3;k++)image.data[i*4+k]=colour[k];
-    image.data[i*4+3]=255;
-  }
-  ctx.putImageData(image,0,0);
+  display!(tiles[mode],tiles[3],!density);
   el('high').textContent=max.toLocaleString('zh-CN')+'+ '+unit();
   el('legendText').textContent=(density?'对数色标，生成场与人口密度共用范围。':'平方根色标，坡度为高差与水平距离之比。')+
     '深蓝为海域，灰色为缺测。移动指针可读格值。';
@@ -69,6 +110,8 @@ async function update(){
   el('msg').textContent='正在计算…';
   const before=performance.now(),passes=gpu?.passes??0;
   try{
+    display??=await createDisplay();
+    signal.throwIfAborted();
     const pop=sigma?F.populationDensity.gaussianBlur(sigma*1000):F.populationDensity;
     const result=pop.divide(slope.multiply(weight).add(1));
     const next=await renderFields([result,F.populationDensity,slope,F.coast],{level,x,y,width,height,signal,accelerator:gpu});
@@ -81,7 +124,7 @@ async function update(){
     kmFraction=km/(width*dx);
     el('bar').style.width=(kmFraction*canvas.clientWidth)+'px';
     el('precision').textContent='中心格距约 '+Math.round(dx*1000)+' × '+Math.round(dy*1000)+' 米。高程细分采用双线性插值。';
-    el('backend').textContent=gpu && gpu.passes>passes?'WebGL2 平滑 · Float32':'CPU · Float64';
+    el('backend').textContent=(gpu && gpu.passes>passes?'WebGL2 平滑 · Float32':'CPU 求值 · Float64')+' · GPU 着色';
     current={result,window:{level,x,y,width,height,signal}};
     verify.hidden=!gpu || gpu.passes===passes;
     verify.disabled=false;

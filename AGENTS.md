@@ -31,6 +31,12 @@
 
 - **NOMOS-MAP-ENGINE-002** NomosCore 的图引擎直接托管模式。挂载配置位于 `b-code-图引擎/runtime/modes.json`。依赖 Core 的公开契约与共享组件，本仓模块产物位于每个模块自己的 dist，Core 产物位于图引擎的 dist。禁止引用或重建 Core 旧宿主目录，含脚本和测试。
 
+## 显示图层 GPU 铁律（NOMOS-MAP-GPU-001）
+
+面向显示的整幅连续场采样、插值、通道重排、编码、混合、着色、遮罩和逐像素修补统一由 GPU 执行。交互、播放和导出共用该边界。禁止在主线程、Worker 或原生 CPU 上逐格或逐像素重算显示图层，禁止为了继续绘制把中间纹理读回 CPU。缺少 GPU 能力时明确报告或停用该效果，不能静默切换到逐像素 CPU 实现。
+
+CPU 负责调度、数据读取与解压、批量传输、空间索引、必要的几何计算和文字排版。允许单点查询和独立数值验证。视频优先直接传递 GPU 帧，只有原始帧输出接口确需字节时才可在最后一步批量传出。验收时用硬件 WebGL2 检查着色结果、拖动和缩放、缓存命中、缺测值及像素回读次数。
+
 ## 实施与验证
 
 - **NOMOS-MODULE-006** 本仓维护七个一级模块。以 project.manifest.json 的 moduleRoots 为准。先在根目录运行 npm run build，再运行 npm run check、npm test。改动对战时运行 npm run test:battle。共用一个 Core 宿主，禁止另建模式监听服务。

@@ -3013,31 +3013,18 @@ test('MODE-HISTORY-013 frames the North American mainland, Arctic and island mar
  }
 });
 
-test('MODE-HISTORY-013 extends water only into missing pixels around the North Pole',async()=>{
+test('MODE-HISTORY-013 bounds the polar repair to the visible rim at half resolution',async()=>{
  const {frameHistoricalMap}=await loadTs('../../b-code-历史地图/viewer/entry.ts');
- const {extendArcticWater}=await loadTs('../../b-code-历史地图/viewer/render-layers.ts');
+ const {arcticRegion}=await loadTs('../../b-code-历史地图/viewer/render-layers.ts');
  const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url),'utf8')));
  const {globe}=frameHistoricalMap(payload,1920,1080);
  const frame=globe.frame(1920,1080);
  const pole=globe.projectLonLat(0,Math.PI/2,frame);
- let writes=0;
- const surface={width:960,height:540,getContext:()=>({
-  getImageData(x,y,width,height){
-   const at=4*((Math.floor(pole.y/2)-y)*width+Math.floor(pole.x/2)-x);
-   const data=new Uint8ClampedArray(width*height*4);
-   for(let i=0;i<data.length;i+=4)data.set([100,160,170,255],i);
-   data.set([0,0,0,255],0);
-   data.set([0,0,0,255,10,20,30,255],at);
-   return {at,data,width,height};
-  },
-  putImageData({at,data}){
-   writes++;
-   assert.deepEqual([...data.slice(0,4)],[0,0,0,255]);
-   assert.deepEqual([...data.slice(at,at+8)],[100,160,170,255,10,20,30,255]);
-  }
- })};
- extendArcticWater(surface,globe,frame);
- assert.equal(writes,1);
+ const rect=arcticRegion({width:960,height:540},globe,frame);
+ assert.ok(rect&&rect.rim.length>=6&&rect.rim.length<=96);
+ assert.ok(rect.x<=pole.x/2&&pole.x/2<rect.x+rect.width);
+ assert.ok(rect.y<=pole.y/2&&pole.y/2<rect.y+rect.height);
+ for(const [i,v] of rect.rim.entries())assert.ok(v>=0&&v<(i%2?rect.height:rect.width));
 });
 
 test('MODE-HISTORY-004 stages explicit boundary periods and preserves empty production data',async()=>{

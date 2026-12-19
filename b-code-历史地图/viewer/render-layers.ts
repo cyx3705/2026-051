@@ -1,5 +1,5 @@
 import type {MapLayerFlags,MapViewSettings} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
-import {DEG,GlobeCamera,lonLatToMercator,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {DEG,GlobeCamera,lonLatToMercator,NomosGlobeGLSL,NomosGlobeUniforms,prepareWebGLPrograms,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import type {Camera,FrameConfig,Point} from '../../b-code-共享组件/media/src/engine-types.js';
 import {defaultSunsetAt,sunsetLongitudeForView} from '../../b-code-共享组件/media/src/globe-math.js';
 import {filmSunLongitude} from '../../b-code-拍照模式/contracts/film-lighting.js';
@@ -50,7 +50,7 @@ export function historicalFrameView(config:FrameConfig):MapViewSettings{
 
 // Some GPU paths return black outside the Mercator texture. Only extend
 // sea colour into missing Arctic pixels, without replacing painted pixels.
-export function extendArcticWater(terrain:OffscreenCanvas|HTMLCanvasElement,globe:GlobeCamera,frame:GlobeFrame){
+export function arcticRegion(terrain:{width:number;height:number},globe:GlobeCamera,frame:GlobeFrame){
  const pole=globe.projectLonLat(0,Math.PI/2,frame);
  if(!pole.visible)return;
  // Leave space for the texture's last filtered texels just below 85°.
@@ -63,28 +63,100 @@ export function extendArcticWater(terrain:OffscreenCanvas|HTMLCanvasElement,glob
  const y=Math.max(0,Math.floor(Math.min(...samples.map(p=>p.y))*sy)-2);
  const right=Math.min(terrain.width,Math.ceil(Math.max(...samples.map(p=>p.x))*sx)+2);
  const bottom=Math.min(terrain.height,Math.ceil(Math.max(...samples.map(p=>p.y))*sy)+2);
- const ctx=terrain.getContext('2d');
- if(!ctx||!('getImageData' in ctx))return;
- const image=ctx.getImageData(x,y,right-x,bottom-y);
- const {data,width,height}=image;
- const water=samples.map(p=>{
-  const u=Math.floor(p.x*sx)-x,v=Math.floor(p.y*sy)-y;
-  return {u,v,k:4*(v*width+u)};
- }).filter(({k})=>data[k]+data[k+1]+data[k+2]>0);
- if(!water.length)return;
- let changed=false;
- for(let v=0;v<height;v++)for(let u=0;u<width;u++){
-  const i=4*(v*width+u);
-  if(data[i]||data[i+1]||data[i+2])continue;
-  const pt=globe.unproject((x+u+.5)/sx,(y+v+.5)/sy,frame);
-  if(!pt.hit||pt.lat<rimLatitude)continue;
-  let r=0,g=0,b=0,total=0;
-  for(const p of water){
-   const w=1/(1+(p.u-u)**2+(p.v-v)**2);
-   r+=data[p.k]*w;g+=data[p.k+1]*w;b+=data[p.k+2]*w;total+=w;
+ if(right<=x||bottom<=y)return;
+ return {x,y,width:right-x,height:bottom-y,
+   rim:new Int32Array(samples.flatMap(p=>[Math.floor(p.x*sx)-x,Math.floor(p.y*sy)-y]))};
+}
+
+// MODE-HISTORY-013. Sample the current composite, never a previous frame.
+// WebGL rows are bottom-up, uploaded canvas texels and rim coordinates top-down.
+async function createWaterPass(){
+ const canvas=new OffscreenCanvas(1,1);
+ const gl=canvas.getContext('webgl2',{failIfMajorPerformanceCaveat:true,alpha:true,premultipliedAlpha:true,antialias:false,depth:false});
+ if(!gl)throw Error('北极补色需要 WebGL2');
+ const programs=prepareWebGLPrograms(gl);
+ const program=programs.link(`#version 300 es
+ void main(){
+  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(p*2.-1.,0.,1.);
+ }`,`#version 300 es
+ precision highp float;
+ precision highp int;
+ ${NomosGlobeGLSL}
+ uniform highp sampler2D source;
+ uniform ivec2 rim[48];
+ uniform int count;
+ uniform vec2 origin,screen;
+ out vec4 color;
+ void main(){
+  ivec2 size=textureSize(source,0);
+  ivec2 cell=ivec2(int(gl_FragCoord.x),size.y-1-int(gl_FragCoord.y));
+  vec4 pixel=texelFetch(source,cell,0);
+  if(pixel.a==0.||any(greaterThan(pixel.rgb,vec3(0.))))discard;
+  vec2 p=origin+vec2(cell)+.5;
+  GlobeHit hit=globeIntersect(vec2(p.x,screen.y-p.y),screen);
+  if(!hit.hit||hit.normalEcef.z<sin(radians(84.4)))discard;
+  vec3 weighted=vec3(0.);
+  float total=0.;
+  for(int i=0;i<count;i++){
+    vec3 sea=texelFetch(source,rim[i],0).rgb;
+    if(all(equal(sea,vec3(0.))))continue;
+    vec2 d=vec2(rim[i]-cell);
+    float w=1./(1.+dot(d,d));
+    weighted+=w*sea;
+    total+=w;
   }
-  data[i]=r/total;data[i+1]=g/total;data[i+2]=b/total;
-  changed=true;
- }
- if(changed)ctx.putImageData(image,x,y);
+  if(total<=0.)discard;
+  color=vec4(weighted/total,1.);
+ }`);
+ await programs.ready();
+ const texture=gl.createTexture();
+ gl.bindTexture(gl.TEXTURE_2D,texture);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+ gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+ const loc=(name:string)=>gl.getUniformLocation(program,name);
+ const origin=loc('origin'),screen=loc('screen'),rimLoc=loc('rim[0]'),count=loc('count');
+ return {
+  dispose(){gl.deleteTexture(texture);gl.deleteProgram(program);gl.getExtension('WEBGL_lose_context')?.loseContext();},
+  draw(terrain:HTMLCanvasElement|OffscreenCanvas,frame:GlobeFrame,rect:NonNullable<ReturnType<typeof arcticRegion>>){
+   if(gl.isContextLost())throw Error('北极补色 GPU 上下文丢失');
+   const {width,height,x,y,rim}=rect;
+   if(canvas.width!==width||canvas.height!==height){
+    canvas.width=width;canvas.height=height;
+   }
+   gl.viewport(0,0,width,height);
+   gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,x);
+   gl.pixelStorei(gl.UNPACK_SKIP_ROWS,y);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,terrain);
+   gl.useProgram(program);
+   NomosGlobeUniforms.bind(gl,program,frame);
+   gl.uniform2f(origin,x,y);
+   gl.uniform2f(screen,terrain.width,terrain.height);
+   gl.uniform2iv(rimLoc,rim);
+   gl.uniform1i(count,rim.length/2);
+   gl.clear(gl.COLOR_BUFFER_BIT);
+   gl.drawArrays(gl.TRIANGLES,0,3);
+   const ctx=terrain.getContext('2d') as CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D;
+   ctx.save();
+   ctx.resetTransform();
+   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-atop';ctx.filter='none';
+   ctx.drawImage(canvas,x,y);
+   ctx.restore();
+  }
+ };
+}
+
+export function createArcticWater(){
+ let pass:ReturnType<typeof createWaterPass>|undefined;
+ return {
+  async draw(terrain:OffscreenCanvas|HTMLCanvasElement,globe:GlobeCamera,frame:GlobeFrame){
+   const region=arcticRegion(terrain,globe,frame);
+   if(!region)return;
+   const active=pass??=createWaterPass();
+   const renderer=await active;
+   if(active===pass)renderer.draw(terrain,frame,region);
+  },
+  dispose(){void pass?.then(p=>p.dispose(),()=>{});pass=undefined;}
+ };
 }

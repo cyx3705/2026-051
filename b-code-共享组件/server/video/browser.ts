@@ -16,7 +16,7 @@ export interface BrowserDriver<P extends RenderPage>{
 export function graphicsArgs(vulkan=false){
  // Offline renderAt calls carry their own timestamps. Do not pace those
  // frames against the desktop monitor's refresh interval.
- const args=['--enable-webgl','--ignore-gpu-blocklist','--disable-frame-rate-limit','--disable-gpu-vsync'];
+ const args=['--enable-webgl','--disable-software-rasterizer','--ignore-gpu-blocklist','--disable-frame-rate-limit','--disable-gpu-vsync'];
  if(vulkan&&process.platform==='win32')args.push('--use-gl=angle','--use-angle=vulkan');
  return args;
 }

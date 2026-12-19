@@ -26,7 +26,7 @@ import {meterShot} from '../../b-code-拍照模式/contracts/film-lighting.js';
 import {landViews,type LandView,calendarDayMs,historicalDateAt,historicalEventsAt,parseHistoricalProject,loadHistoricalProject,type HistoryProjectInfo,type HistoricalTimeline} from '../contracts/project.js';
 import type {NomosMap,MapViewSettings} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 import {createHistoricalBorderRenderer} from './borders.js';
-import {historicalFrameView,historicalFilmLighting,extendArcticWater,type HistoricalShot} from './render-layers.js';
+import {historicalFrameView,historicalFilmLighting,createArcticWater,type HistoricalShot} from './render-layers.js';
 export {createHistoricalEventLayer} from './events.js';
 export {createHistoricalBorderRenderer} from './borders.js';
 export {createHistoricalRegionLayer} from './region-layer.js';
@@ -54,6 +54,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
  logo.src=NOMOS_MAPLAB_LOGO;
  const hud=document.createElement('canvas'),paintHud=createSettledHud(hud,logo);
  const borders=createHistoricalBorderRenderer();
+ const arctic=createArcticWater();
  let loaded:{timeline:HistoricalTimeline;view:MapViewSettings;config:FrameConfig;shot:HistoricalShot;
   changes?:ReturnType<typeof createTerritoryEffects>;land?:Awaited<ReturnType<typeof loadLandLayer>>}|undefined;
  const inserts=createInsetLibrary(signal);
@@ -81,7 +82,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
  });
  const territories=map.registerLayer('territories',async f=>{
   if(!loaded)return;
-  if(f.globeFrame)extendArcticWater(f.ctx.canvas,f.globe,f.globeFrame);
+  if(f.globeFrame)await arctic.draw(f.ctx.canvas,f.globe,f.globeFrame);
   const {timeline}=loaded;
   if(!timeline.regionCountry&&timeline.boundaries?.length&&f.state.regionFill)
    await borders(f.ctx,f.camera,f.state,timeline,f.state.historyDate!);
@@ -194,7 +195,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
    ctx.fillStyle='#252821';ctx.textBaseline='middle';
    ctx.fillText(footer,pad*1.5,y+size);
   },
-  dispose(){inserts.clear();restore();territories();departure();annotations();eventSlot();loaded=undefined;document.getElementById('renderSurface')?.remove();},
+  dispose(){arctic.dispose();inserts.clear();restore();territories();departure();annotations();eventSlot();loaded=undefined;document.getElementById('renderSurface')?.remove();},
  };
 }
 

@@ -144,10 +144,8 @@ async function renderBatch({index,stride,count,url,fps,startFrame,width,height,d
   });
  }
  function identical(a:Uint8Array,b:Uint8ClampedArray){
-  if(a.byteLength!==b.byteLength)return false;
-  const left=new Uint32Array(a.buffer),right=new Uint32Array(b.buffer);
-  for(let i=0;i<left.length;i++)if(left[i]!==right[i])return false;
-  return true;
+  // Native binary comparison of the final transport buffers. No database is opened.
+  return a.byteLength===b.byteLength&&indexedDB.cmp(a,b)===0;
  }
  // Verify the full path, including the transfer, against a real canvas
  // read. Keep the serial path for browsers without workers or exact copies.
