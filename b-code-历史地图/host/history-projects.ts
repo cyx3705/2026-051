@@ -7,7 +7,7 @@ import {readHistorySidebar} from './history-sidebar.js';
 
 // MODE-HISTORY-064. Only direct production folders can register. Network
 // requests select a known topic id, never a filesystem path.
-async function historyProjects(root=join(ROOT,'z-正片')){
+async function historyProjects(root=join(ROOT,'z-视频')){
  const projects=new Map<string,{info:HistoryProjectInfo;path:string;project:ReturnType<typeof parseHistoricalProject>}>();
  for(const dir of (await readdir(root,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){
   if(!dir.isDirectory())continue;

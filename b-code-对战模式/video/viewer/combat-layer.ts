@@ -884,7 +884,7 @@ export interface RecordHost{
   }
   if(!script){this.error='请先载入战局再导出';this.update();return;}
   this.saving=true;this.error='';this.exportFolder='';
-  this.recordStatus='⏳ 正在提交工作流 2K MP4 编译任务到 z-剧本与视频导出…';
+  this.recordStatus='⏳ 正在提交工作流 2K MP4 编译任务到 z-视频…';
   this.update();
   try{
    const output=this.exportTitleInput.value.trim()||undefined;
@@ -904,7 +904,7 @@ export interface RecordHost{
        const parts=cur.output.split(/[/\\]/);
        const folderName=parts[parts.length-2]||'battle';
        this.exportFolder=folderName;
-       this.recordStatus=`✅ MP4 已导出至 z-剧本与视频导出/${folderName}/${parts.at(-1)}`;
+       this.recordStatus=`✅ MP4 已导出至 z-视频/${folderName}/${parts.at(-1)}`;
        resolveTask();
       }else{
        rejectTask(Error(cur.message||'导出任务失败'));

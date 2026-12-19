@@ -6,7 +6,7 @@ import {EXPORTS,ROOT} from '../../b-code-共享组件/media/host/paths.js';
 import {generateFilmCovers} from './film-cover.js';
 
 export const ethnicMapCredit='GeoEPR 2023 · Vogt et al. · https://icr.ethz.ch/data/epr/geoepr/beta.html · HEG 2020 · Müller-Crepon & Girardin · https://icr.ethz.ch/data/heg/ · simplified and rasterized · CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/';
-const library=join(ROOT,'z-单国介绍');
+const library=join(ROOT,'z-视频');
 const safeName=(name:string)=>name.replace(/[^\p{L}\p{N}_·-]+/gu,'_').slice(0,48)||'国家';
 type PackageDraft=Pick<import('../contracts/photo-video.js').CountryProfile,'cityStats'|'nationalArea'|'nationalPopulation'|'nationalGdp'|'maxFlow'> & {
  name:string;edited?:boolean;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string;gdpSource?:string;

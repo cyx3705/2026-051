@@ -22,8 +22,7 @@
       ".agents/skills",
       "b-Office",
       "b-Code",
-      "z-正片",
-      "z-单国介绍",
+      "z-视频",
       "b-code-共享组件",
       "b-code-共享曲库",
       "b-code-视频发布",
@@ -35,7 +34,6 @@
       "b-Backup"
     ],
     "localOnlyRoots": [
-      "z-对战视频",
       "b-Data",
       "b-Backup",
       "z-BGM",
@@ -54,7 +52,6 @@
     "generatedRoots": [
       "node_modules",
       "b-Code/exports",
-      "z-单国介绍",
       "b-code-共享组件/dist",
       "b-code-共享曲库/dist",
       "b-code-视频发布/dist",
@@ -90,8 +87,8 @@
     "buildUrbanOwners": "node b-code-拍照模式/tools/Build-Urban-Owners.mjs",
     "buildArea": "node b-code-拍照模式/tools/Build-Area.mjs",
     "buildGdp": "node b-code-拍照模式/tools/Build-Gdp.mjs <NY.GDP.MKTP.CD.csv> <SP.POP.TOTL.csv>",
-    "renderWestwardCover": "npm run render:cover -- --folder \"z-正片/1-美国西进\"",
-    "renderCountryCover": "npm run render:cover -- --folder \"z-单国介绍/<成片目录名>\"",
+    "renderWestwardCover": "npm run render:cover -- --folder \"z-视频/1-美国西进\"",
+    "renderCountryCover": "npm run render:cover -- --folder \"z-视频/<成片目录名>\"",
     "package": null,
     "renderCountryMap": "npm run render:map -- --country ITA --dusk --sunset-at 1.15 --title-at 0.06,0.53 --width 7372 --height 8192 --elevation <path-to-ITA-z9.json>",
     "previewTerrainPrediction": "python b-code-历史地图/host/Terrain-Prediction.py preview",
@@ -141,7 +138,7 @@
     }
   ],
   "contextExclusions": [
-    "z-单国介绍/**",
+    "z-视频/**",
     "b-Publish/**",
     "**/bin/**",
     "**/obj/**",
@@ -153,8 +150,7 @@
     "**/build/**",
     "**/runtime/**",
     "**/__pycache__/**",
-    "b-Backup/**",
-    "b-code-对战模式/z-剧本与视频导出/**"
+    "b-Backup/**"
   ],
   "moduleRoots": {
     "shared": "b-code-共享组件",

@@ -8,5 +8,5 @@ export const WEB = resolve(HOST, 'dist/mode');
 export const DATA = resolve(process.env.NOMOS_DATA_DIR || resolve(CORE_ROOT, 'b-Data'));
 export const COMPUTE = resolve(CORE_ROOT, 'b-code-内核/build/NomosCompute.exe');
 export const RUNTIME = resolve(process.env.NOMOS_BATTLE_RUNTIME_DIR || (process.env.NOMOS_RUNTIME_DIR ? resolve(process.env.NOMOS_RUNTIME_DIR,'modules/battle') : resolve(CORE_ROOT,'b-code-图引擎/runtime/modules/battle')));
-export const EXPORTS = resolve(ROOT, 'z-剧本与视频导出');
+export const EXPORTS = resolve(ROOT, 'z-视频');
 export const BGM = resolve(process.env.NOMOS_BGM_DIR || resolve(DATA, 'BGM'));

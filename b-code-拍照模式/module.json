@@ -8,7 +8,7 @@
   "renderEntry": "country-photo.js",
   "videoSources": [
     {
-      "dir": "../z-单国介绍",
+      "dir": "../z-视频",
       "layout": "projects"
     }
   ],

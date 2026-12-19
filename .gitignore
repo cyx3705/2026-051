@@ -80,7 +80,11 @@ Thumbs.db
 # HistoryJanus managed end
 
 # Studio build and media outputs
-/z-单国介绍/
+/z-视频/*
+!/z-视频/1-美国西进/
+/z-视频/1-美国西进/*
+!/z-视频/1-美国西进/project.json
+!/z-视频/1-美国西进/sidebar.json
 /b-Code/dist/
 /b-Code/exports/
 /z-*/**/*.mp4
@@ -104,12 +108,11 @@ Thumbs.db
 [abzABZ]-[bB][aA][cC][kK][uU][pP]/
 [abzABZ]-[bB][aA][cC][kK][uU][pP][sS]/
 [abzABZ]-模型/
-/z-正片/**/*全片配乐*.m4a
+/z-视频/**/*全片配乐*.m4a
 # NOMOS-GIT-001 end
 
 /b-code-*/dist/
 /b-code-对战模式/host/dist/
 /b-code-对战模式/host/runtime/
 /b-code-对战模式/solver/build/
-/b-code-对战模式/z-剧本与视频导出/
 **/__pycache__/

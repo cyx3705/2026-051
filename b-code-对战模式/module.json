@@ -11,7 +11,7 @@
   },
   "videoSources": [
     {
-      "dir": "z-剧本与视频导出",
+      "dir": "../z-视频",
       "layout": "folders",
       "partition": "游戏",
       "declaration": "含虚构演绎内容",
