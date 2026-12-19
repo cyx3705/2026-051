@@ -485,6 +485,12 @@ type OwnerEntry={id:string;text:string;layout:ReturnType<typeof measureLabel>;bo
 const ownerSummaries=new WeakMap<Snapshot,WeakMap<Shape[],Map<string,OwnerEntry[]>>>();
 
 const maxParentShare=.08,minChildShare=.002;
+// Reuse the visible province shortlist for adjacent live zoom frames.
+// Parent/child fades and collisions still use the current projection.
+const motionRows=new WeakMap<CanvasRenderingContext2D,{
+  source:readonly Province[];rows:Province[];scale:number;time:number;language:string;
+  width:number;height:number;globe:boolean;
+}>();
 const movingDetail=new WeakMap<CanvasRenderingContext2D,Set<string>>();
 
 type NameTrack=LabelOpacity & {
@@ -593,13 +599,19 @@ export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapSt
     }
   }
   if(local){
-    // Reject tiny or distant footprints before decoding their rings.
-    for(const row of state.provinceAtlas?.labels??provinces){
+    const source=state.provinceAtlas?.labels??provinces;
+    const motion=live&&timeline&&!videoFrame&&!strip;
+    const last=motion&&state.regionInteracting&&state.zoomMotion?motionRows.get(ctx):undefined;
+    const reuse=last&&last.source===source&&last.language===language&&last.width===width&&
+      last.height===height&&last.globe===!!frame&&now-last.time<120&&Math.abs(Math.log(scale/last.scale))<.32;
+    const visible:Province[]=[];
+    for(const row of reuse?last.rows:source){
       const [mx,y,span,en,zh]=row;
       const extent=span/scale;
       if(extent*logical<(frame?3:8))continue;
       const mid=project(wrap(mx),y);
       if(!mid.visible||mid.x< -extent||mid.x>width+extent||mid.y< -extent||mid.y>height+extent)continue;
+      if(motion&&!reuse)visible.push(row);
       const text=language==='zh'&&zh?zh:en;
       if(!text)continue;
       const layout=measureLabel(text,language);
@@ -628,6 +640,7 @@ export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapSt
       }
       candidates.push(child);
     }
+    if(motion&&!reuse)motionRows.set(ctx,{source,rows:visible,scale,time:now,language,width,height,globe:!!frame});
   }
   for(const [id,parent] of parents)if(!replacing.has(id)){
     parent.opacity=reveal(1-(approach.get(id)??0));

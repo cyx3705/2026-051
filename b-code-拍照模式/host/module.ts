@@ -5,7 +5,7 @@ import {filmBusy,filmTool,callFilmTool,cancelFilmJobs,saveFilmSelection} from '.
 import {photoCitiesPath} from '../contracts/photo-capitals.js';
 import {photoCityCatalog} from './photo-capitals.js';
 import {photoTools as photoNames} from '../../b-code-共享组件/media/contracts/studio-tools.js';
-import {listSelections,readSelection,writeSelection} from './selection-store.js';
+import {listSelections,readSelection,writeSelection,readSelectionEdges,writeSelectionEdges,edgeLimit} from './selection-store.js';
 import {countryPhotoSizes,photoSelectionEndpoint} from '../contracts/country-photo.js';
 import type {HostTool} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/host-tools.js';
 import {videoPath} from '../contracts/photo-video.js';
@@ -19,7 +19,7 @@ import {closedBoundaryEndpoint,encodeBoundarySelection} from '../../../2026-052-
 import {bindRenderOrigin} from '../../b-code-共享组件/media/host/paths.js';
 import { countryPhotoEndpoint, countryPhotoAreasEndpoint, countryPhotoFilename, parseCountryPhotoRequest, parsePhotoArea } from '../contracts/country-photo.js';
 import { listCountryPhotos, readHistoricalPhotoSnapshot, renderCountryPhoto } from './country-photo.js';
-async function body(req: IncomingMessage, limit = 1048576) {
+async function bytes(req: IncomingMessage, limit = 1048576) {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const c of req) {
@@ -27,7 +27,10 @@ async function body(req: IncomingMessage, limit = 1048576) {
     if (size > limit) throw Error('Request body too large');
     chunks.push(c);
   }
-  return JSON.parse(Buffer.concat(chunks).toString() || '{}');
+  return Buffer.concat(chunks);
+}
+async function body(req:IncomingMessage,limit=1048576){
+  return JSON.parse((await bytes(req,limit)).toString()||'{}');
 }
 
 function json(res:ServerResponse,status:number,value:unknown){
@@ -49,6 +52,20 @@ export const activate:ActivateModule=({origin:url,id,signal})=>{
     return transfers.run(async()=>{
  try{
     const path=u.pathname;
+    if(path===photoSelectionEndpoint&&u.searchParams.has('edges')){
+      const key=u.searchParams.get('edges')!;
+      res.setHeader('Cache-Control','no-store');
+      if(req.method==='POST'&&req.headers['content-type']==='application/octet-stream'){
+        await writeSelectionEdges(key,await bytes(req,edgeLimit));
+      }else if(req.method==='GET'){
+        const data=await readSelectionEdges(key);
+        if(data){
+          res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':data.length});
+          res.end(data);return;
+        }
+      }else{res.writeHead(400);res.end();return;}
+      res.writeHead(204);res.end();return;
+    }
     if(path===photoSelectionEndpoint&&req.method==='GET'){
       res.setHeader('Cache-Control','no-store');
       const id=u.searchParams.get('id');

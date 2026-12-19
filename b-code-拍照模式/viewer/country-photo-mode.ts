@@ -7,7 +7,7 @@ import type {PhotoPlan} from '../src/photo-plan.js';
 import {photoBoxTool} from './photo-box-tool.js';
 import {photoMap} from './photo-map.js';
 import {loadPhotoCities,applyPhotoCities} from './photo-capitals.js';
-import {photoSnapshotDate,type PhotoEdit} from '../contracts/country-photo.js';
+import {photoSelectionEndpoint,photoSnapshotDate,type PhotoEdit} from '../contracts/country-photo.js';
 import type {FrameConfig,Bounds,Camera,MapState} from '../../b-code-共享组件/media/src/engine-types.js';
 import {administrativeLinework,borderQuery,borderView,regionClosurePrecision,regionLineCoverage,regionLinePrecision,requestRegions} from '../../../2026-052-NomosCore/b-code-图引擎/src/region-window.js';
 import {normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
@@ -80,7 +80,9 @@ export async function mount(ctx:NomosModeContext){
    lastEdits=photoMode.edits;
   }
   map.setView({highlightCountry:photoMode?.highlight?photoMode.selected??null:null,highlightColor:[171,146,91]});
-  map.setCountryPaintMap(photoMap(photoMode?.edits,photoMode?.customNames));
+  const paint=photoMap(photoMode?.edits,photoMode?.customNames);
+  if(paint)paint.edgeCacheUrl=ctx.apiBase+photoSelectionEndpoint;
+  map.setCountryPaintMap(paint);
  }
  const photoCoverage=(query:URLSearchParams)=>({...regionLineCoverage(query),level:query.get('closureLevel')});
  type PhotoLineWindow={coverage:ReturnType<typeof photoCoverage>;data:Awaited<ReturnType<typeof requestRegions>>};

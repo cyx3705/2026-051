@@ -525,6 +525,8 @@ function avoid(layout:NonNullable<ReturnType<typeof place>>,boxes:LabelBox[],siz
 type Candidate={curve:Curve;size:number;run:ReturnType<typeof lettering>;alpha:number;font:string};
 type MovingLabel=Omit<Candidate,'curve'>&{points:Point[];bank:number};
 const motionLabels=new WeakMap<RiverChain[],MovingLabel[]>();
+// A tile handoff can replace the chain array during the same zoom.
+const surfaceLabels=new WeakMap<CanvasRenderingContext2D,MovingLabel[]>();
 
 // Keep a short stretch of the accepted baseline in world coordinates. Its
 // middle sample is the chosen anchor, independent of subsequent camera poses.
@@ -619,8 +621,9 @@ export function drawRiverNames(ctx:CanvasRenderingContext2D,chains:RiverChain[],
       ctx.restore();
     }
   }
-  if(live&&state.regionInteracting&&!state.zoomMotion){
-    for(const {points,run,size,font,alpha,bank} of motionLabels.get(chains)??[]){
+  if(live&&state.regionInteracting){
+    const moving=surfaceLabels.get(ctx)??motionLabels.get(chains);
+    for(const {points,run,size,font,alpha,bank} of moving??[]){
       const reach=projectReach(points,camera,state,frame);
       if(!reach)continue;
       const layout=place(reach.line,reach.center,run,size,w,h,bank);
@@ -696,6 +699,6 @@ export function drawRiverNames(ctx:CanvasRenderingContext2D,chains:RiverChain[],
   }else{
     for(const {layout,font,alpha,size} of arrange(chains,obstacles).values())paint(layout,font,alpha,size);
   }
-  if(live)motionLabels.set(chains,labels);
+  if(live){motionLabels.set(chains,labels);surfaceLabels.set(ctx,labels);}
   ctx.restore();
 }

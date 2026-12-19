@@ -377,7 +377,7 @@ export const NomosCities=class {
   return {key,lon,lat,radius,scale,quality:'1',eraYear:this.historicalYear,date:this.data?.validFrom};
  }
  async prepareMinorFrame(camera:any,state:any,gFrame:GlobeFrame|null,waitResult=false){
-  if(!waitResult&&state.regionInteracting&&!state.zoomMotion)return;
+  if(!waitResult&&state.regionInteracting)return;
   const spec=this.minorQuerySpec(camera,state,gFrame);
   if(!spec)return;
   if(this.minorKey===spec.key){
@@ -543,7 +543,7 @@ export const NomosCities=class {
   const {width:w,height:h}=state,dpr=ctx.canvas.width/w;
   const isGlobe=state.projection==='globe'&&!!state.globe;
   const gFrame:GlobeFrame|null=isGlobe?(state.globeFrame??state.globe.frame(w,h,state.globeLighting,state.sunLon)):null;
-  if(state.cities&&!state.exportMode&&(!state.regionInteracting||state.zoomMotion))void this.prepareMinorFrame(camera,state,gFrame,false);
+  if(state.cities&&!state.exportMode&&!state.regionInteracting)void this.prepareMinorFrame(camera,state,gFrame,false);
   if(!this.surfaceWarmup)void this.prewarmSurface();
   {
    const settled=!!videoFrame&&!!transitions?.begin(videoFrame);
@@ -563,10 +563,10 @@ export const NomosCities=class {
    const rawLayoutChanged=settled||this.surfaceKey!==key||fade?.domain!==this.opacityDomain||
     !!fade!==!!this.lastOpacity||!!fade?.opacity.some((value,i)=>value<=this.opacityRange[i].low||value>this.opacityRange[i].high);
    const now=performance.now();
-   const canReuseMotionLayout=Boolean(state.regionInteracting&&!state.zoomMotion&&!state.exportMode&&!state.deterministicFields&&
-    this.surfaceKey&&this.lastLayoutMeta===metaKey&&this.placements.size>0&&this.lastStamps.length&&
-    !fade&&Math.abs(Math.log(Math.max(1e-6,scale)/Math.max(1e-6,this.lastLayoutScale)))<=0.14&&
-    now-this.lastLayoutAt<=180);
+   const canReuseMotionLayout=Boolean(state.regionInteracting&&!state.exportMode&&!state.deterministicFields&&
+    (this.surfaceKey||state.zoomMotion)&&this.lastLayoutMeta===metaKey&&this.placements.size>0&&this.lastStamps.length&&
+    !fade&&Math.abs(Math.log(Math.max(1e-6,scale)/Math.max(1e-6,this.lastLayoutScale)))<=(state.zoomMotion ? .32:.14)&&
+    now-this.lastLayoutAt<=(state.zoomMotion?115:180));
    const layoutChanged=rawLayoutChanged&&!canReuseMotionLayout;
    let pendingBakes=false;
    if(layoutChanged){
@@ -676,13 +676,27 @@ export const NomosCities=class {
     }
     this.lastScreenBoxes=boxes;
     this.surfaceKey=pendingBakes?'':key;
-    if(this.surfaceKey){
+    if(this.surfaceKey||state.zoomMotion){
      this.lastLayoutScale=scale;
      this.lastLayoutAt=now;
      this.lastLayoutMeta=metaKey;
     }
     if(pendingBakes&&(!state.regionInteracting||state.zoomMotion))this.redraw();
     this.opacityDomain=fade?.domain;
+   }
+   if(canReuseMotionLayout&&this.renderedKey!==key){
+    // The surface reprojects geographic stamps itself. Keep collision
+    // boxes and picking in the same pose, including wrapped flat views.
+    for(const box of this.lastScreenBoxes){
+     const stamp=this.placements.get(box.city);
+     if(!stamp)continue;
+     const dx=stamp.x-camera.x;
+     const p=gFrame?state.globe.projectMercator(stamp.x,stamp.y,gFrame):{
+      x:(dx-Math.round(dx/MERCATOR_WORLD_WIDTH)*MERCATOR_WORLD_WIDTH)/scale+w/2,
+      y:(camera.y-stamp.y)/scale+h/2,visible:true};
+     box.x=p.visible?p.x-stamp.sprite.anchorX:-2*box.w;
+     box.y=p.visible?p.y-stamp.sprite.anchorY:-2*box.h;
+    }
    }
    if(fadeChanged&&!layoutChanged&&fade){
     for(const stamp of this.placements.values()){

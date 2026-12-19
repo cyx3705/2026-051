@@ -38,6 +38,28 @@ export async function listSelections(){
  }
  return entries.sort((a,b)=>b.updated-a.updated);
 }
+// Disposable derived geometry shares the selection store and atomic writer.
+// A missing or damaged entry never prevents restoring the authoritative edits.
+export const edgeLimit=8*1024*1024;
+function edgePath(key:string){
+ if(!/^[0-9a-f]{64}$/.test(key))throw Error('边界索引编号无效');
+ return path('geometry','edges-'+key+'.bin');
+}
+export async function readSelectionEdges(key:string){
+ const file=edgePath(key);
+ const stored=await readFile(file).catch(()=>undefined);
+ if(!stored||stored.length<80||stored.length>edgeLimit+64)return;
+ const bytes=stored.subarray(64);
+ if(bytes.length%16||stored.toString('ascii',0,64)!==digest(bytes))return;
+ return bytes;
+}
+export async function writeSelectionEdges(key:string,bytes:Buffer){
+ const file=edgePath(key);
+ if(!bytes.length||bytes.length>edgeLimit||bytes.length%16)throw Error('边界索引格式无效');
+ await mkdir(path('geometry'),{recursive:true});
+ await atomic(file,Buffer.concat([Buffer.from(digest(bytes)),bytes]));
+}
+
 async function storeEdit(edit:PhotoEdit):Promise<RecordEdit>{
  if(edit.level===0)return edit;
  const {geometry,...fields}=edit;
