@@ -722,11 +722,13 @@ test('NOMOS-STUDIO-PHOTO-041 NOMOS-STUDIO-PHOTO-050 packages both covers with ea
   const save=encode=>packageFilm(draft,base,music,scene,signal,encode,library);
   const render=(dir,name)=>writeFile(join(dir,name),'video');
   const output=await save(render);
+  const expectedName='[架空国家]低地／联合国（Demo）';
+  assert.equal(output,`${expectedName}/${expectedName}.mp4`);
   scene.profile.name='一个有很长名字的架空联邦';
-  assert.notEqual(await save(render),output);
+  assert.equal(await save(render),output);
   const file=filmPath(output,library);
   assert.equal(await readFile(file,'utf8'),'video');
-  for(const [name,width] of [['cover.jpg',1920],['cover-4x3.jpg',1440]]){
+  for(const [name,width] of [[`${expectedName}.jpg`,1920],[`${expectedName}-4x3.jpg`,1440]]){
    const jpeg=await readFile(join(file,'..',name));
    assert.equal(jpeg.readUInt16BE(),0xffd8);
    const sof=jpeg.indexOf(Buffer.from([0xff,0xc0]));
@@ -738,30 +740,41 @@ test('NOMOS-STUDIO-PHOTO-041 NOMOS-STUDIO-PHOTO-050 packages both covers with ea
   assert.equal(await readFile(join(file,'..','配乐.mp3'),'utf8'),'music');
   assert.equal(JSON.parse(await readFile(join(file,'..','draft.json'),'utf8')).output,output);
   const info=JSON.parse(await readFile(join(file,'..','video-info.json'),'utf8'));
-  assert.equal(info.coverPath,'cover.jpg');
+  assert.equal(info.schemaVersion,1);
+  assert.equal(info.kind,'country-intro');
+  assert.equal('coverPath' in info,false);
   assert.equal(info.partition,'知识');
   assert.equal(info.declaration,'');
-  assert.match(info.title,/【国家地理】低地\/联合国（Demo）/);
+  assert.equal(info.title,expectedName);
   assert.match(info.description,/简介.*Nomos Studio.*《曲目》/s);
   assert.ok(info.tags.includes('Nomos'));
   const {countryVideoInfo}=await loadTs('../../b-code-拍照模式/host/film-package.ts');
   const editedInfo=countryVideoInfo({...draft,edited:true,setting:'架空历史总述'},{track:'国家音乐/西班牙-卡门序曲.mp3'});
+  assert.equal(editedInfo.schemaVersion,1);
+  assert.equal(editedInfo.kind,'country-intro');
   assert.equal(editedInfo.partition,'游戏');
   assert.equal(editedInfo.declaration,'含虚构演绎内容');
-  assert.match(editedInfo.title,/【架空历史】/);
+  assert.equal(editedInfo.title,expectedName);
   assert.match(editedInfo.description,/虚构推演.*《卡门序曲》/s);
   const {historyVideoInfo}=await loadTs('../../b-code-历史地图/host/export-history.ts');
-  const histInfo=historyVideoInfo({title:'美国西进运动',startDate:'1783-01-01',endDate:'1853-01-01',duration:60,fps:60,resolution:[1920,1080],viewBounds:[0,0,1,1],regionCountry:'美国',events:[{id:'ev1',title:'路易斯安那购地',date:'1803-04-30',lon:-90,lat:30,source:'x'}]},'music/主题曲.mp3',{eventId:'ev1',seconds:10});
+  const histPayload={title:'美国西进运动',startDate:'1783-01-01',endDate:'1853-01-01',duration:60,fps:60,resolution:[1920,1080],viewBounds:[0,0,1,1],regionCountry:'美国',events:[{id:'ev1',title:'路易斯安那购地',date:'1803-04-30',lon:-90,lat:30,source:'x'}]};
+  const histInfo=historyVideoInfo(histPayload,'music/主题曲.mp3',{eventId:'ev1',seconds:10});
+  assert.equal(histInfo.schemaVersion,1);
+  assert.equal(histInfo.kind,'history-feature');
   assert.equal(histInfo.title,'美国西进运动｜路易斯安那购地');
   assert.equal(histInfo.partition,'知识');
   assert.ok(histInfo.tags.includes('美国'));
   assert.match(histInfo.description,/1783-01-01—1853-01-01.*《主题曲》/s);
+  const histFull=historyVideoInfo(histPayload,'music/主题曲.mp3');
+  assert.equal(histFull.schemaVersion,1);
+  assert.equal(histFull.kind,'history-feature');
+  assert.equal(histFull.title,'[正片]美国西进运动');
   await assert.rejects(save(async()=>{throw Error('cancelled')}),/cancelled/);
   await writeFile(join(base,'complete.jpg'),'bad image');
   await assert.rejects(save(render));
-  assert.equal((await readdir(library)).length,2);
+  assert.equal((await readdir(library)).length,1);
   assert.ok(filmPath('country-DEU-4fe3bcdd-0f89-43d6-8aac-e19a672ff407.mp4'));
-  for(const bad of ['../'+output,output.replace('/','\\'),output.replace('成片.mp4','draft.json')])assert.equal(filmPath(bad),undefined);
+  for(const bad of ['../'+output,output.replace('/','\\'),output.replace(/\.mp4$/,'draft.json')])assert.equal(filmPath(bad),undefined);
  }finally{await rm(base,{recursive:true,force:true});}
 });
 
@@ -1845,7 +1858,7 @@ test('NOMOS-STUDIO-PHOTO-006 merges whole countries and their existing regions i
 test('MODE-HISTORY-001 stages the westward production timeline and rejects invalid calendar dates',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'nomos-historical-video-'));
  t.after(()=>rm(dir,{force:true,recursive:true}));
- const projectFile=fileURLToPath(new URL('../../z-视频/1-美国西进/project.json',import.meta.url));
+ const projectFile=fileURLToPath(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url));
  const {modeId,payload}=parseHistoricalProject(JSON.parse((await readFile(projectFile,'utf8')).replace(/^\uFEFF/,'')));
  assert.equal(modeId,'historical-map');
  const prepared=await historicalVideoMode.prepare(payload,null);
@@ -2860,7 +2873,7 @@ test('MODE-HISTORY-026/040 keeps secession light across the change of owner and 
 
 test('MODE-HISTORY-014 separates dated cessions, reservations, unratified entries and reference areas',async()=>{
  const {landChanges,visibleChanges}=await loadTs('../../b-code-历史地图/viewer/north-america.ts');
- const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/1-美国西进/project.json',import.meta.url),'utf8')));
+ const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url),'utf8')));
  assert.equal(payload.landView,'changes');
  const cessions=parseHistoricalTimeline({...payload,landView:'cessions'});
  const active=await historicalVideoMode.prepare(cessions,{layers:{events:true,population:true,regionFill:false}});
@@ -2893,7 +2906,7 @@ test('MODE-HISTORY-015 MODE-HISTORY-016 applies the transfer date before state s
  const {createLandLayer}=await loadTs('../../b-code-历史地图/viewer/north-america.ts');
  const {compileControlField}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/control-field.ts');
  const compilePolity=source=>compileControlField(payload.regionCountry,source);
- const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/1-美国西进/project.json',import.meta.url),'utf8')));
+ const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url),'utf8')));
  const spans=[
   {code:'ga',start:'1788-01-02',until:'1901-01-01'},
   {code:'oh',start:'1803-03-01',until:'1901-01-01'},
@@ -2990,7 +3003,7 @@ test('MODE-HISTORY-041 includes the last day, excludes expired borders and falls
 
 test('MODE-HISTORY-013 frames the North American mainland, Arctic and island margins',async()=>{
  const {frameHistoricalMap}=await loadTs('../../b-code-历史地图/viewer/entry.ts');
- const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/1-美国西进/project.json',import.meta.url),'utf8')));
+ const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url),'utf8')));
  const [width,height]=payload.resolution;
  const {globe}=frameHistoricalMap(payload,width,height);
  const frame=globe.frame(width,height);
@@ -3003,7 +3016,7 @@ test('MODE-HISTORY-013 frames the North American mainland, Arctic and island mar
 test('MODE-HISTORY-013 extends water only into missing pixels around the North Pole',async()=>{
  const {frameHistoricalMap}=await loadTs('../../b-code-历史地图/viewer/entry.ts');
  const {extendArcticWater}=await loadTs('../../b-code-历史地图/viewer/render-layers.ts');
- const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/1-美国西进/project.json',import.meta.url),'utf8')));
+ const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url),'utf8')));
  const {globe}=frameHistoricalMap(payload,1920,1080);
  const frame=globe.frame(1920,1080);
  const pole=globe.projectLonLat(0,Math.PI/2,frame);
@@ -3028,7 +3041,7 @@ test('MODE-HISTORY-013 extends water only into missing pixels around the North P
 });
 
 test('MODE-HISTORY-004 stages explicit boundary periods and preserves empty production data',async()=>{
- const source=fileURLToPath(new URL('../../z-视频/1-美国西进/project.json',import.meta.url));
+ const source=fileURLToPath(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url));
  const {payload}=parseHistoricalProject(JSON.parse((await readFile(source,'utf8')).replace(/^\uFEFF/,'')));
  assert.equal(payload.boundaries,undefined);
  const period={from:'1800-01-01',until:'1801-01-01',territories:[{id:'fixture',rings:[[[0,0],[500,0],[500,500],[0,0]]]}]};
@@ -3042,7 +3055,7 @@ test('MODE-HISTORY-004 stages explicit boundary periods and preserves empty prod
 });
 
 test('MODE-HISTORY-012 keeps sourced map events on their dated timeline and in the staged project',async t=>{
- const projectFile=fileURLToPath(new URL('../../z-视频/1-美国西进/project.json',import.meta.url));
+ const projectFile=fileURLToPath(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url));
  const {payload}=parseHistoricalProject(JSON.parse((await readFile(projectFile,'utf8')).replace(/^\uFEFF/,'')));
  const events=[
   {id:'declaration',date:'1776-07-04',title:'Declaration',description:'Adopted in Philadelphia.',coordinates:[-75.15,39.95],source:'https://example.com/declaration'},

@@ -1,4 +1,5 @@
 import {buildDefaults} from './video-description.js';
+import {writeVideoForm} from '../../../b-code-共享组件/media/host/video-folder.js';
 import {readFile,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {HOST,ROOT,WEB} from '../../host/src/paths.js';
@@ -84,7 +85,7 @@ export const battleVideoMode:VideoHostMode={
     const staged={...script,meta:{...script.meta,title}};
     await writeBattleScriptFile(join(folder,'compiled-script.nomos'),staged);
     await writeFile(join(folder,'compiled-script.json'),JSON.stringify(battleScriptForStorage(staged)),'utf8');
-    await writeFile(join(folder,'video-info.json'),JSON.stringify(buildDefaults(staged,title)),'utf8');
+    await writeVideoForm(folder,buildDefaults(staged,title));
     return 'compiled-script.json';
    },
    soundtrack:script.music?.length?async(output,times,signal)=>{

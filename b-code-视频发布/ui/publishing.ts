@@ -19,10 +19,10 @@ const biliFolderSel=document.createElement('select'),biliRefreshFolders=node('bu
 const biliFolderWrap=node('div',undefined,'row');biliFolderSel.style.flex='1';biliFolderSel.style.minWidth='0';biliFolderWrap.append(biliFolderSel,biliRefreshFolders);
 makeInputField('选择已导出的成片',biliFolderWrap);
 const biliFixedInfo=node('p','正在读取成片…','status');
-const biliTitleIn=document.createElement('input');biliTitleIn.type='text';biliTitleIn.placeholder='留空沿用成片默认标题';
-makeInputField('投稿标题',biliTitleIn);
-const biliCoverIn=document.createElement('input');biliCoverIn.type='text';biliCoverIn.placeholder='留空使用成片同名封面';
-makeInputField('视频封面（可选）',biliCoverIn);
+const biliTitleIn=document.createElement('input');biliTitleIn.type='text';biliTitleIn.readOnly=true;biliTitleIn.placeholder='由统一表单锁定';
+makeInputField('投稿标题（锁定）',biliTitleIn);
+const biliCoverIn=document.createElement('input');biliCoverIn.type='text';biliCoverIn.readOnly=true;biliCoverIn.placeholder='使用对齐封面';
+makeInputField('视频封面（锁定）',biliCoverIn);
 const biliDescIn=document.createElement('textarea');biliDescIn.rows=4;biliDescIn.placeholder='可编辑视频简介';
 makeInputField('简介',biliDescIn);
 const biliDraftBtn=node('button','保存为 B 站草稿'),biliSubmitBtn=node('button','立即投稿发布'),biliCancelBtn=node('button','取消投稿');biliCancelBtn.hidden=true;
@@ -58,7 +58,8 @@ function paintBili(){
    if(biliQr.hidden||now-lastQrAt>15000){biliQr.hidden=false;biliQr.src='/host/publish/bilibili/qr.png?t='+now;lastQrAt=now;}
   }else{biliQr.hidden=true;lastQrAt=0;}
  }
- const busy=!biliAccountSel.value||!!biliStatus?.loginInProgress||biliStarting||biliTask?.state==='running'||!biliFolderSel.value;
+ const selected=exportFolders.find(f=>f.mp4Path===biliFolderSel.value);
+ const busy=!biliAccountSel.value||!!biliStatus?.loginInProgress||biliStarting||biliTask?.state==='running'||!selected?.compliant;
  biliDraftBtn.disabled=busy;
  biliSubmitBtn.disabled=busy;
  biliCancelBtn.hidden=biliTask?.state!=='running';
@@ -75,9 +76,11 @@ async function refreshBiliStatus(verify=false){
 function applyFolderDefaults(folderName:string){
  const item=exportFolders.find(f=>f.mp4Path===folderName);if(!item)return;
  biliTitleIn.value=item.title;
- biliCoverIn.value='';
+ biliCoverIn.value=item.coverPath?item.title+'.jpg':'';
  biliDescIn.value=item.defaultDescription;
- biliFixedInfo.textContent=`标题复用：${item.title} ｜ 固定分类：${item.fixedDeclaration} · ${item.fixedPartition} · ${item.fixedTags.join('/')}`;
+ biliFixedInfo.textContent=item.compliant
+  ?`标题锁定：${item.title} ｜ 分类：${item.fixedDeclaration||'无声明'} · ${item.fixedPartition} · ${item.fixedTags.join('/')}`
+  :`不合规：${item.issues.join('；')}`;
 }
 async function refreshExportsList(){
  try{
@@ -88,12 +91,24 @@ async function refreshExportsList(){
    const opt=document.createElement('option');opt.value=item.mp4Path;
    const mb=item.mp4SizeBytes?(item.mp4SizeBytes/1048576).toFixed(1)+' MB':'MP4';
    const pub=item.published?(item.published.mode==='draft'?' · 已存草稿':' · 已投稿'):'';
-   opt.textContent=`【${item.source}】${item.title} (${mb}${pub})`;
+   if(item.compliant){
+    opt.textContent=`【${item.source}】${item.title} (${mb}${pub})`;
+   }else{
+    opt.disabled=true;
+    opt.textContent=`【${item.source}】${item.title} (${mb})（不合规：${item.issues[0]||'不符合规范'}）`;
+   }
    biliFolderSel.append(opt);
   }
-  if(prev&&exportFolders.some(f=>f.mp4Path===prev))biliFolderSel.value=prev;
-  else if(exportFolders.length){biliFolderSel.value=exportFolders[0].mp4Path;applyFolderDefaults(exportFolders[0].mp4Path);}
-  if(!exportFolders.length){biliFixedInfo.textContent='暂无成片，请先导出 MP4。';biliDescIn.value='';}
+  const firstCompliant=exportFolders.find(f=>f.compliant);
+  if(prev&&exportFolders.some(f=>f.mp4Path===prev&&f.compliant))biliFolderSel.value=prev;
+  else if(firstCompliant){biliFolderSel.value=firstCompliant.mp4Path;applyFolderDefaults(firstCompliant.mp4Path);}
+  else{
+   biliFolderSel.value='';
+   biliTitleIn.value='';
+   biliCoverIn.value='';
+   biliDescIn.value='';
+   biliFixedInfo.textContent=exportFolders.length?'暂无符合统一表单规范的成片。':'暂无成片，请先导出 MP4。';
+  }
   paintBili();
  }catch(e){tell((e as Error).message);}
 }
@@ -107,14 +122,13 @@ async function startBiliPublish(isDraft:boolean){
  if(biliStarting||biliTask?.state==='running')return;
  const folder=biliFolderSel.value;if(!folder){tell('请先选择已导出的视频目录');return;}
  const item=exportFolders.find(f=>f.mp4Path===folder);
- if(!isDraft&&!confirm(`确认使用 ${biliAccountSel.selectedOptions[0]?.textContent} 立即公开投稿《${biliTitleIn.value.trim()||item?.title||folder}》到 B 站吗？`))return;
+ if(!item?.compliant){tell('请选择符合统一表单规范的成片');return;}
+ if(!isDraft&&!confirm(`确认使用 ${biliAccountSel.selectedOptions[0]?.textContent} 立即公开投稿《${item.title}》到 B 站吗？`))return;
  biliStarting=true;paintBili();
  try{
   const body={
    account:biliAccountSel.value||undefined,
-   title:biliTitleIn.value.trim()||undefined,
    videoPath:folder,
-   coverPath:biliCoverIn.value.trim()||undefined,
    description:biliDescIn.value.trim()||undefined,
    isDraft
   };

@@ -10,7 +10,7 @@ import {westwardTerrainId} from './westward-terrain.js';
 import {validateSidebar,type HistorySidebar} from './history-sidebar.js';
 
 export const historicalModeId='historical-map';
-export const westwardProjectPath='z-视频/1-美国西进/project.json';
+export const westwardProjectPath='z-视频/[正片]昭昭天命/project.json';
 export const westwardProjectEndpoint='/westward-project';
 export const historicalEventsEndpoint='/historical-events';
 export const historicalEventsPath='事件场/historical-events.json';

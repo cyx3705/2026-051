@@ -81,10 +81,10 @@ Thumbs.db
 
 # Studio build and media outputs
 /z-视频/*
-!/z-视频/1-美国西进/
-/z-视频/1-美国西进/*
-!/z-视频/1-美国西进/project.json
-!/z-视频/1-美国西进/sidebar.json
+!/z-视频/\[正片\]昭昭天命/
+/z-视频/\[正片\]昭昭天命/*
+!/z-视频/\[正片\]昭昭天命/project.json
+!/z-视频/\[正片\]昭昭天命/sidebar.json
 /b-Code/dist/
 /b-Code/exports/
 /z-*/**/*.mp4

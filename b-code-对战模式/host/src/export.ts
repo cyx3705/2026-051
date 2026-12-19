@@ -95,10 +95,6 @@ export async function exportVideo(url:string,config:ExportConfig,signal:AbortSig
  const includeOutro=!config.skipOutro&&Boolean(prepared.includeOutro)&&start+duration>=scenarioDuration-1e-6;
  const {script:_script,project:_project,...jobSettings}=config;
  const inputs=await fingerprint(prepared.fingerprint,signal);
- const {folder}=await allocateExportFolder(config.output,!!config.resume,prepared.title);
- const {title,videoPath:final,coverPath:targetCover}=exportMediaPaths(folder);
- const identity=renderIdentity(mode.id,inputs,prepared.identity,
-  {title,baseView,appearance,start,duration,fps,width,height,includeIntro,includeOutro,workers:config.workers});
  let timingReport:RecordFile|undefined;
  const reference=config.timingReference;
  if(typeof reference==='string'&&reference&&!/[\\/:]/.test(reference)&&!reference.startsWith('.')){
@@ -110,6 +106,10 @@ export async function exportVideo(url:string,config:ExportConfig,signal:AbortSig
       (settings.fps??fps)===fps)timingReport=hint;
   }catch{/* A missing or incomplete report leaves the frame-count schedule in place. */}
  }
+ const {folder}=await allocateExportFolder(config.output,!!config.resume,prepared.title);
+ const {title,videoPath:final,coverPath:targetCover}=exportMediaPaths(folder);
+ const identity=renderIdentity(mode.id,inputs,prepared.identity,
+  {title,baseView,appearance,start,duration,fps,width,height,includeIntro,includeOutro,workers:config.workers});
  const recordPath=join(folder,'render-report.json');
  let record:RecordFile={identity,title,modeId:mode.id,schemaVersion:1,clips:[],config:jobSettings,format:{start,duration,width,height,fps,view:baseView}};
  try{

@@ -87,7 +87,7 @@
     "buildUrbanOwners": "node b-code-拍照模式/tools/Build-Urban-Owners.mjs",
     "buildArea": "node b-code-拍照模式/tools/Build-Area.mjs",
     "buildGdp": "node b-code-拍照模式/tools/Build-Gdp.mjs <NY.GDP.MKTP.CD.csv> <SP.POP.TOTL.csv>",
-    "renderWestwardCover": "npm run render:cover -- --folder \"z-视频/1-美国西进\"",
+    "renderWestwardCover": "npm run render:cover -- --folder \"z-视频/[正片]昭昭天命\"",
     "renderCountryCover": "npm run render:cover -- --folder \"z-视频/<成片目录名>\"",
     "package": null,
     "renderCountryMap": "npm run render:map -- --country ITA --dusk --sunset-at 1.15 --title-at 0.06,0.53 --width 7372 --height 8192 --elevation <path-to-ITA-z9.json>",

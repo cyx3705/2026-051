@@ -1,12 +1,16 @@
 import {chromium} from 'playwright';
 import {readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {join} from 'node:path';
+import {basename,join,resolve} from 'node:path';
+import {videoMediaNames} from '../../b-code-共享组件/media/contracts/video-form.js';
 import {GlobeCamera} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {photoOwnership} from '../contracts/country-photo.js';
 import {filmCamera,photoFilm,type PhotoFilmScene} from '../contracts/photo-video.js';
 
-export const coverFiles=['cover.jpg','cover-4x3.jpg'] as const;
+export function coverFiles(stem:string):[string,string]{
+ const media=videoMediaNames(stem);
+ return [media.cover,media.cover4x3];
+}
 
 // Reproject the saved selection at the exact pose used by the clean overview.
 // Apply transfers in order, including territory ceded by the subject.
@@ -161,7 +165,7 @@ async function paint({name,nativeName,stripes,vertical,flagImage,edited,shapes,i
  return [renderVariant(w),renderVariant(classic)];
 }
 
-export async function generateFilmCovers(dir:string,signal:AbortSignal){
+export async function generateFilmCovers(dir:string,signal:AbortSignal,stem=basename(resolve(dir))){
  signal.throwIfAborted();
  const [snapshot,draft,overview]=await Promise.all([
   readFile(join(dir,'scene.json'),{encoding:'utf8',signal}),
@@ -176,15 +180,15 @@ export async function generateFilmCovers(dir:string,signal:AbortSignal){
   signal.throwIfAborted();
   const page=await browser.newPage({offline:true});
   const images=await page.evaluate(paint,art);
-  return await writeCovers(dir,images,signal);
+  return await writeCovers(dir,images,signal,stem);
  }finally{
   signal.removeEventListener('abort',close);
   await browser.close();
  }
 }
 
-export async function writeCovers(dir:string,images:string[],signal:AbortSignal){
- const files=coverFiles.map(f=>join(dir,f));
+export async function writeCovers(dir:string,images:string[],signal:AbortSignal,stem=basename(resolve(dir))){
+ const files=coverFiles(stem).map(f=>join(dir,f));
  const temp=files.map(f=>f+'.'+randomUUID()+'.tmp');
  try{
   for(const [i,file] of temp.entries())await writeFile(file,Buffer.from(images[i],'base64'),{signal});

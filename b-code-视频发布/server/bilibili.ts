@@ -1,26 +1,9 @@
-import {spawn} from 'node:child_process';
-import {once} from 'node:events';
 import {existsSync} from 'node:fs';
 import {mkdir,readFile,unlink,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
 import {openBrowser,type Page} from './publish-browser.js';
 import type {Video} from './publish-videos.js';
 import type {BilibiliAccountInfo,BilibiliPublishConfig,BilibiliPublishResult,BilibiliStatusResponse} from '../contracts/publishing.js';
-
-async function extractFirstFrame(videoPath:string,signal:AbortSignal):Promise<Buffer>{
- const p=spawn('ffmpeg',['-hide_banner','-loglevel','error','-ss','0','-i',videoPath,'-frames:v','1','-q:v','2','-f','image2pipe','-c:v','mjpeg','pipe:1'],{
-  windowsHide:true,
-  signal,
-  stdio:['ignore','pipe','pipe']
- });
- const chunks:Buffer[]=[];
- p.stdout.on('data',b=>chunks.push(b));
- let err='';
- p.stderr.on('data',b=>{err=(err+b).slice(-4000);});
- const [code]=await once(p,'close');
- if(code!==0||!chunks.length)throw Error('截取视频第一帧封面失败：'+(err||'exit '+code));
- return Buffer.concat(chunks);
-}
 
 async function detectRiskOrCaptcha(page:Page):Promise<string|null>{
  return await page.evaluate(()=>{
@@ -305,7 +288,7 @@ async function publishBilibiliVideo(
  }
 
 
- const videoPath=video.mp4Path,folderName=video.folder,title=(config.title?.trim()||video.title).slice(0,80);
+ const videoPath=video.mp4Path,folderName=video.folder,title=video.title;
  const description=(config.description?.trim()||video.defaultDescription).slice(0,2000);
  const declaration=config.declaration??video.fixedDeclaration;
  const partition=config.partition??video.fixedPartition;
@@ -313,12 +296,8 @@ async function publishBilibiliVideo(
  const isDraft=config.isDraft!==false;
  const appendMode=Boolean(config.appendToBvid||config.appendLatest);
  let targetBvid=config.appendToBvid?.trim()||'';
- let effectiveCoverPath=config.coverPath?resolve(config.coverPath):video.coverPath||'';
- if(!appendMode&&(!effectiveCoverPath||(!config.coverPath&&config.coverMode==='first-frame'))){
-  progress(0.02,'正在截取首帧封面…');
-  effectiveCoverPath=join(BILI_DIR,'first-frame.jpg');
-  await writeFile(effectiveCoverPath,await extractFirstFrame(videoPath,signal));
- }
+ const effectiveCoverPath=video.coverPath||'';
+ if(!appendMode&&!effectiveCoverPath)throw Error('缺少对齐封面文件');
  signal.throwIfAborted();
  progress(0.05,'正在进入 B 站投稿页…');
  const page=await launch(config.headless??true);

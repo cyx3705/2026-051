@@ -15,6 +15,7 @@ import {EXPORTS,ROOT,RUNTIME} from './paths.js';
 import {ensureHostHandle} from './host-client.js';
 import {coverPathFor4x3,findExportMedia,listExportDirectory,readExportTitle} from './export-directory.js';
 import {normalizeVideoTitle} from './export-folder.js';
+import {stripKindPrefix} from '../../../b-code-共享组件/media/contracts/video-form.js';
 import {mergeExportView} from './export.js';
 import {frontlineCoverText,frontlineCoverTimes,renderBronzeFrontlineCover,type CoverWindow} from './frontline-cover.js';
 import {composeExportCovers} from './bronze-cover-art.js';
@@ -101,7 +102,7 @@ export async function generateExportCover(
  const formatSide=(ids:string[])=>name(ids[0])+(ids.length>1?' 等'+ids.length+'国':'');
  const rawNames=script?.meta.names?.length?script.meta.names:script?.meta.pair??['',''];
  const sides:[string,string]=factions?[formatSide(factions.red),formatSide(factions.blue)]:[name(rawNames[0]),name(rawNames[1])];
- const typography=frontlineCoverText(title,sides);
+ const typography=frontlineCoverText(stripKindPrefix(title),sides);
  const savePair=async({wide,classic,width,height}:Awaited<ReturnType<typeof composeExportCovers>>)=>{
   signal.throwIfAborted();
   await mkdir(dirname(outPath),{recursive:true});

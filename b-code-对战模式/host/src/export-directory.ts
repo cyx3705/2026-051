@@ -1,6 +1,7 @@
 import {existsSync} from 'node:fs';
 import {open,readFile,readdir,stat} from 'node:fs/promises';
 import {basename,extname,join} from 'node:path';
+import {videoMediaNames} from '../../../b-code-共享组件/media/contracts/video-form.js';
 import type {ExportConfig,RenderMusicSegment} from '../contracts/index.js';
 
 export function coverPathFor4x3(widePath:string){
@@ -10,8 +11,9 @@ export function coverPathFor4x3(widePath:string){
 
 export function exportMediaPaths(directory:string){
  const title=basename(directory);
- const videoPath=join(directory,title+'.mp4');
- const coverPath=join(directory,title+'.jpg');
+ const media=videoMediaNames(title);
+ const videoPath=join(directory,media.video);
+ const coverPath=join(directory,media.cover);
  return {title,videoPath,coverPath};
 }
 

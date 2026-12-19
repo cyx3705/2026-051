@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import type {HistoryTask} from '../../b-code-共享组件/media/contracts/studio-tools.js';
 import {openHistoryProject} from './history-projects.js';
 import {exportHistory} from './export-history.js';
@@ -36,9 +36,11 @@ export function historyExports(runtime:string,lifetime:AbortSignal,occupied:()=>
   if(recent.size>32)recent.delete(recent.keys().next().value);
   job.done=(async()=>{
    try{
-    const project=args.id===undefined?args.project:(await openHistoryProject(args.id)).project;
+    const opened=args.id===undefined?undefined:await openHistoryProject(args.id);
+    const project=opened?opened.project:args.project;
+    const folder=opened&&!args.slice?dirname(opened.projectPath):undefined;
     signal.throwIfAborted();
-    const output=await render({project,view:args.view??{},slice:args.slice,musicClipId:args.musicClipId},signal,n=>{
+    const output=await render({project,view:args.view??{},slice:args.slice,musicClipId:args.musicClipId,...(folder?{folder}:{})},signal,n=>{
      task.progress=n;
      onProgress?.(n);
     });

@@ -9,7 +9,7 @@
   "videoSources": [
     {
       "dir": "../z-视频",
-      "layout": "projects"
+      "layout": "folders"
     }
   ],
   "contributes": {

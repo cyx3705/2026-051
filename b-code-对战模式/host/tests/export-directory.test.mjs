@@ -3,8 +3,17 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,rm,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {listExportDirectory,previousExportSettings,readExportPage,readRenderSummary} from '../src/export-directory.ts';
-import {buildDefaults} from '../../video/host/video-description.ts';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+
+async function loadTs(rel){
+ const entry=new URL(rel,import.meta.url);
+ const {outputFiles}=await build({entryPoints:[fileURLToPath(entry)],platform:'node',format:'esm',bundle:true,write:false,
+  define:{'import.meta.url':JSON.stringify(entry.href)}});
+ return import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+}
+const {listExportDirectory,previousExportSettings,readExportPage,readRenderSummary}=await loadTs('../src/export-directory.ts');
+const {buildDefaults}=await loadTs('../../video/host/video-description.ts');
 
 test('MCP-005: export directory orders by time, finds named videos and hydrates selected folders',async t=>{
  const root=await mkdtemp(join(tmpdir(),'nomos-export-directory-'));

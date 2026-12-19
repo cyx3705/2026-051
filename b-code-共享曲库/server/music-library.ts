@@ -1,6 +1,6 @@
 // Local music catalog shared by the host and its video modes.
 import {spawn} from 'node:child_process';
-import {existsSync} from 'node:fs';
+import {existsSync,realpathSync} from 'node:fs';
 import {readdir,readFile} from 'node:fs/promises';
 import {basename,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 
@@ -60,6 +60,18 @@ interface CountryIndexTrack {
  sizeBytes?:number;
  license?:string;
  artist?:string;
+}
+
+export function defaultBgmDir(dataDir:string):string{
+ const primary=join(dataDir,'BGM');
+ if(existsSync(primary))return primary;
+ const sibling=resolve(dataDir,'..','z-BGM');
+ if(existsSync(sibling))return sibling;
+ try{
+  const realSibling=resolve(realpathSync(dataDir),'..','z-BGM');
+  if(existsSync(realSibling))return realSibling;
+ }catch{}
+ return primary;
 }
 
 export function musicLibrary(BGM:string){

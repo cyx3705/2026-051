@@ -3,7 +3,7 @@ import {readMusicClip} from '../../b-code-共享组件/media/host/music-clip.js'
 import {existsSync} from 'node:fs';
 import {coverFiles} from './film-cover.js';
 import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
-import {join} from 'node:path';
+import {basename,dirname,join} from 'node:path';
 import {createRequire} from 'node:module';
 import {readSelection,writeSelection} from './selection-store.js';
 import {parseCountryPhotoRequest} from '../contracts/country-photo.js';
@@ -459,7 +459,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    ?(economy.count>1?`经济场积分最高为${economy.top[0].name}，最低为${economy.weakest.name}。`:'仅有一个区，省略省际比较。')+
     (economy.count>1&&economy.highestPerCapita?`按 ${divisions!.year} 年人口场计算，人均经济场积分最高为${economy.highestPerCapita.name}。`:''):'';
   const filePath=draft.output?filmPath(draft.output):undefined;
-  const [coverPath,coverPath4x3]=filePath&&draft.output?.includes('/')?coverFiles.map(name=>{
+  const [coverPath,coverPath4x3]=filePath&&draft.output?.includes('/')?coverFiles(basename(dirname(filePath))).map(name=>{
    const path=join(filePath,'..',name);
    return existsSync(path)?path:undefined;
   }):[];

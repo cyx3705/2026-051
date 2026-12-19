@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -67,13 +67,19 @@ test('render identity includes the selected reachable bundles and ignores JSON s
  assert.notEqual(renderIdentity('battle',first,{},{}),renderIdentity('battle',next,{},{}));
 });
 
-test('concurrent outputs allocate independent directories and resumes require an unambiguous folder',async t=>{
+test('concurrent outputs overwrite the prefixed directory and resumes require an unambiguous folder',async t=>{
  const dir=await temp(t);
+ const first=await allocateExportFolder('same',false,'test',dir);
+ assert.equal(first.folderName,'[架空对战]same');
+ await writeFile(join(first.folder,'stale.txt'),'old');
  const attempts=await Promise.all(Array.from({length:3},()=>allocateExportFolder('same',false,'test',dir)));
- assert.equal(new Set(attempts.map(result=>result.folderName)).size,3);
- assert.deepEqual(new Set(attempts.map(result=>result.folderName)),new Set(['same','same (2)','same (3)']));
+ for(const result of attempts)assert.equal(result.folderName,'[架空对战]same');
+ assert.equal(new Set(attempts.map(result=>result.folderName)).size,1);
+ await assert.rejects(stat(join(first.folder,'stale.txt')),{code:'ENOENT'});
  await assert.rejects(allocateExportFolder('missing',true,'test',dir),/找不到续导目录/);
  assert.deepEqual(await allocateExportFolder(attempts[0].folderName,true,'test',dir),attempts[0]);
  const fallback=await allocateExportFolder('...',false,'../../outside',dir);
- assert.equal(relative(dir,fallback.folder),fallback.folderName);assert.doesNotMatch(fallback.folderName,/[\\/]/);
+ assert.equal(relative(dir,fallback.folder),fallback.folderName);
+ assert.ok(fallback.folderName.startsWith('[架空对战]'));
+ assert.doesNotMatch(fallback.folderName,/[\\/]/);
 });

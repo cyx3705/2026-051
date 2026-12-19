@@ -1,7 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {join} from 'node:path';
 import type {HostTool,ToolDefinition as Tool} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/host-tools.js';
-import {musicLibrary,previewAudio,probeAudioDuration} from './music-library.js';
+import {defaultBgmDir,musicLibrary,previewAudio,probeAudioDuration} from './music-library.js';
 
 const music:Tool={name:'nomos_music',description:'共享曲库。list 查找曲目，listen 试听并返回音频和 clipId，供视频工具选用。',inputSchema:{
  type:'object',required:['action'],additionalProperties:false,properties:{
@@ -44,7 +43,7 @@ export function createMusicTool(dataDir:string):HostTool {
  return {
   definition:music,
   call(args,modes){
-   const root=process.env.NOMOS_BGM_DIR||modes.find(m=>m.musicDir)?.musicDir||join(dataDir,'BGM');
+   const root=process.env.NOMOS_BGM_DIR||modes.find(m=>m.musicDir)?.musicDir||defaultBgmDir(dataDir);
    return play(root,args);
   },
   resource:{

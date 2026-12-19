@@ -1,13 +1,13 @@
-import {randomUUID} from 'node:crypto';
-import {copyFile,mkdir,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join,extname} from 'node:path';
 import {rounds,roundLabel,type FilmScript,type Round} from '../contracts/film-script.js';
+import {normalizeVideoTitle,videoKindPrefixes,withKindPrefix,type VideoForm} from '../../b-code-共享组件/media/contracts/video-form.js';
+import {replaceVideoFolder,writeVideoForm} from '../../b-code-共享组件/media/host/video-folder.js';
 import {EXPORTS,ROOT} from '../../b-code-共享组件/media/host/paths.js';
 import {generateFilmCovers} from './film-cover.js';
 
 export const ethnicMapCredit='GeoEPR 2023 · Vogt et al. · https://icr.ethz.ch/data/epr/geoepr/beta.html · HEG 2020 · Müller-Crepon & Girardin · https://icr.ethz.ch/data/heg/ · simplified and rasterized · CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/';
 const library=join(ROOT,'z-视频');
-const safeName=(name:string)=>name.replace(/[^\p{L}\p{N}_·-]+/gu,'_').slice(0,48)||'国家';
 type PackageDraft=Pick<import('../contracts/photo-video.js').CountryProfile,'cityStats'|'nationalArea'|'nationalPopulation'|'nationalGdp'|'maxFlow'> & {
  name:string;edited?:boolean;script:FilmScript;notes?:Partial<Record<Round,string>>;setting?:string;gdpSource?:string;
 };
@@ -17,12 +17,13 @@ function trackDisplay(track:string){
  return base.replace(/^[^-]+-/,'')||base;
 }
 
-export function countryVideoInfo(draft:PackageDraft,music:{track:string},hasFlow=Boolean(draft.maxFlow)){
+export function countryVideoInfo(draft:PackageDraft,music:{track:string},hasFlow=Boolean(draft.maxFlow)):VideoForm{
  const edited=Boolean(draft.edited);
- const prefix=edited?'【架空历史】':'【国家地理】';
  const native=draft.script.nativeName?.trim();
- const fullTitle=native&&native!==draft.name?`${prefix}${draft.name}（${native}）`:`${prefix}${draft.name}`;
- const title=Array.from(fullTitle).length<=80?fullTitle:Array.from(`${prefix}${draft.name}`).slice(0,80).join('');
+ const baseName=native&&native!==draft.name?`${draft.name}（${native}）`:draft.name;
+ const title=Array.from(videoKindPrefixes['country-intro']+baseName).length<=80
+  ?withKindPrefix('country-intro',baseName,'国家')
+  :withKindPrefix('country-intro',draft.name,'国家');
  const intro=(draft.script.lines.complete??[]).join('').trim();
  const settingNote=edited&&draft.setting?draft.setting.replace(/\s+/g,' ').trim():'';
  const summary=settingNote&&settingNote!==intro?Array.from(settingNote).slice(0,220).join('')+(Array.from(settingNote).length>220?'…':''):'';
@@ -44,9 +45,10 @@ export function countryVideoInfo(draft:PackageDraft,music:{track:string},hasFlow
   draft.name,
  ].map(t=>t.trim()).filter(t=>t&&Array.from(t).length<=20))].slice(0,10);
  return {
+  schemaVersion:1,
+  kind:'country-intro',
   title,
   description,
-  coverPath:'cover.jpg',
   declaration:edited?'含虚构演绎内容':'',
   partition:edited?'游戏':'知识',
   tags,
@@ -54,16 +56,22 @@ export function countryVideoInfo(draft:PackageDraft,music:{track:string},hasFlow
 }
 export function filmPath(output:string,root=library){
  if(/^country-[A-Z]{3}-[a-f0-9-]{36}\.mp4$/.test(output))return join(EXPORTS,output);
- if(!/^([\p{L}\p{N}_·-]{1,48})-\d{8}-\d{6}-[0-9a-f]{12}\/\1-成片\.mp4$/u.test(output))return;
- return join(root,output);
+ if(/^([\p{L}\p{N}_·-]{1,48})-\d{8}-\d{6}-[0-9a-f]{12}\/\1-成片\.mp4$/u.test(output))return join(root,output);
+ const parts=output.split('/');
+ if(parts.length===2){
+  const [folder,file]=parts;
+  if(folder&&!folder.startsWith('.')&&!folder.includes('\\')&&folder===normalizeVideoTitle(folder)&&file===folder+'.mp4')return join(root,output);
+ }
+ return undefined;
 }
 
 export async function packageFilm(draft:PackageDraft,dir:string,music:{file:string;start:number;track:string},
  scene:unknown,signal:AbortSignal,encode:(stage:string,filename:string)=>Promise<void>,root=library){
- const title=safeName(draft.name);
- const stamp=new Date().toLocaleString('sv-SE',{timeZone:'Asia/Shanghai',hour12:false}).replace(/[-:]/g,'').replace(' ','-');
- const folder=title+'-'+stamp+'-'+randomUUID().slice(-12);
- const filename=title+'-成片.mp4',output=folder+'/'+filename;
+ const hasFlow=Boolean(draft.maxFlow??(scene as {profile?:{maxFlow?:unknown}}|undefined)?.profile?.maxFlow);
+ const form=countryVideoInfo(draft,music,hasFlow);
+ const name=form.title;
+ const folder=name;
+ const filename=name+'.mp4',output=folder+'/'+filename;
  if(!filmPath(output,root))throw Error('成片路径无效');
  await mkdir(root,{recursive:true});
  const stage=await mkdtemp(join(root,'.render-'));
@@ -115,14 +123,13 @@ export async function packageFilm(draft:PackageDraft,dir:string,music:{file:stri
   const audio='配乐'+(/^\.(mp3|m4a|ogg|wav|flac|aac|opus)$/.test(ext)?ext:'.audio');
   await copyFile(music.file,join(stage,audio));
   await writeFile(join(stage,'文案.txt'),text.join('\r\n'));
-  const hasFlow=Boolean(draft.maxFlow??(scene as {profile?:{maxFlow?:unknown}}|undefined)?.profile?.maxFlow);
-  await writeFile(join(stage,'video-info.json'),JSON.stringify(countryVideoInfo(draft,music,hasFlow),null,2));
+  await writeVideoForm(stage,form,name);
   await writeFile(join(stage,'draft.json'),JSON.stringify({...draft,output,audio},null,2));
   await writeFile(join(stage,'scene.json'),JSON.stringify(scene));
-  await generateFilmCovers(stage,signal);
+  await generateFilmCovers(stage,signal,name);
   await encode(stage,filename);
   signal.throwIfAborted();
-  await rename(stage,join(root,folder));
+  await replaceVideoFolder(stage,join(root,name));
   return output;
  }catch(error){
   await rm(stage,{recursive:true,force:true});

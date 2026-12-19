@@ -1,3 +1,5 @@
+import type {VideoKind} from '../../b-code-共享组件/media/contracts/video-form.js';
+
 export const publishCommands={
  accountStatus:'nomos_bilibili_status',
  login:'nomos_bilibili_login',
@@ -77,5 +79,8 @@ export interface ExportFolderSummary {
  fixedPartition:string;
  fixedTags:string[];
  defaultDescription:string;
+ compliant:boolean;
+ issues:string[];
+ kind?:VideoKind;
  published?:BilibiliPublishResult|null;
 }
