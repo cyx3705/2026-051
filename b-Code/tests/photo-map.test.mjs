@@ -220,6 +220,36 @@ test('NOMOS-STUDIO-PHOTO-016 rejects continental land and islands clipped or beh
  assert.deepEqual(select({...view,frame:null}),[[ring]]);
 });
 
+test('NOMOS-STUDIO-PHOTO-074 region boxes follow flat wrap and discard globe envelope corners',async()=>{
+ const {regionBox,appendProvinceEdits}=await moduleFrom('../../b-code-拍照模式/viewer/photo-box.ts');
+ const {GlobeCamera,MERCATOR_WORLD_WIDTH}=await moduleFrom('../../../2026-052-NomosCore/b-code-图引擎/src/globe.ts');
+ const camera={x:MERCATOR_WORLD_WIDTH+5000,y:30000,scale:100};
+ const view={width:1000,height:800,camera,rect:[400,300,600,500],frame:null};
+ const box=regionBox(view);
+ const reference=[];
+ const ring=[[0,30000],[5000,30000],[5000,31000],[0,30000]];
+ appendProvinceEdits(reference,[{level:0},{level:1,geometry:[[ring],[[[0,0],[0,1],[1,1],[0,0]]]]}],box.bounds);
+ assert.deepEqual(reference,[0,30000,5000,30000,5000,30000,5000,31000,5000,31000,0,30000]);
+ assert.deepEqual(box.point,[5000,30000]);
+ assert.deepEqual(box.bounds,[-5000,20000,15000,40000]);
+ assert.throws(()=>regionBox({...view,camera:{...camera,scale:18000}}),/范围过大/);
+ const globe=new GlobeCamera();
+ camera.x=5000;
+ globe.syncFromMercator(camera);
+ globe.bearing=.62;
+ globe.pitch=.4;
+ const frame=globe.frame(1000,800,'off',0);
+ const {bounds,enclosed}=regionBox({...view,frame});
+ const at=(u,v)=>{
+  const {x,y}=globe.unproject(u,v,frame);
+  assert.ok(x>=bounds[0]&&x<=bounds[2]&&y>=bounds[1]&&y<=bounds[3]);
+  return [x,y];
+ };
+ const near=at(405,310),far=at(595,490);
+ assert.ok(enclosed([[near,at(550,320),far,near]]));
+ assert.ok(!enclosed([[near,[bounds[0],bounds[1]],far,near]]));
+});
+
 test('NOMOS-MAP-BORDER-007 photoMap spatial index matches linear last-writer-wins across many edits',async()=>{
  const {photoMap}=await moduleFrom('../../b-code-拍照模式/viewer/photo-map.ts');
  const sq=(x,y,s)=>[[[x,y],[x+s,y],[x+s,y+s],[x,y+s],[x,y]]];

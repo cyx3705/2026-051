@@ -9,7 +9,7 @@ const ctx=(id:string)=>(element(id) as HTMLCanvasElement).getContext('2d',{willR
 const base=ctx('base'), joint=ctx('joint');
 const {width,height}=joint.canvas;
 const places=[[10.2,46.4,1510],[120.25,31.25,740],[-84.4,43.7,1620],[-73.8,42.8,1900]];
-const labels={height:'高度',landscape:'景观',population:'人口',economy:'经济',ethnicity:'民族',
+const labels={height:'高度',landscape:'景观',population:'人口',building:'建筑',economy:'经济',ethnicity:'民族',
   regionFill:'政权场',water:'水系',divides:'分水岭',traffic:'交通',borders:'区域场',cities:'城市',events:'事件'};
 const inputs=Object.entries(labels).map(([key,name])=>{
   const label=document.createElement('label'),box=document.createElement('input');

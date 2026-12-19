@@ -67,16 +67,6 @@
   background:var(--ink);
   box-shadow:0 -2px 0 var(--paper),0 -3px 0 var(--accent);
 }
-.field-legend{color:var(--muted);font-size:12px;line-height:1.65;display:grid;gap:7px}
-.tract-key{display:grid;grid-template-columns:1fr 1fr;gap:0 6px;margin:4px 0}
-.tract-key span{line-height:1;padding-left:6px;border-left:10px solid;margin:3px 0;color:var(--ink)}
-.field-legend b{color:var(--ink);font-weight:600}
-.economy-key{height:8px;margin-top:4px}
-.economy-key+.density-ticks{display:grid;grid-template-columns:repeat(3,1fr)}
-.economy-key+.density-ticks span:nth-child(2){text-align:center}
-.economy-key+.density-ticks span:last-child{text-align:right}
-.density-scale{height:8px;margin:4px 0 0;background:linear-gradient(90deg,#f5ebbf 5%,#f5ab4a 40%,#d93d1f 60%,#590930 82%,#1b052b 100%)}
-.density-ticks{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;font-size:11px}
 .field-readout{position:fixed;z-index:9;pointer-events:none;white-space:pre-line;max-width:300px;padding:8px 12px;line-height:1.65;background:var(--paper);color:var(--ink)}
 .field-readout[hidden]{display:none}
 #mapToolsContent [hidden]{display:none!important}

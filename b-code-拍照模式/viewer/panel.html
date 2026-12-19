@@ -9,8 +9,9 @@
     <button type="button" data-photo-merge="1" aria-pressed="false">省并入</button>
     <button type="button" data-photo-merge="2" aria-pressed="false">县并入</button>
     <button type="button" data-photo-merge="0" aria-pressed="false">全国并入</button>
-    <button type="button" data-photo-merge="islands" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="13" height="13" rx="1" stroke-dasharray="3 2"/><path d="M4 10 6 6l2 1 1 3Zm6-5 2 2-1 1Z" fill="currentColor" stroke="none"/></svg>框选岛屿</button>
     <button type="button" data-photo-new aria-expanded="false" aria-controls="photoNewCountry">新建国家</button>
+    <button type="button" data-photo-merge="regions" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="13" height="13" rx="1" stroke-dasharray="3 2"/><path d="M4 6 8 4l4 2v5l-5 1-3-2ZM8 4 7 8l5 3M7 8l-3 2"/></svg>框选区域</button>
+    <button type="button" data-photo-merge="islands" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="13" height="13" rx="1" stroke-dasharray="3 2"/><path d="M4 10 6 6l2 1 1 3Zm6-5 2 2-1 1Z" fill="currentColor" stroke="none"/></svg>框选岛屿</button>
    </div>
    <div id="photoNewCountry" data-photo-new-country hidden>
     <label>国家名称<input data-photo-name type="text" maxlength="48" autocomplete="off"></label>
@@ -21,6 +22,12 @@
    <button type="submit" disabled>导出全境 PNG</button>
    <button type="button" data-photo-viewport disabled title="按窗口尺寸保存地图，保留当前视角，不含面板和标题">导出当前视野</button>
    <button type="button" data-photo-undo disabled>撤销调整</button>
+   <div class="photo-actions">
+    <button type="button" data-photo-save>保存选区副本</button>
+    <button type="button" data-photo-restore disabled>读取选区</button>
+   </div>
+   <label>本机选区<select data-photo-saved aria-label="本机选区"><option value="">暂无缓存</option></select></label>
+   <p data-photo-cache role="status"></p>
    <div class="photo-film">
     <button type="button" data-film-share disabled>将选区交给 AI</button>
     <input data-film-selection readonly hidden aria-label="AI 视频选区编号" title="点击选中后复制给 AI">

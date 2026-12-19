@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cp,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdtemp,readFile,realpath,rm,writeFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,join,relative,resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -13,11 +13,14 @@ import {ensureHostHandle} from '../../../2026-052-NomosCore/b-code-图引擎/dis
 // snapshot-only requests after edits, so polling cannot force a rebuild.
 test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap',{timeout:210000},async t=>{
  const temp=await mkdtemp(join(tmpdir(),'nomos-workspace-'));
+ const cache=process.platform==='win32'&&await stat('F:/').catch(()=>null)?await mkdtemp('F:/nomos-photo-test-'):undefined;
+ if(cache)process.env.NOMOS_SELECTION_CACHE=cache;
  const modules=join(temp,'2026-051-NomosModules'),engine=join(temp,'2026-052-NomosCore');
  let host,browser;
  t.after(async()=>{
   await browser?.close();
   await host?.close();
+  if(cache&&/^F:\/nomos-photo-test-[a-zA-Z0-9]+$/.test(cache))await rm(cache,{recursive:true,force:true,maxRetries:8});
   await rm(temp,{recursive:true,force:true,maxRetries:8,retryDelay:250});
  });
  const dataDir=await realpath(process.env.NOMOS_DATA_DIR||join(core,'b-Data'));
@@ -174,6 +177,101 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
  await count('.resize-handle',8);
  assert.ok(await page.evaluate(()=>window.testMode===window.nomosMode&&window.testMap===window.nomosMap));
  t.diagnostic('individual UI components and group restored without remounting map or mode');
+ // DATA-065. The toolbar must drive the same renderer as the population layer.
+ const building=page.locator('#mapToolsContent button[aria-label="建筑场"]');
+ await building.waitFor({state:'attached'});
+ if(await building.isEnabled()){
+  const resources=new Set();
+  const watch=request=>resources.add(new URL(request.url()).pathname);
+  page.on('request',watch);
+  if(await building.getAttribute('aria-pressed')!=='true')await building.evaluate(b=>b.click());
+  await page.waitForFunction(()=>window.nomosMap.renderer.state.buildingOverlay);
+  const count=await page.locator('canvas').count();
+  await page.evaluate(()=>{
+   const map=window.nomosMap,rad=Math.PI/180,r=6378137;
+   map.setView({projection:'flat',camera:{x:13.405*rad*r,y:Math.asinh(Math.tan(52.52*rad))*r,scale:90},
+     layers:{economy:true,population:true,building:true}});
+  });
+  await page.waitForFunction(()=>{
+   const d=window.nomosMap.renderer.gpu.demographics;
+   return d.sample('population',13.405,52.52)?.seconds===3&&d.sample('building',13.405,52.52)?.seconds===3.2958984375;
+  });
+  assert.equal(await page.evaluate(()=>window.nomosMap.renderer.gpu.gl.getError()),0);
+  assert.equal(await page.locator('canvas').count(),count);
+  assert.ok(!resources.has('/api/map/grid'));
+  for(const field of ['building','population']){
+   assert.ok([...resources].some(p=>p.startsWith('/_engine/fields/'+field+'/detail/')&&p.endsWith('.f32.gz')));
+  }
+  page.off('request',watch);
+  await building.evaluate(b=>b.click());
+  await page.waitForFunction(()=>!window.nomosMap.renderer.state.buildingOverlay);
+  t.diagnostic('DATA-065 population and building share the terrain renderer and native detail path');
+ }
+ // NOMOS-STUDIO-PHOTO-074. Exercise a whole landlocked enclave in the real editor.
+ const photo=await browser.newPage({viewport:{width:1360,height:826}});
+ photo.on('pageerror',e=>errors.push(e.message));
+ await photo.goto(host.url+'/?mode=country-photo',{waitUntil:'domcontentloaded'});
+ await photo.locator('[data-photo-new]:enabled').click();
+ await photo.locator('[data-photo-name]').fill('框选校验');
+ await photo.locator('[data-photo-create]').click();
+ await photo.locator('[data-photo-merge=regions]').click();
+ await photo.evaluate(()=>{
+  const x=12.45*Math.PI/180*6378137,y=6378137*Math.asinh(Math.tan(43.94*Math.PI/180));
+  window.nomosMap.setView({projection:'flat',camera:{x,y,scale:75}});
+ });
+ const undo=photo.locator('[data-photo-undo]');
+ for(const cancel of [true,false]){
+  await photo.mouse.move(853,566);
+  await photo.mouse.down({button:'right'});
+  await photo.mouse.move(507,260,{steps:3});
+  await photo.locator('.photo-selection-box').waitFor();
+  if(cancel)await photo.keyboard.press('Escape');
+  await photo.mouse.up({button:'right'});
+  if(cancel)assert.ok(await undo.isDisabled());
+ }
+ await photo.locator('[data-photo-undo]:enabled').waitFor();
+ assert.match(await photo.locator('[data-photo-status]').innerText(),/陆地区域并入/);
+ assert.ok(await photo.evaluate(()=>{
+  const {camera,state}=window.nomosMap.renderer;
+  return state.countryPaintMap.ownerAt(camera.x,camera.y,'SMR').startsWith('photo-');
+ }));
+ if(cache){
+  const cached=photo.locator('[data-photo-saved]');
+  await cached.locator('option').filter({hasText:'1 次'}).waitFor({state:'attached'});
+  await photo.locator('[data-photo-save]').click();
+  await cached.locator('option').filter({hasText:'副本'}).waitFor({state:'attached'});
+  const copy=await cached.inputValue();
+  await undo.click();
+  await cached.locator('option').filter({hasText:'0 次'}).waitFor({state:'attached'});
+  await cached.selectOption(copy);
+  await photo.locator('[data-photo-restore]').click();
+  await photo.locator('[data-photo-undo]:enabled').waitFor();
+  assert.ok(await photo.evaluate(()=>{
+   const {camera,state}=window.nomosMap.renderer;
+   return state.countryPaintMap.ownerAt(camera.x,camera.y,'SMR').startsWith('photo-');
+  }));
+  t.diagnostic('PHOTO-075 F drive autosave, independent copy and restore passed');
+  const far=[];
+  const watch=req=>{
+   const url=new URL(req.url());
+   if(url.pathname==='/_engine/vectors/window'&&url.searchParams.get('kind')==='regions'&&!url.searchParams.has('closureLevel'))far.push(url.searchParams);
+  };
+  photo.on('request',watch);
+  await photo.evaluate(async()=>{
+   const map=window.nomosMap;
+   map.setView({camera:{...map.getView().camera,scale:6000},layers:{borders:true,regionFill:true}});
+   await map.renderer.refresh(true);
+  });
+  photo.off('request',watch);
+  assert.ok(far.some(q=>Number(q.get('scale'))>=2400));
+  assert.ok(far.every(q=>!q.has('editWest')&&!q.has('editCells')));
+  t.diagnostic('BORDER-008 settled overview omits exact edit masks');
+ }
+ await undo.click();
+ assert.ok(await undo.isDisabled());
+ assert.ok(await photo.evaluate(()=>!window.nomosMap.renderer.state.countryPaintMap));
+ await photo.close();
+ t.diagnostic('PHOTO-074 land box, Esc and batch undo passed');
  const last=await get('/health');
  assert.equal(last.pid,first.pid);
  assert.equal(last.instance,first.instance);

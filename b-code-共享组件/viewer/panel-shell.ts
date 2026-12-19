@@ -20,7 +20,7 @@ export function mount({map,signal,render,snapshot,execute,action,settingsChanged
   const patch:Partial<ViewerSnapshot>={};
   if(mask&cameraDirty)Object.assign(patch,{camera:value.camera,cameraInteracting:value.cameraInteracting});
   if(mask&settingsDirty)Object.assign(patch,{settings:value.settings,calendarDate:value.calendarDate,gpu:value.gpu,
-    blend:value.blend,populationAvailable:value.populationAvailable,ethnicityAvailable:value.ethnicityAvailable,
+    blend:value.blend,populationAvailable:value.populationAvailable,buildingAvailable:value.buildingAvailable,ethnicityAvailable:value.ethnicityAvailable,
     timelineLocked:value.timelineLocked,historicalRegions:value.historicalRegions,predictions:value.predictions,waterOverlayAvailable:value.waterOverlayAvailable});
   if(mask&textDirty)patch.text=value.text;
   if(mask&modeDirty)patch.pages=value.pages;

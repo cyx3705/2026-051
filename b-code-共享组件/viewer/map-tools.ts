@@ -1,5 +1,4 @@
 import {viewPresets} from '../contracts/view-presets.js';
-import {economyStops} from '../map/print-style.js';
 import {controls} from '../contracts/viewer-controls.js';
 import {controlWidget} from '../ui/control-widget.js';
 import {MAP_OVERLAY_KEYS,TERRAIN_DETAIL_KEYS,overlayDisabled} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
@@ -17,6 +16,7 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
  const root=document.getElementById('mapToolsContent')!,tabs=document.createElement('nav');tabs.className='map-tool-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','地图工具栏目');root.append(tabs);
  // Inline SVGs keep layer icons consistent without platform emoji/fonts.
  const icons:Record<string,string>={background:'M3 5h18v14H3z M3 14l5-5 5 6 4-4 4 4',landscape:'M2 19l7-13 5 8 3-5 5 10z',height:'M3 18l6-12 4 8 3-5 5 9 M7 18h10',economy:'M4 20h16 M6 16v-4 M10 16v-8 M14 16v-6 M18 16v-11 M5 10l5-4 4 2 5-5',divides:'M4 4c15 0-9 8 6 8s-4 8 10 8',events:'M3 12c0-10 18-10 18 0s-18 10-18 0 M7 12c0-5 10-5 10 0s-10 5-10 0',cities:'M4 20V9h6v11 M10 20V4h6v16 M16 20v-9h4v9 M2 20h20',borders:'M3 20l5-16 8 16 5-16 M4 12h16',coastline:'M9 2c-8 8 10 12 0 20 M15 7h6 M15 12h5 M15 17h6',rivers:'M7 2c-9 8 17 9 3 20 M21 3c-8 1-2 7-8 8',contourDetail:'M3 18l4-7 3 3 3-11 3 10 3-4 3 9',grid:'M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18',roi:'M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 7h10v10H7z'};
+ icons.buildingOverlay='M3 21V8h7v13M10 21V3h11v18M1 21h22M6 12h1m-1 4h1m6-9h2m2 0h1m-5 4h2m2 0h1m-5 4h2m2 0h1';
  icons.waterOverlay=icons.rivers;
  icons.heightOverlay=icons.height;
  icons.landscapeOverlay=icons.landscape;
@@ -34,22 +34,6 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
  const status=document.createElement('p');status.className='map-tools-error';status.setAttribute('role','status');
  async function run(command:PanelCommand){try{status.textContent='';await execute(command);refresh();}catch(error){status.textContent=(error as Error).message;refresh();}}
  const groups:[string,(keyof ViewerSettings)[]][]=[['图层与显示',[...MAP_OVERLAY_KEYS,'displayQuality']],['球体与视图',['projection','globeLighting','globeAtmosphere','globePitch','sunLon',...TERRAIN_DETAIL_KEYS,'grid']]];
- const legend=document.createElement('div');
- legend.className='field-legend';legend.hidden=true;
- legend.innerHTML='<div><b>人口密度</b>　2025 · GHS-POP　人/km²<div class="density-scale"></div><div class="density-ticks"><span>0</span><span>10</span><span>100</span><span>千</span><span>万</span><span>10万+</span></div></div><div><div class="ethnic-world"><b>民族分布</b>　GeoEPR 2023 · HEG 2020<br>悬停查看来源。全国分布不代表当地多数。<br>ETH Zürich · CC BY-NC-SA 4.0</div><div class="ethnic-us" hidden><b>美国普查小区</b>　U.S. Census Bureau · 2020<br>颜色表示人数最多的类别，灰色为并列。<div class="tract-key"></div>西语裔单列，其余各类均为非西语裔。</div></div><div>图例为原色，叠加后颜色随底图和强度变化。</div>';
- const economyKey=document.createElement('div');
- economyKey.innerHTML='<b>2023 GDP 密度</b>　2015 年不变美元/km²';
- const scale=document.createElement('div'), ticks=document.createElement('div');
- scale.className='economy-key';
- scale.style.background='linear-gradient(90deg,'+economyStops.map(stop=>stop.color).join(',')+')';
- ticks.className='density-ticks';
- for(const {density} of economyStops){
-  const tick=document.createElement('span');
-  tick.textContent=density>=1e8?density/1e8+'亿以上':density/1e4+'万';
-  ticks.append(tick);
- }
- economyKey.append(scale,ticks);
- legend.insertBefore(economyKey,legend.lastElementChild);
  const panels:HTMLElement[]=[],buttons:HTMLButtonElement[]=[];
  function activate(index:number){if(index!==0)speedMenu.hidePopover();panels.forEach((p,i)=>p.hidden=i!==index);buttons.forEach((b,i)=>{b.setAttribute('aria-selected',String(i===index));b.tabIndex=i===index?0:-1;});}
 
@@ -183,13 +167,13 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
    bindings.push({key,widget});
    if(index===0&&descriptor.kind==='check'){
     widget.element.querySelector('.control-title')?.remove();
-    widget.element.querySelectorAll<HTMLButtonElement>('button').forEach(button=>iconButton(button,key,descriptor.label));
+    widget.element.querySelectorAll<HTMLButtonElement>('button').forEach(button=>{iconButton(button,key,descriptor.label);if(descriptor.help)button.title=descriptor.label+' · '+descriptor.help;});
+    if(key==='ethnicityOverlay')widget.element.title='GeoEPR 2023 · HEG 2020 © ETH Zürich · CC BY-NC-SA 4.0 · 美国人口普查局 2020';
     overlayMatrix!.append(widget.element);
    }else if(index===0&&descriptor.kind==='range'){
     sliderWrap!.append(widget.element);
    }else if(descriptor.kind==='check')toggles.append(widget.element);else{if(toggles.childElementCount&&!toggles.parentNode)group.append(toggles);group.append(widget.element);}
   }
-  if(index===0)group.append(legend);
   if(sliderWrap?.childElementCount)group.append(sliderWrap);
   if(index===0){
    const timelineBox=document.createElement('div');timelineBox.className='region-timeline-box';timelineBox.setAttribute('aria-label','地图时间轴');
@@ -290,10 +274,6 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
   const s=snapshot(),isGlobe=s.settings.projection==='globe'&&s.gpu;
  for(const {key,widget} of bindings){
   widget.sync(s.settings[key],overlayDisabled(key,s)||(!s.gpu&&TERRAIN_DETAIL_KEYS.some(detail=>detail===key))||(!s.gpu&&['projection','globeLighting','globeAtmosphere','globePitch','sunLon'].includes(key))||(!isGlobe&&['globeLighting','globeAtmosphere','globePitch','sunLon'].includes(key))||(isGlobe&&key==='sunLon'&&s.settings.globeLighting!=='solar'));}
-  economyKey.hidden=!s.settings.economyOverlay;
-  legend.hidden=economyKey.hidden&&!s.settings.populationOverlay&&!s.settings.ethnicityOverlay;
-  (legend.children[0] as HTMLElement).hidden=!s.settings.populationOverlay;
-  (legend.children[1] as HTMLElement).hidden=!s.settings.ethnicityOverlay;
   const rb=timelineBounds(s),tlDisabled=rb.disabled,maxY=rb.maxY;
   if(tlDisabled){stop();queued=null;speedMenu.hidePopover();}
   const target=playing?undefined:(queued??seeking)?.month;

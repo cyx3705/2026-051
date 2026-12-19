@@ -10,10 +10,9 @@
 #photoPanel [type=submit]{margin-top:10px;background:var(--active-bg);color:var(--active-fg)}
 #photoPanel [type=submit]:disabled{opacity:.5;cursor:default}
 #photoPanel .photo-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:8px}
-#photoPanel .photo-actions [data-photo-new]{grid-column:1/-1}
-#photoPanel [data-photo-merge="islands"] svg{vertical-align:-2px;margin-right:5px}
-#map.photo-island-tool{cursor:crosshair}
-.photo-island-box{position:fixed;z-index:3;pointer-events:none;border:1px solid #fff6d6;outline:1px solid #473e2c;background:rgba(255,221,135,.18);box-shadow:inset 0 0 0 1px rgba(69,54,22,.45)}
+#photoPanel [data-photo-merge] svg{vertical-align:-2px;margin-right:5px}
+#map.photo-box-tool{cursor:crosshair}
+.photo-selection-box{position:fixed;z-index:3;pointer-events:none;border:1px solid #fff6d6;outline:1px solid #473e2c;background:rgba(255,221,135,.18);box-shadow:inset 0 0 0 1px rgba(69,54,22,.45)}
 #photoPanel .photo-actions [aria-pressed="true"]{background:var(--active-bg);color:var(--active-fg)}
 #photoPanel [data-photo-new-country]{margin-top:7px}
 #photoPanel [data-photo-draft-list][hidden]{display:none}

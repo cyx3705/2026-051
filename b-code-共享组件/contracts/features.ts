@@ -8,7 +8,7 @@ type Feature={
  worker?:string;
  assets?:string[];
  keys:string[];
- overlays?:readonly ('populationOverlay'|'ethnicityOverlay')[];
+ overlays?:readonly ('populationOverlay'|'buildingOverlay'|'ethnicityOverlay')[];
 };
 export const features:Feature[]=[
  {id:'commands',label:'命令调度',viewer:'viewer/commands.ts',keys:[]},
@@ -21,7 +21,7 @@ export const features:Feature[]=[
  {id:'river-labels',label:'河流标注',worker:'map/river-label-worker.ts',viewer:'viewer/modules/river-labels.ts',keys:[]},
  {id:'events',label:'历史事件',viewer:'viewer/modules/events.ts',keys:['eventsOverlay']},
  {id:'map-fields',label:'政权与历史区划',viewer:'viewer/modules/fields.ts',keys:['regionFill']},
- {...demographicOwner,label:'人口与民族专题',viewer:'viewer/demographic-layers.ts',keys:['populationOverlay','ethnicityOverlay']},
+ {...demographicOwner,label:'人口、建筑与民族专题',viewer:'viewer/demographic-layers.ts',keys:[...demographicOwner.overlays]},
  {id:'hud',label:'地图角标与日期',viewer:'viewer/modules/hud.ts',keys:[]},
  {id:'map-tools',label:'地图工具栏',viewer:'viewer/map-tools.ts',keys:[]},
  {id:'style',label:'画面风格',panel:'ui/style-module.ts',keys:['mapStyle','paperLightness','saturation','contrast']},

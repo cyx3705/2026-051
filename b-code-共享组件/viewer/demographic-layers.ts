@@ -1,6 +1,6 @@
 import {UsTracts} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
-import {densityAt,distributionAt,type Settlement} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import {distributionAt,type Settlement} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {DEG,RAD,lonLatToMercator,mercatorToLonLat} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {settlementName as label} from '../map/settlement-names.js';
 
@@ -29,7 +29,7 @@ export function attachDemographicLayers(map:NomosMap,signal?:AbortSignal){
  viewport.addEventListener('wheel',hide,{passive:true,signal});
  viewport.addEventListener('pointermove',async e=>{
   const move=++version;
-  if(e.buttons||(!state.populationOverlay&&!state.ethnicityOverlay))return hide();
+  if(e.buttons||(!state.populationOverlay&&!state.buildingOverlay&&!state.ethnicityOverlay))return hide();
   const point=map.unproject([e.clientX,e.clientY]);
   if(!point)return hide();
   const ll=mercatorToLonLat(...point),lon=ll.lon*RAD,lat=ll.lat*RAD;
@@ -62,12 +62,17 @@ export function attachDemographicLayers(map:NomosMap,signal?:AbortSignal){
       hits[0].kind==='heg'?'欧洲族群分布 · HEG 2020':'区域聚居 · GeoEPR 2023');
    }
   }
-  if(state.populationOverlay&&data.density){
-   const cell=data.population.sample(lon,lat);
-   const d=cell?.density??densityAt(data.density,lon,lat);
+  const building=state.buildingOverlay&&data.sample('building',lon,lat);
+  if(building){
+   lines.push('已绘建筑占地率  '+(100*building.density).toFixed(2)+'%',
+    '2026 · OSM · '+(building.seconds?building.seconds.toFixed(3)+' 角秒':'全球概览'));
+  }
+  const cell=state.populationOverlay&&data.sample('population',lon,lat);
+  if(cell){
+   const d=cell.density;
    const density=d===0?'0':d<1?'< 1':d>99999&&cell?.seconds!==3?'≥ 100,000':'约 '+Math.round(d).toLocaleString('zh-CN');
    lines.push('人口密度  '+density+' 人/km²');
-   lines.push(cell?'2025 · GHS-POP · '+cell.seconds+' 角秒':'2025 · GHS-POP · 全球概览');
+   lines.push(cell.seconds?'2025 · GHS-POP · '+cell.seconds+' 角秒':'2025 · GHS-POP · 全球概览');
   }
   if(!lines.length)return hide();
   tip.textContent=lines.join('\n');tip.hidden=false;
@@ -80,20 +85,6 @@ export function attachDemographicLayers(map:NomosMap,signal?:AbortSignal){
  const remove=map.registerLayer('annotations',({ctx,project,camera,width,height,state:frame})=>{
   if(frame.exportMode||!frame.ethnicityOverlay||!data.regions)return;
   const us=data.usCensus;
-  const worldKey=document.querySelector<HTMLElement>('.ethnic-world'),usKey=document.querySelector<HTMLElement>('.ethnic-us');
-  if(us&&worldKey&&usKey){
-   const centre=map.unproject([width/2,height/2]);
-   const ll=centre&&mercatorToLonLat(...centre);
-   const show=!!(ll&&inUs(ll.lon*RAD,ll.lat*RAD));
-   if(show&&usKey.hidden){
-    const key=usKey.querySelector('.tract-key')!;
-    if(!key.children.length)us.groups.forEach((name,i)=>{
-     const s=document.createElement('span');s.style.borderColor=us.colors[i];s.textContent=name;key.append(s);
-    });
-    void loadUs();
-   }
-   if(usKey.hidden===show){usKey.hidden=!show;worldKey.hidden=show;}
-  }
   if(previous!==data.regions){
    previous=data.regions;
    const anchors:Settlement[]=[];

@@ -79,7 +79,7 @@ export async function createExtensions(createMap:typeof createNomosMap,currentSi
  function snapshot():ViewerSnapshot{
   return {settings:Object.fromEntries(keys.map(k=>[k,state[k]])) as unknown as ViewerSnapshot['settings'],camera:{...camera},calendarDate:state.historyDate,
    blend:state.blend,cameraInteracting:!!state.drag,gpu:!!gpu,waterOverlayAvailable:!!catalog?.fields.water,
-   populationAvailable:!!catalog?.fields.population,ethnicityAvailable:!!catalog?.fields.ethnicity,busy:false,
+   populationAvailable:!!catalog?.fields.population,buildingAvailable:!!catalog?.fields.building,ethnicityAvailable:!!catalog?.fields.ethnicity,busy:false,
    historicalRegions:historicalRegionsCatalog,timelineLocked:locked,text,pages:[...pages.values()],
    predictions:catalog?.fields.terrainPrediction??[]};
  }

@@ -765,7 +765,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    globe.bearing=shot.bearing*DEG;
    const frame=await map.renderFrame({...view,globeLighting:diplomatic||layers.ethnicity||layers.population?'studio':view.globeLighting,camera:shot.camera,globePitch:shot.pitch,
     layers});
-   if(layers.population&&!gpu.demographics.density)throw Error('未载入人口密度场');
+   for(const field of ['population','building'] as const)if(layers[field]&&!gpu.demographics.sample(field,0,0))throw Error('未载入专题场 '+field);
    if(layers.ethnicity&&!gpu.demographics.regions)throw Error('未载入民族分布场');
    if(layers.ethnicity&&scene.usCensus&&!gpu.demographics.usCensus)throw Error('未载入美国普查小区地图');
    if(!gpu.globalReady||gpu.error||gpu.paletteError||gpu.gl.isContextLost())throw Error(gpu.error||gpu.paletteError||'地图渲染未就绪');

@@ -1,15 +1,8 @@
-import {EARTH_R,GlobeCamera,MERCATOR_WORLD_WIDTH,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {EARTH_R,GlobeCamera,MERCATOR_WORLD_WIDTH} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {BoundsIndex} from '../../../2026-052-NomosCore/b-code-图引擎/src/spatial-index.js';
-import type {Bounds,Camera,Point} from '../../b-code-共享组件/media/src/engine-types.js';
+import type {Bounds,Point} from '../../b-code-共享组件/media/src/engine-types.js';
 import type {PhotoPolygons} from '../contracts/country-photo.js';
-
-export interface IslandBox {
- rect:Bounds;
- camera:Camera;
- width:number;
- height:number;
- frame:GlobeFrame|null;
-}
+import type {PhotoBox} from './photo-box.js';
 
 interface Ring {
  start:number;
@@ -70,7 +63,7 @@ export function islandSelector(buffer:ArrayBuffer){
   return ring;
  }
  const globe=new GlobeCamera();
- return ({rect:[left,top,right,bottom],camera,width,height,frame}:IslandBox):PhotoPolygons=>{
+ return ({rect:[left,top,right,bottom],camera,width,height,frame}:PhotoBox):PhotoPolygons=>{
   const selected=new Map<Ring,Point[][]>();
   const holes:[Ring,Ring][]=[];
   function enclosed(r:Ring){

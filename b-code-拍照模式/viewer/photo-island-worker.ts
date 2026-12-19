@@ -1,7 +1,8 @@
-import {islandSelector,type IslandBox} from './photo-islands.js';
+import type {PhotoBox} from './photo-box.js';
+import {islandSelector} from './photo-islands.js';
 
 let source:Promise<ReturnType<typeof islandSelector>>|undefined;
-self.onmessage=async({data}:{data:{id:number;box?:IslandBox}})=>{
+self.onmessage=async({data}:{data:{id:number;box?:PhotoBox}})=>{
  try{
   source??=fetch('/_engine/water/coast.bin').then(async response=>{
    if(!response.ok)throw Error();

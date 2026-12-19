@@ -6,6 +6,7 @@ export const DEFAULT_LAYERS: Required<MapLayerFlags> = {
   landscape: true,
   economy: false,
   population: false,
+  building: false,
   ethnicity: false,
   water: true,
   borders: true,

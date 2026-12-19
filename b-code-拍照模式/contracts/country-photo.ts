@@ -34,6 +34,11 @@ export function photoAppearance(value:unknown):PhotoAppearance{
 }
 
 export const countryPhotoEndpoint='/country-photo';
+export const photoSelectionEndpoint=countryPhotoEndpoint+'/video/selection';
+export interface SelectionInfo {selection:string;date?:string;name:string;updated:number;count:number;draft:boolean}
+export interface SavedSelection {
+ country:string;date?:string;size:string;customCountries:PhotoCustomCountry[];edits:PhotoEdit[];displayQuality?:number;
+}
 export const countryPhotoAreasEndpoint=countryPhotoEndpoint+'/areas';
 
 // Core can carry an explicit calendar date for the modern baseline.

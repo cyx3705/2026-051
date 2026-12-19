@@ -12,6 +12,7 @@ export const controls:Control[]=[
  {key:'heightOverlay',label:'高度场',kind:'check'},
  {key:'landscapeOverlay',label:'景观场',kind:'check'},
  {key:'economyOverlay',label:'经济场 · 2023 GDP',kind:'check'},
+ {key:'buildingOverlay',label:'建筑场',kind:'check',help:'2026 年已绘建筑占地率，约 100 米，空白可能是漏绘 · © OpenStreetMap contributors · ODbL'},
  {key:'populationOverlay',label:'人口场',kind:'check',help:'2025 年人口密度估算，单位为人/平方公里'},
  {key:'ethnicityOverlay',label:'民族场',kind:'check',help:'GeoEPR 2023 区域与全国分布、HEG 2020 欧洲族群分布，范围可重叠'},
  {key:'dividesOverlay',label:'分水岭',kind:'check'},

@@ -5,7 +5,8 @@ import {filmBusy,filmTool,callFilmTool,cancelFilmJobs,saveFilmSelection} from '.
 import {photoCitiesPath} from '../contracts/photo-capitals.js';
 import {photoCityCatalog} from './photo-capitals.js';
 import {photoTools as photoNames} from '../../b-code-共享组件/media/contracts/studio-tools.js';
-import {countryPhotoSizes} from '../contracts/country-photo.js';
+import {listSelections,readSelection,writeSelection} from './selection-store.js';
+import {countryPhotoSizes,photoSelectionEndpoint} from '../contracts/country-photo.js';
 import type {HostTool} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/host-tools.js';
 import {videoPath} from '../contracts/photo-video.js';
 import {createReadStream} from 'node:fs';
@@ -48,7 +49,17 @@ export const activate:ActivateModule=({origin:url,id,signal})=>{
     return transfers.run(async()=>{
  try{
     const path=u.pathname;
-    if(req.method==='POST'&&path===videoPath+'/selection'){
+    if(path===photoSelectionEndpoint&&req.method==='GET'){
+      res.setHeader('Cache-Control','no-store');
+      const id=u.searchParams.get('id');
+      json(res,200,id?await readSelection(id):await listSelections());
+      return;
+    }
+    if(req.method==='POST'&&path===photoSelectionEndpoint){
+      if(u.searchParams.has('draft')){
+        const {input,update}=await body(req,64*1024*1024);
+        json(res,200,await writeSelection(input,update));return;
+      }
       const result=await pictures.selection(await body(req,64*1024*1024));
       if(result===null){res.writeHead(202);res.end();}else json(res,200,result);
       return;

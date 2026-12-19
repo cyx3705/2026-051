@@ -4,7 +4,7 @@ import {mountCountryPhoto} from './country-photo.js';
 import {viewportPng} from './photo-viewport.js';
 import {renderPhotoCanvas} from './photo-canvas.js';
 import type {PhotoPlan} from '../src/photo-plan.js';
-import {islandTool} from './photo-island-tool.js';
+import {photoBoxTool} from './photo-box-tool.js';
 import {photoMap} from './photo-map.js';
 import {loadPhotoCities,applyPhotoCities} from './photo-capitals.js';
 import {photoSnapshotDate,type PhotoEdit} from '../contracts/country-photo.js';
@@ -72,9 +72,9 @@ export async function mount(ctx:NomosModeContext){
   if(!signal.aborted&&day===currentDay()){roster=cities;lastEdits=undefined;}
   return day?{date:day,countries:countries.map(({id,name})=>({id,name:aliases?.[id]||name||id}))}:{};
  }
- let updateIslands:(()=>void)|undefined;
+ let updateBoxTool:(()=>void)|undefined;
  function draw(){
-  updateIslands?.();
+  updateBoxTool?.();
   if(roster&&photoMode?.active&&lastEdits!==photoMode.edits){
    applyPhotoCities(map,roster,photoMode.edits);
    lastEdits=photoMode.edits;
@@ -163,7 +163,7 @@ export async function mount(ctx:NomosModeContext){
   return {png,width,height};
  });
 
- updateIslands=islandTool(ctx,photoMode);
+ updateBoxTool=photoBoxTool(ctx,photoMode);
  panel.querySelector<HTMLButtonElement>('[data-photo-close]')!.onclick=()=>hostControls.close();
  const click=map.on('click',async({x,y})=>{
   x=wrapLon(x/EARTH_R)*EARTH_R;
@@ -178,6 +178,7 @@ export async function mount(ctx:NomosModeContext){
  let date=currentDay();
  const remove=map.prepareFrame(frame=>{
   if(date!==currentDay()){
+   if(photoMode.boxPending)photoMode.cancelBox();
    date=currentDay();
    const requested=date;
    void snapshot().then(value=>{if(!signal.aborted&&requested===currentDay())photoMode.updateSnapshot(value);})

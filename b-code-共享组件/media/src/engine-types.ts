@@ -104,7 +104,7 @@ export interface CountryDirectoryEntry {
 
 export const MAP_OVERLAY_KEYS=[
  'heightOverlay','landscapeOverlay','economyOverlay','boundaryOverlay',
- 'frontfieldOverlay','trafficOverlay','populationOverlay','ethnicityOverlay','dividesOverlay','cities','borders','regionFill','waterOverlay','eventOverlay',
+ 'frontfieldOverlay','trafficOverlay','populationOverlay','buildingOverlay','ethnicityOverlay','dividesOverlay','cities','borders','regionFill','waterOverlay','eventOverlay',
 ] as const;
 
 export const DEFAULT_TERRAIN_LAYERS={heightOverlay:true,landscapeOverlay:true} as const;

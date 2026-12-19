@@ -5,6 +5,7 @@ import {coverFiles} from './film-cover.js';
 import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
+import {readSelection,writeSelection} from './selection-store.js';
 import {parseCountryPhotoRequest} from '../contracts/country-photo.js';
 import {filmPath,packageFilm} from './film-package.js';
 import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,divisionMarkerTopic,authorNote,nextRound,minChars,maxChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
@@ -225,9 +226,7 @@ export async function flagImage(flag:FilmScript['flag']){
 export async function saveFilmSelection(input:unknown){
  const selection=parseCountryPhotoRequest(input);
  if(selection.date)throw Error('请切回 2000 年基准地图');
- const id=randomUUID();
- await mkdir(root,{recursive:true});
- await save(join(root,id+'.selection.json'),input);
+ const {selection:id}=await writeSelection(input);
  return {selection:id};
 }
 function startJob(id:string,state:Job['state'],work:(job:Job)=>Promise<void>){
@@ -244,7 +243,8 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
  if(action==='start'){
   if(occupied||filmBusy())throw Error('已有出图或导出任务');
   if(Boolean(a.selection)===Boolean(a.country))throw Error('请传入 country 或 selection 其中一项');
-  const input=a.selection?await load(join(root,identifier(a.selection)+'.selection.json')):
+  const legacy=a.selection?join(root,identifier(a.selection)+'.selection.json'):'';
+  const input=a.selection?(existsSync(legacy)?await load(legacy):await readSelection(identifier(a.selection))):
    {country:a.country,size:'standard',displayQuality:a.displayQuality};
   const selection=parseCountryPhotoRequest(input);
   if(selection.date)throw Error('暂不支持历史日期');

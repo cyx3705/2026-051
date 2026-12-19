@@ -4,7 +4,7 @@ import {controls} from '../contracts/viewer-controls.js';
 
 type Key=keyof typeof overlayFields;
 const sections:[string,Key[]][]=[
- ['地表配色',['heightOverlay','landscapeOverlay','populationOverlay','economyOverlay','ethnicityOverlay']],
+ ['地表配色',['heightOverlay','landscapeOverlay','populationOverlay','buildingOverlay','economyOverlay','ethnicityOverlay']],
  ['水文与交通',['waterOverlay','dividesOverlay','trafficOverlay']],
  ['政权、区域与标注',['regionFill','borders','cities','eventsOverlay']],
 ];
@@ -40,7 +40,7 @@ export function createBlendControls(panel:HTMLElement,run:(command:PanelCommand)
    row.className='blend-row';
    const label=document.createElement('label'),toggle=document.createElement('input');
    toggle.type='checkbox';
-   toggle.onchange=()=>run({kind:'setting',key,value:toggle.checked});
+   toggle.onchange=()=>run({kind:'setting',key,value:toggle.checked} as PanelCommand);
    label.append(toggle,name);
    const slider=document.createElement('input');
    slider.type='range';
