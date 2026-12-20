@@ -187,7 +187,7 @@ export function parseHistoricalTimeline(value:unknown):HistoricalTimeline{
  if(!Array.isArray(viewBounds)||viewBounds.length!==4||!viewBounds.every(Number.isFinite))throw Error('镜头范围须为西、南、东、北经纬度');
  const [west,south,east,north]=viewBounds;
  if(west<-180||east>180||south<-84||north>84||west>=east||south>=north||east-west>160)throw Error('镜头范围超出可用经纬度');
- if(regionCountry!==undefined&&(typeof regionCountry!=='string'||!regionCountry.trim()))throw Error('区域场政权 ID 无效');
+ if(regionCountry!==undefined&&(typeof regionCountry!=='string'||!regionCountry.trim()))throw Error('政权 ID 无效');
  if(terrainPrediction!==undefined&&((terrainPrediction!==westwardTerrainId&&terrainPrediction!=='westward-240m')||!westward))throw Error('120 米预测高程仅适用于美国西进项目');
  if(landView!==undefined&&(!landViews.includes(landView)||!westward))throw Error('无效的北美土地专题');
  if(!westward&&opening?.cover==='westward')throw Error('西进封面仅适用于美国西进项目');

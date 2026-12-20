@@ -21,12 +21,12 @@ async function temp(t){
 }
 test('map revision tracks catalog-selected packs, rasters and pinned transport without walking the dataset',async t=>{
  const dir=await temp(t),signal=new AbortController().signal;
- const region=join(dir,'区域场'),display=join(dir,'共享显示'),roads=join(dir,'交通场'),water=join(dir,'内水场'),boundary=join(dir,'边界场');
- await Promise.all([region,display,roads,water,boundary].map(folder=>mkdir(folder)));
+ const region=join(dir,'省份归属场','cache'),attributes=join(dir,'政权属性场'),display=join(dir,'共享显示'),roads=join(dir,'交通场'),water=join(dir,'内水场'),boundary=join(dir,'边界场');
+ await Promise.all([region,attributes,display,roads,water,boundary].map(folder=>mkdir(folder,{recursive:true})));
  await writeFile(join(region,'region-field.json'),JSON.stringify({segments:'selected.bin'}));
  await writeFile(join(region,'selected.bin'),'coordinate-data');
- await writeFile(join(region,'history-regions.json'),JSON.stringify({binFile:'history-regions-active.bin'}));
- await writeFile(join(region,'history-regions-active.bin'),'time-indexed geometry');
+ await writeFile(join(attributes,'history-regions.json'),JSON.stringify({binFile:'shapes.bin'}));
+ await writeFile(join(region,'shapes.bin'),'time-indexed geometry');
  await writeFile(join(water,'field.json'),'{}');
  await writeFile(join(boundary,'field.json'),'{}');
  await writeFile(join(boundary,'edges.bin'),'edges-a');
@@ -43,8 +43,8 @@ test('map revision tracks catalog-selected packs, rasters and pinned transport w
  assert.equal(await key(),previous);
  for(const [file,contents] of [
   [join(region,'selected.bin'),'different coordinates'],
-  [join(region,'history-regions-active.bin'),'different historical geometry'],
-  [join(region,'history-regions.json'),JSON.stringify({binFile:'history-regions-active.bin',maxYear:2000})],
+  [join(region,'shapes.bin'),'different historical geometry'],
+  [join(attributes,'history-regions.json'),JSON.stringify({binFile:'shapes.bin',maxYear:2000})],
   [join(boundary,'edges.bin'),'next edges'],
   [join(boundary,'exterior.bin'),'next exterior'],
   [join(water,'tiles.bin'),'next water'],

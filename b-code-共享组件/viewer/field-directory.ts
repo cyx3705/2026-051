@@ -15,7 +15,7 @@ function readSubscriptions(entries:Entry[]):string[]{
   // registry, preserving explicit empty lists, order and unknown IDs.
   if(Array.isArray(saved)&&saved.every(id=>typeof id==='string')){
    return [...new Set<string>(saved.map(id=>available.find(f=>f.id===id)?.id??
-    available.find(f=>f.layer===id)?.id??id))];
+    available.find(f=>f.layer===(id==='regions'?'borders':id))?.id??id))];
   }
  }catch{}
  return available.filter(f=>f.order!==undefined).sort((a,b)=>a.order!-b.order!).map(f=>f.id);

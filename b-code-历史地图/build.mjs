@@ -1,7 +1,7 @@
 import {historyAssetPath} from '../b-code-共享组件/media/host/paths.ts';
-import {readFile} from '../../2026-052-NomosCore/b-code-图引擎/server/field-store.ts';
+import {readFile,fieldNames} from '../../2026-052-NomosCore/b-code-图引擎/server/field-store.ts';
 import {mkdir,rm,writeFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {dirname,resolve} from 'node:path';
 
 const codeDir=import.meta.dirname;
 await mkdir(resolve(codeDir,'dist'),{recursive:true});
@@ -34,6 +34,15 @@ try{
  if(historyAsset==='north-america-history.json'){
   // The inspector only needs the records. The host owns the actual map fields.
   const {version,crosswalk,features}=JSON.parse(await readFile(source,'utf8'));
+  const supplements=(await fieldNames(dirname(historyAssetPath('westward-parcels.json'))))
+   .filter(name=>/^treaty-history-[A-Z0-9_]+[.]json$/.test(name)).sort();
+  for(const file of supplements){
+   const data=JSON.parse(await readFile(historyAssetPath(file),'utf8'));
+   if(data.version!==1||!data.features?.length)throw Error('条约分期资料无效 '+file);
+   // An atlas cutoff is not the date a treaty ended.
+   for(const feature of features)if(['treaty','treaty_site','aggregate'].includes(feature.kind)&&feature.until==='1901-01-01')delete feature.until;
+   features.push(...data.features);
+  }
   const borders=JSON.parse(await readFile(historyAssetPath('westward-frontiers.json'),'utf8'));
   if(borders.version!==1||!borders.features.length)throw Error('北部争界资料版本不匹配');
   // DATA-042 replaces two coarse DATA-028 sketches in this film only.

@@ -60,7 +60,6 @@ export async function mount(ctx:NomosModeContext){
   return {unmount:removeMeter};
  }
  const {panel,request,pick}=mountPanel(ctx,html);
- const historicalMapYear=(s=state)=>s.regionTimeline?s.regionYear:null;
  const photoButton=document.createElement('button');
  let photoMode:ReturnType<typeof mountCountryPhoto>;
  let roster:Awaited<ReturnType<typeof loadPhotoCities>>|undefined;
@@ -89,7 +88,7 @@ export async function mount(ctx:NomosModeContext){
  const photoLineWindows=new Map<string,PhotoLineWindow>();
  let warmingPhotoWindow:{coverage:PhotoLineWindow['coverage'];window:Promise<PhotoLineWindow>}|undefined;
  function coversPhotoWindow(outer:PhotoLineWindow['coverage'],inner:PhotoLineWindow['coverage']){
-  if(outer.level!==inner.level||outer.year!==inner.year||outer.modernEdges!==inner.modernEdges||outer.scale!==inner.scale||outer.detail!==inner.detail||outer.quality!==inner.quality)return false;
+  if(outer.level!==inner.level||outer.date!==inner.date||outer.year!==inner.year||outer.scale!==inner.scale||outer.detail!==inner.detail||outer.quality!==inner.quality)return false;
   const offset=Math.sin((outer.lat-inner.lat)*.5)**2+
     Math.cos(outer.lat)*Math.cos(inner.lat)*Math.sin((outer.lon-inner.lon)*.5)**2;
   return 2*Math.asin(Math.sqrt(Math.min(1,offset)))+inner.radius<=outer.radius+1e-8;
@@ -101,10 +100,6 @@ export async function mount(ctx:NomosModeContext){
      source=regionLinePrecision(camera,viewState,frame)){
   const query=borderQuery(camera,viewState,frame,view,regionClosurePrecision(source));
   query.set('closureLevel',String(level));
-  if(level===2&&historicalMapYear(viewState)!==null){
-   query.delete('perimeterDetail');
-   query.set('minLevel','1');
-  }
   return query;
  }
  async function loadPhotoLineWindow(query:URLSearchParams,signal:AbortSignal){
@@ -155,9 +150,8 @@ export async function mount(ctx:NomosModeContext){
   window??=await loadPhotoLineWindow(query,signal);
   // Historical shared edges are county lines. Use them for province closure
   // only in periods without the reference perimeters drawn at province tier.
-  const dated=level===2||!window.coverage.modernEdges?map.renderer.countyEdges():undefined;
-  return administrativeLinework(window.data,window.coverage,level,photoLineBounds(x,y,radius),
-   dated,window.coverage.modernEdges);
+  // The dated closure window already includes its own perimeters.
+  return administrativeLinework(window.data,window.coverage,level,photoLineBounds(x,y,radius));
  },()=>normalizeDisplayQuality(state.displayQuality),()=>map.getView(),async signal=>{
   const {width,height}=state;
   const png=await viewportPng({...map.getView(),width,height,bearing:globe.bearing,globePitch:globe.pitch*RAD,

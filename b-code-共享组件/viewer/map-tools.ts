@@ -31,7 +31,7 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
  icons.eventsOverlay=icons.events;
  icons.trafficOverlay='M5 21L10 3h4l5 18 M12 5v3 M12 11v3 M12 17v3';
  icons.eventOverlay='M12 22s-7-6.5-7-12a7 7 0 1 1 14 0c0 5.5-7 12-7 12z M12 7v3l2 1';
- const shortLabels:Record<string,string>={economyOverlay:'经济场',resistanceOverlay:'战线阻力',background:'合成',landscape:'景观',height:'高度',economy:'经济',dividesOverlay:'分水岭',regionFill:'政权场',eventsOverlay:'事件',trafficOverlay:'交通',cities:'城市',borders:'区域场',waterOverlay:'内水',populationOverlay:'人口密度'};
+ const shortLabels:Record<string,string>={economyOverlay:'经济场',resistanceOverlay:'战线阻力',background:'合成',landscape:'景观',height:'高度',economy:'经济',dividesOverlay:'分水岭',regionFill:'政权场',eventsOverlay:'事件',trafficOverlay:'交通',cities:'城市',borders:'边界场',waterOverlay:'内水',populationOverlay:'人口密度'};
  function iconButton(button:HTMLButtonElement,id:string,label:string){button.textContent='';button.title=label;button.setAttribute('aria-label',label);const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',icons[id]||icons.grid);svg.append(path);const text=document.createElement('span');text.className='icon-tile-label';text.textContent=shortLabels[id]||label;button.append(svg,text);}
  const bindings:{key:keyof ViewerSettings;widget:ReturnType<typeof controlWidget>}[]=[];
  const status=document.createElement('p');status.className='map-tools-error';status.setAttribute('role','status');

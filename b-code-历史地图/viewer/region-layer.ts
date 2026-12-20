@@ -57,7 +57,7 @@ export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads
   },
   async load(calendarDate:string,beforePublish?:(signal:AbortSignal)=>Promise<void>){
    catalog??=fetcher('/_engine/regions/catalog',{signal:lifetime.signal}).then(async response=>{
-    if(!response.ok)throw Error('历史区域场目录载入失败');
+    if(!response.ok)throw Error('历史行政分区目录载入失败');
     changeDates=(await response.json()).changeDates??[];
    }).catch(error=>{catalog=undefined;throw error;});
    await catalog;
