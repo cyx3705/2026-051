@@ -10,6 +10,7 @@ export function bindMapFields(map:Pick<NomosMap,'prepareFrame'|'invalidate'>,ren
  let provinceOwner:AbortSignal|undefined;
  const polityPalette={claimed,controlled,admitted};
  let control:ReturnType<typeof compilePolityField>|undefined;
+ let usesControl=false;
  let regional:ReturnType<typeof compileProvinceHistory>|undefined;
  let polityTask:Promise<void>|undefined,provinceTask:Promise<void>|undefined;
  async function fieldPackage<T>(name:string,accept:(data:T)=>void){
@@ -21,7 +22,10 @@ export function bindMapFields(map:Pick<NomosMap,'prepareFrame'|'invalidate'>,ren
  }
  function loadPolity(){
   return polityTask??=fieldPackage<FieldSource>('polity-subdivision',
-   data=>{control=compilePolityField(data,polityPalette);});
+   data=>{
+    control=compilePolityField(data,polityPalette);
+    usesControl=data.inks.some(ink=>ink in polityPalette);
+   });
  }
  function loadProvinces(){
   return provinceTask??=fieldPackage<ProvinceHistory>('province-history',
@@ -58,7 +62,7 @@ export function bindMapFields(map:Pick<NomosMap,'prepareFrame'|'invalidate'>,ren
    await load();
    signal.throwIfAborted();
    map.invalidate();
-   return {...landStyle,legend:control?.base===controlled?controlLegend:[]};
+   return {...landStyle,legend:usesControl?controlLegend:[]};
   }
  };
 }

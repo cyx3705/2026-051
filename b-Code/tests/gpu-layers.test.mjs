@@ -12,6 +12,7 @@ const {outputFiles}=await build({stdin:{contents:`
  export {TextureTransfer} from './webgl-programs'
  export {DensityTexture} from './demographic-fields'
  export {GlobalFieldWindows} from './global-field-windows'
+ export {CountryFillGPU} from './country-fill-gpu'
  export {NomosLineFields} from './line-fields'
  export {GlobeCamera} from './globe'
  export {createArcticWater,arcticRegion} from '../../../2026-051-NomosModules/b-code-历史地图/viewer/render-layers'
@@ -94,8 +95,44 @@ try{
   try{await water.draw(surface,globe,frame)}finally{ctx.getImageData=get;water.dispose()}
   const polePixels=[...ctx.getImageData(x,y,3,1).data]
   const corner=[...ctx.getImageData(rect.x,rect.y,1,1).data]
-  return {colors,polePixels,corner,raw,density,building,control,cleared}
+  const fill=await testGPU.CountryFillGPU.create()
+  const reference=document.createElement('canvas')
+  reference.width=reference.height=128
+  const borders=[]
+  const grade={owner:'A',origin:[0,0],
+   vertices:new Float32Array([-9000,-9000,0,-9000,0,9000,-9000,-9000,0,9000,-9000,9000]),
+   spans:[{first:0,count:6,ink:{rgb:[119,155,171],alpha:1}}]
+  }
+  const draw=(fields,scale=100)=>{
+   fill.render({x:0,y:0,scale},128,128,1,{regionFill:true,regionBorderOverlay:true,exportMode:true,
+    regionReferenceFrame:{canvas:reference,nationalFade:true,styled:true},politySubdivision:fields[0]},'','',false)
+   const alpha=x=>fill.referenceSurface.getImageData(x,64,1,1).data[3]
+   return [alpha(32),alpha(62),alpha(65),alpha(70)]
+  }
+  try{
+   // Only adjacent, distinct atlas owners may keep a national reference stroke.
+   const pen=reference.getContext('2d')
+   pen.fillStyle='#ff00ff'
+   pen.fillRect(61,0,6,128)
+   const block=(id,x,y)=>({id,bounds:[x,-9000,y,9000],rings:[[[x,-9000],[y,-9000],[y,9000],[x,9000]]]})
+   fill.init([block('A',-9000,9000)])
+   borders.push(draw([grade]))
+   fill.init([block('A',-9000,0),block('B',0,9000)])
+   borders.push(draw([]),draw([grade]),draw([grade],150))
+   const blank=document.createElement('canvas')
+   blank.width=blank.height=128
+   fill.render({x:0,y:0,scale:100},128,128,1,{regionFill:true,regionBorderOverlay:true,exportMode:true,
+    regionReferenceFrame:{canvas:blank,nationalFade:true,styled:true}},'','',false)
+   if(!fill.referenceSurface.getImageData(63,64,1,1).data[3])throw Error('missing owner edge on blank reference')
+   fill.init([block('A',-9000,9000)])
+   borders.push(draw([grade]))
+  }finally{fill.dispose()}
+  return {borders,colors,polePixels,corner,raw,density,building,control,cleared}
  })
+ for(const [i,[,left,right]] of result.borders.entries()){
+  if(i===0||i===4)assert.equal(left+right,0,'same owner, different grade')
+  else assert.ok(left>90&&right>90,'missing national outline '+JSON.stringify(result.borders))
+ }
  assert.deepEqual(result.colors,[[227,214,190,255],[146,177,124,255],[55,104,123,255],[23,56,72,255]])
  assert.deepEqual(result.raw,[2,0,1,3,5,0,4,6,8,0,7,9,11,0,10,12])
  for(let row=0;row<4;row++){
