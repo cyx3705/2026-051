@@ -21,13 +21,15 @@ async function temp(t){
 }
 test('map revision tracks catalog-selected packs, rasters and pinned transport without walking the dataset',async t=>{
  const dir=await temp(t),signal=new AbortController().signal;
- const region=join(dir,'区域场'),display=join(dir,'共享显示'),roads=join(dir,'交通场'),water=join(dir,'水系场');
- await Promise.all([region,display,roads,water].map(folder=>mkdir(folder)));
+ const region=join(dir,'区域场'),display=join(dir,'共享显示'),roads=join(dir,'交通场'),water=join(dir,'内水场'),coast=join(dir,'海岸场');
+ await Promise.all([region,display,roads,water,coast].map(folder=>mkdir(folder)));
  await writeFile(join(region,'region-field.json'),JSON.stringify({segments:'selected.bin'}));
  await writeFile(join(region,'selected.bin'),'coordinate-data');
  await writeFile(join(region,'history-regions.json'),JSON.stringify({binFile:'history-regions-active.bin'}));
  await writeFile(join(region,'history-regions-active.bin'),'time-indexed geometry');
  await writeFile(join(water,'field.json'),'{}');
+ await writeFile(join(coast,'field.json'),'{}');
+ await writeFile(join(coast,'tiles.bin'),'coast-a');
  await writeFile(join(water,'tiles.bin'),'water-a');
  const pinned='1'.repeat(64),key=()=>mapDataFingerprint(dir,signal,pinned);
  let previous=await key();
@@ -42,6 +44,7 @@ test('map revision tracks catalog-selected packs, rasters and pinned transport w
   [join(region,'selected.bin'),'different coordinates'],
   [join(region,'history-regions-active.bin'),'different historical geometry'],
   [join(region,'history-regions.json'),JSON.stringify({binFile:'history-regions-active.bin',maxYear:2000})],
+  [join(coast,'tiles.bin'),'next coast'],
   [join(water,'tiles.bin'),'next water'],
   [join(water,'field.json'),JSON.stringify({revision:'rev-b'})],
   [join(roads,'transport-'+pinned+'.bin'),'pinned roads'],

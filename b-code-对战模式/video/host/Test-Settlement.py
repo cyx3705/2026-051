@@ -42,7 +42,7 @@ def photo_areas_at(point, linework, level=None, *, coast_root=None):
 class SettlementTest(unittest.TestCase):
     def test_river_evidence_uses_configured_core_data_root(self):
         with TemporaryDirectory() as directory, patch.dict('os.environ', NOMOS_DATA_DIR=directory):
-            water = Path(directory) / '水系场'
+            water = Path(directory) / '内水场'
             water.mkdir()
             tile = dict(mercatorBounds=[0, 0, 2000, 2000], origin=[100, 100], offset=0, count=1)
             (water/'water-lines.json').write_text(json.dumps({'tiles': [tile]}), encoding='utf8')
@@ -57,7 +57,7 @@ class SettlementTest(unittest.TestCase):
                   'reference': [], 'province': [], 'county': [0, -9000, 0, 9000]}
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            water = root / '水系场'
+            water = root / '海岸场'
             water.mkdir()
             (water / 'water-coast.bin').write_bytes(shore)
             inland = photo_areas_at((-1000, 0), source, 2, coast_root=root)

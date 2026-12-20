@@ -142,7 +142,7 @@ export function measureRivers(scene:PhotoFilmScene,features:LineFeature[],signal
 }
 
 export async function riverStats(scene:PhotoFilmScene,signal:AbortSignal){
- const file=JSON.parse(await readFile(join(DATA,'水系场','named-rivers.geojson'),'utf8')) as RiverFile;
+ const file=JSON.parse(await readFile(join(DATA,'内水场','named-rivers.geojson'),'utf8')) as RiverFile;
  if(file.type&&file.type!=='FeatureCollection')throw Error('具名河流数据格式不符');
  if(!Array.isArray(file.features))throw Error('具名河流数据缺少 features');
  const rows=selectionRows(scene),rowIds=[...rows.keys()];
@@ -174,8 +174,8 @@ export async function riverStats(scene:PhotoFilmScene,signal:AbortSignal){
  let maxFlow:typeof result.maxFlow=result.maxFlow,flowNote='';
  try{
   const [summaryText,candidateText]=await Promise.all([
-   readFile(join(DATA,'水系场','named-river-flow-summary.csv'),{encoding:'utf8',signal}),
-   readFile(join(DATA,'水系场','named-river-flow-candidates.geojson'),{encoding:'utf8',signal}),
+   readFile(join(DATA,'内水场','named-river-flow-summary.csv'),{encoding:'utf8',signal}),
+   readFile(join(DATA,'内水场','named-river-flow-candidates.geojson'),{encoding:'utf8',signal}),
   ]);
   const lines=summaryText.trim().split(/\r?\n/),header=csvFields(lines[0]),confidenceAt=header.indexOf('confidence'),riverAt=header.indexOf('river_id'),featureAt=header.indexOf('source_feature_id');
   if(confidenceAt<0||riverAt<0||featureAt<0)throw Error('水流量匹配清单字段缺失');
