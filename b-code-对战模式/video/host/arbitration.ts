@@ -142,6 +142,7 @@ export class ArbitrationSessions {
  async execute(cmd:(Omit<ArbitrationCommand,'action'> & {
   action:ArbitrationCommand['action'];
   closeReceipt?:boolean;
+  reuseSceneBorders?:boolean;
   script?:BattleScript;
   time?:number;
   pair?:[string,string];
@@ -184,7 +185,7 @@ export class ArbitrationSessions {
    if(cmd.exitReason&&(!cmd.subject||!cmd.fromSide||!factions[cmd.fromSide]?.includes(cmd.subject)||
     !['surrender','peace'].includes(cmd.exitReason)||cmd.toSide!=='neutral'||(factions[cmd.fromSide].length===1)!==(mode==='terminal')))throw Error('退场国家或仲裁模式已变化');
    if(!cmd.script?.meta)throw Error('缺少战局剧本');
-   const {script,territoryCodes,...snapshot}=cmd;
+   const {script,territoryCodes,reuseSceneBorders,...snapshot}=cmd;
    const sourceCodes=cmd.codes;
    const codes=territoryCodes??(Array.isArray(sourceCodes)?Object.fromEntries(pair.map((id,i)=>[id,sourceCodes[i]])):sourceCodes);
    const hydrate=async(preview:Settlement)=>{
@@ -227,6 +228,12 @@ export class ArbitrationSessions {
    };
    if(immediatelyConfirmed)this.lastClosed=state;
    else this.sessions.set(state.session,{state,worker:started?.worker,startWorker,busy:false,hydrate});
+   // The viewer already holds the original countries. Keep the full snapshot for
+   // command clients, but do not send its rings twice for an unchanged draft.
+   if(reuseSceneBorders&&!shared&&!fast&&mode==='terminal'&&!cmd.exitReason&&
+      !Object.keys(snapshot.baseBorders??{}).length&&!state.preview.claims.length&&!state.preview.annex){
+    return {...state,reuseSceneBorders:true,preview:statusQuoPreview(state.time,pair,factions)};
+   }
    return shared?{...state,preview:statusQuoPreview(state.time,pair,factions),frozenRef:cmd.frozenRef}:state;
   }
   const entry=this.sessions.get(cmd.session||'');

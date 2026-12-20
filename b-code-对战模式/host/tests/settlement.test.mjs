@@ -77,7 +77,7 @@ test('region worker transfers raw export rows once and still packs preview rows'
  header.setUint32(12,1,true);
  header.setFloat64(16,800,true);
  header.setFloat64(24,900,true);
- t.mock.method(globalThis,'fetch',async()=>new Response(source,{headers:{'Content-Type':'application/octet-stream'}}));
+ t.mock.method(globalThis,'fetch',async()=>new Response(source,{headers:{'Content-Type':'application/octet-stream','X-Nomos-Partition':'points'}}));
  const replies=[];
  const previous=Object.getOwnPropertyDescriptor(globalThis,'self');
  globalThis.self={postMessage:(message,options)=>replies.push({message,transfer:options.transfer})};

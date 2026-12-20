@@ -149,6 +149,31 @@ class SettlementTest(unittest.TestCase):
         self.assertTrue(chosen[1].equals(sh.box(10000, -600000, 600000, 600000)))
         self.assertTrue(chosen[2].equals(county))
 
+    def test_point_catalog_uses_snapshot_membership_without_fitting_or_finding_borders(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            points = root/'政权归属场'
+            points.mkdir()
+            (root/'政权属性场').mkdir()
+            (root/'政权属性场/index.json').write_text(json.dumps({'codes': {'AAA':'Alpha','BBB':'Beta'}}))
+            meta = dict(encoding='f64x2-u32-i32x2-le', crs='EPSG:3857', interval='[start,end)',
+                        owners=['','Alpha','Beta'], coverage=[0,20], count=4)
+            (points/'points.json').write_text(json.dumps(meta))
+            records = [(2,2,2,0,19), (2,2,1,19,20), (5,1,1,0,20), (12,2,2,0,20)]
+            (points/'points.bin').write_bytes(b''.join(struct.pack('<ddIii',*p) for p in records))
+            def get(_, path):
+                self.assertIn('/footprint/', path)
+                x = 0 if path.endswith('AAA') else 10
+                return {'rings': [list(sh.box(x,0,x+10,10).exterior.coords)],
+                        'components':[{'first':0,'count':1}]}
+            with patch.dict(s.os.environ, NOMOS_DATA_DIR=tmp), patch.object(s.Arbitration, 'get', get), \
+                    patch.object(s, 'fit_to_country', side_effect=AssertionError('unexpected border fit')):
+                draft = s.Arbitration(dict(pair=['A','B'], codes={'A':'AAA','B':'BBB'}, time=5), None)
+            self.assertEqual([(c['from'],c['point']) for c in draft.catalog],
+                             [('A',[2,2]),('A',[5,1]),('B',[12,2])])
+            self.assertEqual(list(draft._owners_at(sh.Point(2,2))), ['A'])
+            self.assertEqual(draft.preview({'action':'preview'})['claims'], [])
+
     def test_direct_status_quo_signature_needs_no_province_catalog(self):
         frozen = {'Russia': s.poly_to_coords(sh.box(0, 0, 100, 100)),
                   'EuropeanUnion': s.poly_to_coords(sh.box(100, 0, 200, 100))}

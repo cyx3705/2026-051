@@ -25,6 +25,7 @@ CORE_ROOT = Path(os.environ.get('NOMOS_CORE_DIR') or Path(__file__).resolve().pa
 sys.path.insert(0, str(CORE_ROOT / 'b-code-图引擎' / 'scripts'))
 from administrative_footprints import FrozenFootprintRaster, pick_footprint
 
+from nomos_fields import FieldPath
 from river_segments import river_segments
 R = 6378137.0
 
@@ -586,6 +587,29 @@ def punch_nested_enclaves(geoms):
     return result
 
 
+def modern_polity_points(root, codes):
+    """Match the snapshot used by the modern point-unit atlas, not the simulation clock."""
+    field = root/'政权归属场'
+    meta = json.loads((field/'points.json').read_bytes())
+    if (meta['encoding'], meta['crs'], meta['interval']) != ('f64x2-u32-i32x2-le', 'EPSG:3857', '[start,end)'):
+        raise ValueError('政权归属点格式不支持')
+    points = np.frombuffer((field/'points.bin').read_bytes(),
+                           [('xy','<f8',2), ('owner','<u4'), ('start','<i4'), ('end','<i4')])
+    if len(points) != meta['count']:
+        raise ValueError('政权归属点数量不符')
+    day = meta['coverage'][1] - 1
+    live = points[(points['start'] <= day) & (day < points['end'])]
+    iso_names = json.loads((root/'政权属性场/index.json').read_bytes())['codes']
+    ids = {name:i for i,name in enumerate(meta['owners']) if i and name}
+    result = {}
+    for owner, code in codes.items():
+        name = iso_names.get(code, owner)
+        if name not in ids:
+            raise ValueError('缺少政权归属记录: '+name)
+        result[owner] = live['xy'][live['owner'] == ids[name]]
+    return result
+
+
 class Arbitration:
     def __init__(self, initial, origin):
         self.origin = origin
@@ -631,6 +655,13 @@ class Arbitration:
 
         self.base_borders = initial.get('baseBorders') or {}
         base_borders = self.base_borders
+        # Explicit edits can move a parcel away from its original point owner.
+        self.seeds = None
+        self.seed_owners = {}
+        if not base_borders and not initial.get('statusQuoOnly'):
+            root = FieldPath(os.environ.get('NOMOS_DATA_DIR') or CORE_ROOT/'b-Data')
+            self.seeds = modern_polity_points(root, {c:self.codes[c] for c in self.all_countries})
+            self.seed_owners = {tuple(xy):c for c, points in self.seeds.items() for xy in points}
         self.countries_by_id = {}
         self.country_parts = {}
         self.country_indices = {}
@@ -655,8 +686,6 @@ class Arbitration:
         self.catalog = []
         self.catalog_parcels = {}
         self.raw_features_cache = {}
-        self.opposing_borders = {0: {}, 1: {}}
-        self.opposing_border_trees = {0: {}, 1: {}}
 
         load_cids = [self.subject] if (self.targeted and not base_borders and self.subject) else self.all_countries
         codes = dict.fromkeys(self.codes.get(cid) for cid in load_cids)
@@ -667,56 +696,6 @@ class Arbitration:
         if self.frontline is not None and not len(self.frontline.points) and self.occupation.extent is None:
             candidate_codes.clear()
 
-        # Compute international frontier using STRtree over polygon parts so distant Arctic/oceanic islands are skipped.
-        switch_side = self.country_side.get(self.subject) if (self.mode == 'switch' and self.subject) else None
-        sides_to_scan = (switch_side,) if switch_side in (0, 1) else (0, 1)
-        for s in sides_to_scan if self.frontline is None else ():
-            opp_ids = self.factions['blue' if s == 0 else 'red']
-            src_ids = [self.subject] if (self.mode == 'switch' and self.subject and s == switch_side) else (self.factions['red'] if s == 0 else self.factions['blue'])
-            src_parts = [p for c in src_ids for p in self.country_parts.get(c, [])]
-            if not src_parts:
-                continue
-            for opp_id in opp_ids:
-                opp_country = self.countries_by_id.get(opp_id)
-                opp_idx = self.country_indices.get(opp_id)
-                if not opp_idx or opp_country is None or opp_country.is_empty:
-                    continue
-                ox0, oy0, ox1, oy1 = opp_country.bounds
-                opp_parts, opp_tree = opp_idx
-                pieces = []
-                for sp in src_parts:
-                    sx0, sy0, sx1, sy1 = sp.bounds
-                    if sx1 + 150.0 < ox0 or sx0 - 150.0 > ox1 or sy1 + 150.0 < oy0 or sy0 - 150.0 > oy1:
-                        continue
-                    hits = opp_tree.query(sh.box(sx0 - 150.0, sy0 - 150.0, sx1 + 150.0, sy1 + 150.0))
-                    if not len(hits):
-                        continue
-                    sb = sp.boundary
-                    for hi in hits:
-                        op = opp_parts[int(hi)]
-                        inter_p = sb.intersection(op.boundary)
-                        if not inter_p.is_empty:
-                            pieces.append(inter_p)
-                if not pieces:
-                    continue
-                inter = pieces[0] if len(pieces) == 1 else sh.union_all(pieces)
-                segs = list(sh.get_parts(inter))
-                if segs:
-                    # Break long LineStrings into individual segment parts for O(log N) dwithin queries
-                    seg_lines = []
-                    for g in segs:
-                        if g.geom_type == 'LineString':
-                            coords = list(g.coords)
-                            if len(coords) > 64:
-                                for j in range(0, len(coords) - 1, 32):
-                                    seg_lines.append(sh.LineString(coords[j:min(len(coords), j + 33)]))
-                            else:
-                                seg_lines.append(g)
-                    if seg_lines:
-                        self.opposing_border_trees[s][opp_id] = (seg_lines, sh.STRtree(seg_lines), inter.bounds)
-                sh.prepare(inter)
-                self.opposing_borders[s][opp_id] = inter
-
         self.recipients = (
             list(self.factions['blue' if self.from_side == 'red' else 'red'])
             if self.mode == 'switch'
@@ -724,6 +703,11 @@ class Arbitration:
         )
         for owner in self.all_countries:
             if initial.get('statusQuoOnly') or (self.targeted and owner != self.subject):
+                continue
+            if self.seeds is not None:
+                iso = self.codes[owner]
+                if iso in candidate_codes:
+                    self._point_candidates(owner, iso)
                 continue
             country = self.countries_by_id[owner]
             if country.is_empty or self.frontline is not None and not self._local_bounds(country.bounds):
@@ -740,6 +724,24 @@ class Arbitration:
                         row = self._candidate(owner, level, feature, geom, iso)
                         self.catalog.append(row)
                         self.catalog_parcels[owner, iso, level, geom] = (row, feature)
+
+    def _point_candidates(self, owner, iso):
+        # A point can survive even when the float display polygon has collapsed.
+        # Until a spatial operation needs its parcel, its extent is the point itself.
+        for xy in self.seeds[owner]:
+            x, y = xy.tolist()
+            row = {'point': [x, y], 'bounds': [x, y, x, y], 'name': '省', 'level': 1,
+                   'sourceCountry': iso, 'from': owner}
+            if self.frontline is not None or self.occupation.extent is not None:
+                parcel = self._province_at(Point(x, y), owner)
+                if parcel is not None:
+                    detail, geom, _, _ = parcel
+                    if not self._local_geometry(geom, self.country_side[owner]):
+                        continue
+                    row = {**detail, 'point': [x, y]}
+                elif self.frontline is not None and not self._local_bounds(row['bounds']):
+                    continue
+            self.catalog.append(row)
 
     def _local_bounds(self, bounds):
         return self.frontline.intersects_bounds(bounds) or self.occupation.intersects_bounds(bounds)
@@ -765,46 +767,26 @@ class Arbitration:
 
     def _tag_borders(self, candidate, geom):
         owner_side = self.country_side[candidate['from']]
-        if self.frontline is not None:
-            opponents = self.factions['blue' if owner_side == 0 else 'red']
-            recipients = []
-            x0, y0, x1, y1 = geom.bounds
-            bounds = (x0-1550., y0-1550., x1+1550., y1+1550.)
-            box = sh.box(*bounds)
-            for opp in opponents:
-                if not self.country_indices[opp]:
-                    continue
-                parts, tree = self.country_indices[opp]
-                for idx in tree.query(box):
-                    key = (opp, int(idx))
-                    if key not in self.contact_parts:
-                        self.contact_parts[key] = sh.simplify(parts[idx], 50., preserve_topology=True)
-                    local = sh.clip_by_rect(self.contact_parts[key], *bounds)
-                    if sh.dwithin(local, geom, 1450.) or (sh.dwithin(local, geom, 1550.) and sh.dwithin(parts[idx], geom, 1500.)):
-                        recipients.append(opp)
-                        break
-            candidate['bordersRecipients'] = recipients
-            candidate['bordersRecipient'] = bool(recipients)
-            return
-        gx0, gy0, gx1, gy1 = geom.bounds
-        hit_recipients = []
-        tree_map = getattr(self, 'opposing_border_trees', {}).get(owner_side, {})
-        for opp_id, frontier in self.opposing_borders[owner_side].items():
-            if frontier.is_empty:
+        # Optional contact metadata never decides ownership.
+        opponents = self.factions['blue' if owner_side == 0 else 'red']
+        recipients = []
+        x0, y0, x1, y1 = geom.bounds
+        bounds = (x0-1550., y0-1550., x1+1550., y1+1550.)
+        box = sh.box(*bounds)
+        for opp in opponents:
+            if not self.country_indices[opp]:
                 continue
-            fx0, fy0, fx1, fy1 = frontier.bounds
-            if gx1+1500.0 < fx0 or gx0-1500.0 > fx1 or gy1+1500.0 < fy0 or gy0-1500.0 > fy1:
-                continue
-            t_entry = tree_map.get(opp_id)
-            if t_entry is not None:
-                seg_lines, seg_tree, _ = t_entry
-                hits = seg_tree.query(sh.box(gx0 - 1500.0, gy0 - 1500.0, gx1 + 1500.0, gy1 + 1500.0))
-                if any(sh.dwithin(seg_lines[int(hi)], geom, 1500.0) for hi in hits):
-                    hit_recipients.append(opp_id)
-            elif frontier.intersects(geom) or sh.dwithin(frontier, geom, 1500.0):
-                hit_recipients.append(opp_id)
-        candidate['bordersRecipients'] = hit_recipients
-        candidate['bordersRecipient'] = bool(hit_recipients)
+            parts, tree = self.country_indices[opp]
+            for idx in tree.query(box):
+                key = (opp, int(idx))
+                if key not in self.contact_parts:
+                    self.contact_parts[key] = sh.simplify(parts[idx], 50., preserve_topology=True)
+                local = sh.clip_by_rect(self.contact_parts[key], *bounds)
+                if sh.dwithin(local, geom, 1450.) or (sh.dwithin(local, geom, 1550.) and sh.dwithin(parts[idx], geom, 1500.)):
+                    recipients.append(opp)
+                    break
+        candidate['bordersRecipients'] = recipients
+        candidate['bordersRecipient'] = bool(recipients)
 
     def _owner_sources(self, owner):
         return self.source_isos if self.base_borders else [self.codes[owner]]
@@ -838,8 +820,13 @@ class Arbitration:
         if key not in self.fitted_regions:
             if len(self.fitted_regions) >= 512:
                 self.fitted_regions.pop(next(iter(self.fitted_regions)))
-            geom = self._fit_feature(feature, self.countries_by_id[owner],
-                                     self.country_indices[owner], self.frontline is not None)
+            if self.seeds is not None:
+                geom = sh.transform(shape(feature.geometry), project, interleaved=False)
+                if not geom.is_valid:
+                    geom = sh.make_valid(geom, method='structure', keep_collapsed=False)
+            else:
+                geom = self._fit_feature(feature, self.countries_by_id[owner],
+                                         self.country_indices[owner], self.frontline is not None)
             self.fitted_regions[key] = FrozenRegion(geom)
         return self.fitted_regions[key]
 
@@ -855,6 +842,11 @@ class Arbitration:
         return row
 
     def _owners_at(self, point):
+        owner = self.seed_owners.get((point.x, point.y))
+        if owner is not None:
+            if not self.targeted or owner == self.subject:
+                yield owner
+            return
         for owner in self.all_countries:
             if (not self.targeted or owner == self.subject) and self.countries_by_id[owner].covers(point):
                 yield owner
@@ -867,8 +859,9 @@ class Arbitration:
                 geom = self._fitted_region(owner, feature).geom
                 if geom.area > 1:
                     found.append((feature.name or '省', geom, iso, level, feature))
-        # The owner has already been checked, so use survey tolerance for coastal gaps.
-        nearest = pick_footprint(point, found, survey_tolerance(point.y, point.y))
+        # Do not move an authored point to a neighbouring parcel to fill a display gap.
+        seed = self.seed_owners.get((point.x, point.y)) == owner
+        nearest = pick_footprint(point, found, 0 if seed else survey_tolerance(point.y, point.y))
         if nearest is None:
             return None
         _, _, iso, level, feature = nearest
@@ -876,9 +869,14 @@ class Arbitration:
         geom = self._without_enclaves(owner, iso, level, feature, fitted)
         if fitted.candidate is None:
             fitted.candidate = self._candidate(owner, level, feature, geom, iso)
-        return dict(fitted.candidate), geom, iso, feature
+        row = dict(fitted.candidate)
+        if seed:
+            row['point'] = [point.x, point.y]
+        return row, geom, iso, feature
 
     def _without_enclaves(self, owner, iso, level, feature, fitted):
+        if self.seeds is not None:
+            return fitted.geom
         # A native outer cycle can still contain a separately registered enclave.
         if fitted.footprint is None:
             geom = fitted.geom
@@ -981,6 +979,19 @@ class Arbitration:
         layers = self._award_layers(claims)
         if not layers:
             return self.catalog
+        if self.seeds is not None:
+            rows = []
+            for row in self.catalog:
+                owner = row['from']
+                if owner in layers:
+                    parcel = self._province_at(Point(row['point']), owner)
+                    if parcel is not None:
+                        detail, geom, _, _ = parcel
+                        awards = self._awards_in(geom, layers[owner])
+                        if awards:
+                            row = {**detail, 'awards': awards}
+                rows.append(row)
+            return rows
         candidates = dict(self.catalog_parcels)
         # Explicit selections can cross the initial shortlist. Read only the
         # administrative faces in the extent of an actual award.

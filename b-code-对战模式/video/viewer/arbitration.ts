@@ -784,10 +784,19 @@ export class Arbitration {
      if(!bounds?.length||bounds.some(b=>footprintIndex.intersects(b)))return [code];
      return [];
     }))];
+    const sceneBorders:Record<string,Point[][][]>=Object.create(null);
+    if(mode==='terminal'&&!cmd.exitReason&&!statusQuoOnly&&!Object.keys(baseBorders??{}).length){
+     for(const id of allCountries){
+      const country=f.scene.political.countries?.[id];
+      if(country?.type==='MultiPolygon'&&country.coordinates.length)sceneBorders[id]=country.coordinates;
+      else if(country?.type==='Polygon'&&country.coordinates.length)sceneBorders[id]=[country.coordinates];
+     }
+    }
     const shared=cmd.frozenRef&&baseBorders&&allCountries.every(id=>Object.hasOwn(baseBorders,id))?cmd.frozenRef:undefined;
     const snapshot={
      ...cmd,
      frozenRef:shared,
+     reuseSceneBorders:allCountries.every(id=>Object.hasOwn(sceneBorders,id)),
      mode,
      time,
      pair,
@@ -805,6 +814,7 @@ export class Arbitration {
      if(!shared||!(e instanceof Error)||!e.message.includes('FROZEN_REF_UNAVAILABLE'))throw e;
      result=await this.request({...snapshot,frozenRef:undefined,baseBorders});
     }
+    if(result.reuseSceneBorders&&!useKnownFrozenBorders(result.preview,sceneBorders))throw Error('缺少冻结时刻的政权图形');
     if(result.frozenRef&&baseBorders)useKnownFrozenBorders(result.preview,baseBorders);
     this.apply(result);
    }else if(cmd.action==='counties'||cmd.action==='hit'){
