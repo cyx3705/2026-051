@@ -1,7 +1,9 @@
+import {createFieldDirectory} from './field-directory.js';
+import {viewerLayers} from '../contracts/panel-overlays.js';
 import {viewPresets} from '../contracts/view-presets.js';
 import {controls} from '../contracts/viewer-controls.js';
 import {controlWidget} from '../ui/control-widget.js';
-import {MAP_OVERLAY_KEYS,TERRAIN_DETAIL_KEYS,overlayDisabled} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
+import {TERRAIN_DETAIL_KEYS,overlayDisabled} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
 import type {PanelCommand,ViewerSnapshot,ViewerSettings} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
 
 const SPEEDS=[1,5,20,50,100].map(rate=>({unit:'year' as const,rate,label:`${rate}年/秒`}));
@@ -16,6 +18,7 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
  const root=document.getElementById('mapToolsContent')!,tabs=document.createElement('nav');tabs.className='map-tool-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','地图工具栏目');root.append(tabs);
  // Inline SVGs keep layer icons consistent without platform emoji/fonts.
  const icons:Record<string,string>={background:'M3 5h18v14H3z M3 14l5-5 5 6 4-4 4 4',landscape:'M2 19l7-13 5 8 3-5 5 10z',height:'M3 18l6-12 4 8 3-5 5 9 M7 18h10',economy:'M4 20h16 M6 16v-4 M10 16v-8 M14 16v-6 M18 16v-11 M5 10l5-4 4 2 5-5',divides:'M4 4c15 0-9 8 6 8s-4 8 10 8',events:'M3 12c0-10 18-10 18 0s-18 10-18 0 M7 12c0-5 10-5 10 0s-10 5-10 0',cities:'M4 20V9h6v11 M10 20V4h6v16 M16 20v-9h4v9 M2 20h20',borders:'M3 20l5-16 8 16 5-16 M4 12h16',coastline:'M9 2c-8 8 10 12 0 20 M15 7h6 M15 12h5 M15 17h6',rivers:'M7 2c-9 8 17 9 3 20 M21 3c-8 1-2 7-8 8',contourDetail:'M3 18l4-7 3 3 3-11 3 10 3-4 3 9',grid:'M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18',roi:'M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 7h10v10H7z'};
+ icons.resistanceOverlay='M3 20 8 5l4 5 4-6 5 16M3 14h18M4 17h16';
  icons.buildingOverlay='M3 21V8h7v13M10 21V3h11v18M1 21h22M6 12h1m-1 4h1m6-9h2m2 0h1m-5 4h2m2 0h1m-5 4h2m2 0h1';
  icons.waterOverlay=icons.rivers;
  icons.heightOverlay=icons.height;
@@ -28,14 +31,21 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
  icons.eventsOverlay=icons.events;
  icons.trafficOverlay='M5 21L10 3h4l5 18 M12 5v3 M12 11v3 M12 17v3';
  icons.eventOverlay='M12 22s-7-6.5-7-12a7 7 0 1 1 14 0c0 5.5-7 12-7 12z M12 7v3l2 1';
- const shortLabels:Record<string,string>={background:'合成',landscape:'景观',height:'高度',economy:'经济',dividesOverlay:'分水岭',regionFill:'政权场',eventsOverlay:'事件',trafficOverlay:'交通',cities:'城市',borders:'区域场',waterOverlay:'水系'};
+ const shortLabels:Record<string,string>={economyOverlay:'经济场',resistanceOverlay:'战线阻力',background:'合成',landscape:'景观',height:'高度',economy:'经济',dividesOverlay:'分水岭',regionFill:'政权场',eventsOverlay:'事件',trafficOverlay:'交通',cities:'城市',borders:'区域场',waterOverlay:'内水',populationOverlay:'人口密度'};
  function iconButton(button:HTMLButtonElement,id:string,label:string){button.textContent='';button.title=label;button.setAttribute('aria-label',label);const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',icons[id]||icons.grid);svg.append(path);const text=document.createElement('span');text.className='icon-tile-label';text.textContent=shortLabels[id]||label;button.append(svg,text);}
  const bindings:{key:keyof ViewerSettings;widget:ReturnType<typeof controlWidget>}[]=[];
  const status=document.createElement('p');status.className='map-tools-error';status.setAttribute('role','status');
  async function run(command:PanelCommand){try{status.textContent='';await execute(command);refresh();}catch(error){status.textContent=(error as Error).message;refresh();}}
- const groups:[string,(keyof ViewerSettings)[]][]=[['图层与显示',[...MAP_OVERLAY_KEYS,'displayQuality']],['球体与视图',['projection','globeLighting','globeAtmosphere','globePitch','sunLon',...TERRAIN_DETAIL_KEYS,'grid']]];
+ const tiles=new Map<string,HTMLElement>();
+ const home=document.createElement('div');
+ home.className='layer-group layer-overlay-group';
+ const groups:[string,(keyof ViewerSettings)[]][]=[
+  ['我的图层',[...Object.keys(viewerLayers) as (keyof typeof viewerLayers)[],'displayQuality']],
+  ['场目录',[]],
+  ['球体与视图',['projection','globeLighting','globeAtmosphere','globePitch','sunLon',...TERRAIN_DETAIL_KEYS,'grid']]
+ ];
  const panels:HTMLElement[]=[],buttons:HTMLButtonElement[]=[];
- function activate(index:number){if(index!==0)speedMenu.hidePopover();panels.forEach((p,i)=>p.hidden=i!==index);buttons.forEach((b,i)=>{b.setAttribute('aria-selected',String(i===index));b.tabIndex=i===index?0:-1;});}
+ function activate(index:number){root.parentElement!.scrollTop=0;if(index!==0)speedMenu.hidePopover();panels.forEach((p,i)=>p.hidden=i!==index);buttons.forEach((b,i)=>{b.setAttribute('aria-selected',String(i===index));b.tabIndex=i===index?0:-1;});}
 
  function timelineBounds(s:ViewerSnapshot){
   const available=Boolean(s.historicalRegions?.available);
@@ -155,10 +165,9 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
   const tab=document.createElement('button');tab.type='button';tab.textContent=title;tab.id='map-tools-tab-'+index;tab.setAttribute('role','tab');tab.setAttribute('aria-controls',group.id);tab.onclick=()=>activate(index);buttons.push(tab);tabs.append(tab);
   tab.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const count=groups.length,next=e.key==='Home'?0:e.key==='End'?count-1:(index+(e.key==='ArrowRight'?1:count-1))%count;activate(next);buttons[next].focus();};
   const toggles=document.createElement('div');toggles.className='map-layer-choices';
-  let overlayMatrix:HTMLDivElement|undefined,sliderWrap:HTMLDivElement|undefined;
+  let sliderWrap:HTMLDivElement|undefined;
   if(index===0){
-   const makeGroup=(heading:string,cls:string)=>{const g=document.createElement('div');g.className='layer-group '+cls;const h=document.createElement('div');h.className='layer-group-head';h.textContent=heading;const m=document.createElement('div');m.className='map-layer-choices layer-icon-matrix';g.append(h,m);group.append(g);return m;};
-   overlayMatrix=makeGroup('叠加图层','layer-overlay-group');
+   group.append(home);
    sliderWrap=document.createElement('div');sliderWrap.className='map-sliders';
   }
   for(const key of keys){
@@ -169,7 +178,7 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
     widget.element.querySelector('.control-title')?.remove();
     widget.element.querySelectorAll<HTMLButtonElement>('button').forEach(button=>{iconButton(button,key,descriptor.label);if(descriptor.help)button.title=descriptor.label+' · '+descriptor.help;});
     if(key==='ethnicityOverlay')widget.element.title='GeoEPR 2023 · HEG 2020 © ETH Zürich · CC BY-NC-SA 4.0 · 美国人口普查局 2020';
-    overlayMatrix!.append(widget.element);
+    tiles.set(key,widget.element);
    }else if(index===0&&descriptor.kind==='range'){
     sliderWrap!.append(widget.element);
    }else if(descriptor.kind==='check')toggles.append(widget.element);else{if(toggles.childElementCount&&!toggles.parentNode)group.append(toggles);group.append(widget.element);}
@@ -238,7 +247,7 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
    group.append(timelineBox);
   }
   if(toggles.childElementCount&&!toggles.parentNode)group.append(toggles);
-  if(index===1){
+  if(index===2){
    for(const flight of [true,false]){
     const row=document.createElement('div');row.className='map-tool-actions';
     for(const preset of viewPresets){
@@ -253,6 +262,9 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
   }
   root.append(group);
  });
+ const syncDirectory=createFieldDirectory(home,panels[1],tiles,()=>{
+  activate(1);panels[1].querySelector('input')!.focus();
+ },message=>{status.textContent=message;});
  activate(0);
  document.querySelector('.map-dock')!.append(status);
  window.addEventListener('pagehide',stop,{once:true,signal});
@@ -274,6 +286,7 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
   const s=snapshot(),isGlobe=s.settings.projection==='globe'&&s.gpu;
  for(const {key,widget} of bindings){
   widget.sync(s.settings[key],overlayDisabled(key,s)||(!s.gpu&&TERRAIN_DETAIL_KEYS.some(detail=>detail===key))||(!s.gpu&&['projection','globeLighting','globeAtmosphere','globePitch','sunLon'].includes(key))||(!isGlobe&&['globeLighting','globeAtmosphere','globePitch','sunLon'].includes(key))||(isGlobe&&key==='sunLon'&&s.settings.globeLighting!=='solar'));}
+  syncDirectory(s);
   const rb=timelineBounds(s),tlDisabled=rb.disabled,maxY=rb.maxY;
   if(tlDisabled){stop();queued=null;speedMenu.hidePopover();}
   const target=playing?undefined:(queued??seeking)?.month;

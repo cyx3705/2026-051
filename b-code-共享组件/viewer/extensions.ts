@@ -1,10 +1,10 @@
 import type {createNomosMap,MapCatalog,MapPresentation,NomosMap,MapViewSettings} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 import type {NomosModeContext,ModeEntry,MapFieldStyle} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/mode-plugin.js';
 import type {ModePanelPage,PanelCommand,PanelPage,ViewerSnapshot} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
-import {overlayFields,settingsDirty,modeDirty} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
+import {settingsDirty,modeDirty} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
 import {mapAppearance} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
 import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
-import {overlayOwners} from '../contracts/panel-overlays.js';
+import {overlayOwners,viewerLayers} from '../contracts/panel-overlays.js';
 
 export interface ExtensionContext {
  map:NomosMap;
@@ -73,11 +73,12 @@ export async function createExtensions(createMap:typeof createNomosMap,currentSi
  const text:Record<string,string>={};
  let locked=false, catalog:MapCatalog;
  let historicalRegionsCatalog={available:false,minYear:0,maxYear:2000};
- const keys=Object.keys({...overlayFields,terrainPrediction:1,mapStyle:1,polityLanguage:1,paperLightness:1,saturation:1,contrast:1,
+ const keys=Object.keys({...viewerLayers,terrainPrediction:1,mapStyle:1,polityLanguage:1,paperLightness:1,saturation:1,contrast:1,
   projection:1,globeLighting:1,globePitch:1,globeAtmosphere:1,sunLon:1,contourDetail:1,grid:1,displayQuality:1,
   bendStrength:1,fractalIntensity:1,sourceStrength:1,phaseShift:1,terrainFractal:1,regionTimeline:1,regionYear:1});
  function snapshot():ViewerSnapshot{
-  return {settings:Object.fromEntries(keys.map(k=>[k,state[k]])) as unknown as ViewerSnapshot['settings'],camera:{...camera},calendarDate:state.historyDate,
+  return {fieldCatalog:catalog&&{fields:catalog.fields,fieldDirectory:catalog.fieldDirectory},
+   settings:Object.fromEntries(keys.map(k=>[k,state[k]])) as unknown as ViewerSnapshot['settings'],camera:{...camera},calendarDate:state.historyDate,
    blend:state.blend,cameraInteracting:!!state.drag,gpu:!!gpu,waterOverlayAvailable:!!catalog?.fields.water,
    populationAvailable:!!catalog?.fields.population,buildingAvailable:!!catalog?.fields.building,ethnicityAvailable:!!catalog?.fields.ethnicity,busy:false,
    historicalRegions:historicalRegionsCatalog,timelineLocked:locked,text,pages:[...pages.values()],

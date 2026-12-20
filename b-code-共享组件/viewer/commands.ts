@@ -1,5 +1,5 @@
 import type {ExtensionContext} from './extensions.js';
-import {overlayFields} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/panel.js';
+import {viewerLayers} from '../contracts/panel-overlays.js';
 import type {MapLayerFlags} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 
 import {callTool} from '../contracts/tool-client.js';
@@ -77,7 +77,7 @@ export function mount({map,render,signal,snapshot,components,settingsChanged,sav
  if(render)return;
  const params=new URLSearchParams(location.search);
  const layerKeys:Record<string,keyof MapLayerFlags>={
-  ...overlayFields,terrainPrediction:'terrainPrediction',
+  ...viewerLayers,terrainPrediction:'terrainPrediction',
  };
 
  let timelineRequest:AbortController|undefined;

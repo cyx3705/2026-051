@@ -112,9 +112,9 @@ async function update(){
   try{
     display??=await createDisplay();
     signal.throwIfAborted();
-    const pop=sigma?F.populationDensity.gaussianBlur(sigma*1000):F.populationDensity;
+    const pop=sigma?F.combined.populationDensity.gaussianBlur(sigma*1000):F.combined.populationDensity;
     const result=pop.divide(slope.multiply(weight).add(1));
-    const next=await renderFields([result,F.populationDensity,slope,F.coast],{level,x,y,width,height,signal,accelerator:gpu});
+    const next=await renderFields([result,F.combined.populationDensity,slope,F.coast],{level,x,y,width,height,signal,accelerator:gpu});
     signal.throwIfAborted();
     tiles=next;
     const km=dx*width>180?50:dx*width>85?20:10;
