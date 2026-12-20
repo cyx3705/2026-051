@@ -14,6 +14,7 @@ const cudaInputs = await Promise.all([
   'src/frontline_cuda.cu',
   'src/frontline_frame.hpp',
   'include/thread_pool.hpp',
+  resolve(process.env.NOMOS_CORE_DIR || resolve(root, '../../2026-052-NomosCore'), 'b-算子库/src/solver_plans.hpp'),
   'Build-Cuda.ps1',
 ].map(name => readFile(resolve(solverRoot, name))));
 const cudaHash = createHash('sha256').update(Buffer.concat(cudaInputs)).digest('hex');

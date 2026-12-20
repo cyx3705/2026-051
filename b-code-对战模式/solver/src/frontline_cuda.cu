@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cuda_runtime.h>
+#include "solver_plans.hpp"
 #include <memory>
 #include <node_api.h>
 #include <stdexcept>
@@ -312,7 +313,7 @@ struct Solver
     Device<unsigned> band;
     bool resident = false;
     Device<float> fields, phi, next, shield, previous, changeTimes;
-    Device<double> curvature;
+    Device<double> curvature, evidence;
     Device<Drive> drives;
     Device<unsigned char> affected;
     Mirror mirror;
@@ -335,8 +336,12 @@ struct Solver
         indices.reserve(count);
         if (count)
             check(cudaMemcpy(indices.p, ids.data(), count * 4, cudaMemcpyHostToDevice));
-        fields.read(in, size_t(n) * 6);
-        curvature.read(in, n);
+        fields.reserve(size_t(n) * 6);
+        curvature.reserve(n);
+        evidence.read(in, n);
+        updateMobility(in);
+        const size_t bytes = 3ull*n*sizeof(float);
+        check(cudaMemcpy(fields.p+3ull*n, in.take(bytes), bytes, cudaMemcpyHostToDevice));
         const int oc = n - ac;
         std::vector<int> padding(size_t(oc) * 2);
         if (oc) {
@@ -355,9 +360,12 @@ struct Solver
     }
     void updateMobility(Reader &in) {
         require(n > 0, "missing grid");
-        const size_t bytes = 3ull*n*sizeof(float);
-        check(cudaMemcpy(fields.p, in.take(bytes), bytes, cudaMemcpyHostToDevice));
-        curvature.read(in,n);
+        double strength;
+        std::memcpy(&strength,in.take(sizeof(strength)),sizeof(strength));
+        require(strength>=0 && strength<=2.5,"invalid field strength");
+        using namespace nomos::response;
+        evaluate<Field_mobility><<<(n+255)/256,256>>>(n,evidence.p,strength,fields.p,curvature.p);
+        check(cudaGetLastError());
     }
     void updateHeat(Reader &in) {
         require(n > 0, "missing grid");

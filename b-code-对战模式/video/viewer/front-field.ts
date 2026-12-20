@@ -19,9 +19,3 @@ export async function computeFrontField(bounds:number[],width:number,height:numb
  if(data.byteLength!==width*height*4)throw Error('战线场计算尺寸不匹配');
  return{width,height,bounds:[...bounds],values:new Float32Array(data)};
 }
-export function fieldValue(field:EuropeFrontField,x:number,y:number){
- const {bounds:b,width:w,height:h,values:v}=field;if(x<b[0]||x>b[2]||y<b[1]||y>b[3])return 0;
- const gx=(x-b[0])/(b[2]-b[0])*(w-1),gy=(b[3]-y)/(b[3]-b[1])*(h-1),ix=Math.min(w-2,Math.floor(gx)),iy=Math.min(h-2,Math.floor(gy)),u=gx-ix,t=gy-iy,i=iy*w+ix;
- return(v[i]*(1-u)+v[i+1]*u)*(1-t)+(v[i+w]*(1-u)+v[i+w+1]*u)*t;
-}
-export const mobility=(e:number)=>.02+.98*Math.exp(-5*Math.pow(e,1.55));

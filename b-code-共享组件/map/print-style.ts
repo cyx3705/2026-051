@@ -43,50 +43,16 @@ const glslColor = (hex:string) =>
 // Reuse the coast distance, relief and joint field colour before photographic
 // lighting. Distance bands are in km and contours use the displayed elevation.
 export const printPaletteGLSL=`
-// Average log intensity in the display window, so an isolated peak cannot
-// colour its entire neighbourhood. Fade out before the texture boundary.
-float economyContext(highp sampler2D source, vec4 grid, ivec4 rect, vec2 uv, float center) {
-  if (grid.w <= 0.) return center;
-  vec2 p = uv*vec2(grid.z,grid.z*.5)-grid.xy-.5;
-  p.x += grid.z*round((.5*float(rect.z)-p.x)/grid.z);
-  vec2 edge = min(p,vec2(rect.zw)-1.-p);
-  float amount = grid.w*smoothstep(2.,5.,min(edge.x,edge.y));
-  if (amount <= 0.) return center;
-  ivec2 origin = ivec2(floor(p))+rect.xy;
-  vec2 f = fract(p);
-  float total=0., weights=0.;
-  for (int j=-2;j<=3;j++) for (int i=-2;i<=3;i++) {
-    vec2 delta = vec2(i,j)-f;
-    float w = max(0.,1.-dot(delta,delta)/9.);
-    w *= w;
-    float d = texelFetch(source,origin+ivec2(i,j),0).a;
-    total += w*log2(1.+max(0.,d)/${low.density.toFixed(1)});
-    weights += w;
-  }
-  return mix(center,total/weights,amount);
-}
-
 // Density is USD2015/km². A continuous wash leaves low values close to paper.
 vec4 economyPigment(float density,vec2 uv) {
   if (!(density > 0.0)) return vec4(0.);
-  float q = log2(1.+density/${low.density.toFixed(1)});
-  float context = economyContext(fieldWindow0,fieldGrid0,fieldRect0,uv,q);
-  if (fieldGrid0.w < 1.) {
-    float outer = economyContext(fieldWindow1,fieldGrid1,fieldRect1,uv,q);
-    context += (1.-fieldGrid0.w)*(outer-q);
-  }
-  q = mix(q,context,.82);
+  float q = economyIntensity(density,uv,${low.density.toFixed(1)});
   vec3 hue = mix(${glslColor(low.color)},${glslColor(middle.color)},
                  smoothstep(${gdpLog(low.density)},${gdpLog(middle.density)},q));
   hue = mix(hue,${glslColor(high.color)},
             smoothstep(${gdpLog(middle.density)},${gdpLog(high.density)},q));
   float weight = q*(.29+.00625*q*q+.75/(1.+q*q));
   return vec4(hue,weight);
-}
-// Preserve the continuous signal for night lighting and resistance.
-float economyTone(float density) {
-  if (!(density > 0.0)) return 0.0;
-  return clamp(log(1.0+density/30000.0)/log(10001.0),0.0,1.0);
 }
 const vec3 etchingPaper=vec3(.985,.973,.943);
 const vec3 printLuma=vec3(.2126,.7152,.0722);

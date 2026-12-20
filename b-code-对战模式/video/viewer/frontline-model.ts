@@ -1,3 +1,4 @@
+import {evaluateMobility} from '../../../../2026-052-NomosCore/b-code-图引擎/contracts/field.js';
 import {computeAdaptiveSurgeKm,computeGeographicDistanceMetres,geographicLatitudeScale} from '../contracts/battle-script.js';
 import type {CudaSubsteps,SubstepResult} from './frontline-cuda.js';
 import {CITY_ATTACK_ARROW_FADE,CITY_ATTACK_ARROW_HOLD,type CityAttackArrow,type CityAttackBranchProgress,type CityAttackHold,type CityAttackPath,type GridModel,type GridSnapshot,type Drive,type SnapshotDrive} from '../contracts/battle-types.js';
@@ -91,10 +92,20 @@ class FrontModel{
  declare heatC: Float32Array;
  declare heatS: Float32Array;
  declare initial: Float32Array;
- declare mobility: Float32Array;
- private curvatureMobility: Float64Array;
- declare arrowMobility: Float32Array;
- readonly pressureTransmission: Float32Array;
+ private response?:{movement:Float32Array;arrow:Float32Array;pressure:Float32Array;curve:Float64Array};
+ private responseDirty=true;
+ private responsePlanes(){
+  const p=this.response??={movement:new Float32Array(this.n),arrow:new Float32Array(this.n),
+   pressure:new Float32Array(this.n),curve:new Float64Array(this.n)};
+  if(this.responseDirty){
+   evaluateMobility(this.data.evidence,this.mobilityStrength??1,p.movement,p.arrow,p.pressure,p.curve);
+   this.responseDirty=false;
+  }
+  return p;
+ }
+ get mobility(){return this.responsePlanes().movement;}
+ get arrowMobility(){return this.responsePlanes().arrow;}
+ get pressureTransmission(){return this.responsePlanes().pressure;}
  private mobilityStrength?:number;
  declare n: number;
  declare next: Float32Array;
@@ -149,8 +160,7 @@ class FrontModel{
  initialChanged?:Float32Array;
  initialAffected?:Uint8Array;
 
- constructor(m:GridModel){this.data=m;this.w=m.width;this.h=m.height;this.n=this.w*this.h;this.dx=(m.bounds[2]-m.bounds[0])/(this.w-1)/m.metric;this.dy=(m.bounds[3]-m.bounds[1])/(this.h-1)/m.metric;this.cell=Math.min(this.dx,this.dy);this.domain=Uint8Array.from(m.domain);this.sea=m.sea?.length===this.n?Uint8Array.from(m.sea):null;this.initial=Float32Array.from(m.phi);this.mobility=new Float32Array(this.n);this.curvatureMobility=new Float64Array(this.n);this.arrowMobility=new Float32Array(this.n);
-  this.pressureTransmission=new Float32Array(this.n);
+ constructor(m:GridModel){this.data=m;this.w=m.width;this.h=m.height;this.n=this.w*this.h;this.dx=(m.bounds[2]-m.bounds[0])/(this.w-1)/m.metric;this.dy=(m.bounds[3]-m.bounds[1])/(this.h-1)/m.metric;this.cell=Math.min(this.dx,this.dy);this.domain=Uint8Array.from(m.domain);this.sea=m.sea?.length===this.n?Uint8Array.from(m.sea):null;this.initial=Float32Array.from(m.phi);
   this.setFieldStrength(m.dynamics.fieldStrength??1);this.setTemperature(m.dynamics.temperatureStrength??1);
   this.driveBlocks=new DriveBlocks(this.n);
   let ac=0,oc=0;for(let i=0;i<this.n;i++){if(this.domain[i])ac++;else oc++;}
@@ -212,22 +222,7 @@ class FrontModel{
   this.data.dynamics.fieldStrength=s;
   if(this.mobilityStrength===s)return false;
   this.mobilityStrength=s;
-  const ev=this.data.evidence,mob=this.mobility,amob=this.arrowMobility,curvature=this.curvatureMobility,transmission=this.pressureTransmission;
-  if(s===0){mob.fill(1);amob.fill(1);curvature.fill(1);transmission.fill(1);this.updateSurgeLimit();return true;}
-  const saturatedMobility=.012+1.838*Math.exp(-6.8);
-  const saturatedCurvature=Math.pow(Math.fround(saturatedMobility),1.35),openCurvature=Math.pow(1.85,1.35);
-  for(let i=0;i<this.n;i++){
-   const resistance=Math.max(0,ev[i])*s;
-   if(resistance===0){mob[i]=1.85;amob[i]=1;curvature[i]=openCurvature;transmission[i]=1;continue;}
-   if(resistance>=1){mob[i]=saturatedMobility;amob[i]=.14;curvature[i]=saturatedCurvature;}
-   else{
-    mob[i]=.012+1.838*Math.exp(-6.8*Math.pow(resistance,1.15));
-    curvature[i]=Math.pow(Math.min(1.85,mob[i]),1.35);
-    // Keep primary breakthrough arrows unchoked by high-contrast barriers.
-    amob[i]=Math.max(0.14,.02+.98*Math.exp(-4.2*Math.pow(resistance,1.55)));
-   }
-   transmission[i]=.1+.9*Math.exp(-3*resistance);
-  }
+  this.responseDirty=true;
   this.updateSurgeLimit();return true;
  }
  setTemperature(strength:number,minimum=this.data.dynamics.temperatureMin){
@@ -267,6 +262,7 @@ class FrontModel{
    }
   }
   // Bound the thermal speed over any half-period, including a front moving between phases.
+  const movement=this.mobility;
   const baseBudget=1000*limit/(Math.PI*d.correlationSeconds*metric);
   for(let row=0;row<this.h;row++){
    const latScale=geographicLatitudeScale(bounds[3]-row*this.dy*metric);
@@ -274,7 +270,7 @@ class FrontModel{
    for(let i=row*this.w,end=i+this.w;i<end;i++){
     const localKm=useAdaptive&&compSurge&&this.surgeCellCompId[i]>=0?compSurge[this.surgeCellCompId[i]]:limit;
     const speedLimit=localKm===limit?uniformLimit:(1000*localKm/(Math.PI*d.correlationSeconds*metric))/latScale;
-    const speed=(min+(max-min)*this.heatWeight[i])*d.temperature*d.thermalSpeedGroundMetresPerSecond*1.35*this.mobility[i];
+    const speed=(min+(max-min)*this.heatWeight[i])*d.temperature*d.thermalSpeedGroundMetresPerSecond*1.35*movement[i];
     const amplitude=speed*Math.hypot(this.baseHeatS[i],this.baseHeatC[i]);
     const scale=amplitude>speedLimit?speedLimit/amplitude:1;
     cappedS[i]=this.baseHeatS[i]*scale;cappedC[i]=this.baseHeatC[i]*scale;
@@ -1158,7 +1154,7 @@ class FrontModel{
   const dx=this.dx,dy=this.dy,inv2dx=1/(2*dx),inv2dy=1/(2*dy),invDx=1/dx,invDy=1/dy,invDx2=invDx*invDx,invDy2=invDy*invDy;
   const diffCoeff=Math.min(0.004*this.cell*this.cell/dt,2200);
   const active=this.active,band=this.bandK,bc=this.bandCount,lIdx=this.leftIdx,rIdx=this.rightIdx,uIdx=this.upIdx,dIdx=this.downIdx;
-  const mob=this.mobility,amob=this.arrowMobility,hS=this.heatS,hC=this.heatC,tempSpeed=effTemp*dyn.thermalSpeedGroundMetresPerSecond*1.35,invCorrSec=1/dyn.correlationSeconds;
+  const hS=this.heatS,hC=this.heatC,tempSpeed=effTemp*dyn.thermalSpeedGroundMetresPerSecond*1.35,invCorrSec=1/dyn.correlationSeconds;
   const floorSpeed=dyn.temperatureMin===undefined?tempSpeed:dyn.temperature*dyn.temperatureMin*dyn.thermalSpeedGroundMetresPerSecond*1.35;
   const speedRange=tempSpeed-floorSpeed;
   const dActor=this.driveActor,spatial=this.spatial,changed=this.changed,affected=this.affected;
@@ -1189,11 +1185,13 @@ class FrontModel{
   if(this.cuda){
    const defenseStart=localDrives.length;
    for(let dj=0;dj<defCount;dj++){const j=defIdx[dj];localDrives.push({actor:dActor[j],cos:0,sin:0,w:weights[j],spatial:spatial[j]});}
-   gpu=this.cuda.solve(this,this.curvatureMobility,localDrives,localAttCount,pocketStart,defenseStart,sub,dt,t,invCorrSec,floorSpeed,speedRange,actor*warSpeed,diffCoeff,shields);
+   gpu=this.cuda.solve(this,localDrives,localAttCount,pocketStart,defenseStart,sub,dt,t,invCorrSec,floorSpeed,speedRange,actor*warSpeed,diffCoeff,shields);
 
   }
   const audit=!!gpu&&this.cuda.verify;
-  if(!gpu||audit)for(let s=0;s<sub;s++){const p=this.phi,next=this.next;const phase=(t+s*dt)*invCorrSec,sn=Math.sin(phase),cs=Math.cos(phase),subTime=this.time+s*dt;
+  const planes=(!gpu||audit)?this.responsePlanes():undefined;
+  const mob=planes?.movement,amob=planes?.arrow;
+  if(planes)for(let s=0;s<sub;s++){const p=this.phi,next=this.next;const phase=(t+s*dt)*invCorrSec,sn=Math.sin(phase),cs=Math.cos(phase),subTime=this.time+s*dt;
    for(let k0=0;k0<bc;k0++){const k=band[k0],i=active[k],v=p[i];
     const l=p[lIdx[k]],r=p[rIdx[k]],u=p[uIdx[k]],d=p[dIdx[k]];
     const lap=(l+r-2*v)*invDx2+(u+d-2*v)*invDy2;
@@ -1201,7 +1199,7 @@ class FrontModel{
     const candidates=blocks[i>>>5];
     if(candidates.length){
      const gx=(r-l)*inv2dx,gy=(u-d)*inv2dy,invLen=1/(Math.sqrt(gx*gx+gy*gy)||1);
-     const breached=affected[i]!==0,transmission=this.pressureTransmission[i];
+     const breached=affected[i]!==0,transmission=planes.pressure[i];
      for(let lane=0;lane<candidates.length;lane++){
       const j=candidates[lane],drive=localDrives[j],weight=drive.spatial[i];
       if(!weight)continue;
@@ -1240,7 +1238,7 @@ class FrontModel{
      const mDiff=sumM/mc-v,excess=Math.abs(mDiff);
      if(excess>0.4*this.cell){
       const gate=smooth((excess-0.4*this.cell)/(0.9*this.cell));
-      const fieldScale=this.curvatureMobility[i];
+      const fieldScale=planes.curve[i];
       const normCurv=Math.max(-2,Math.min(2,mDiff/(4*this.cell)));
       // Time-strengthening macro straightening when a region has no recent front crossings, while preserving small-scale jaggedness (excess <= 0.4*cell).
       const calm=Math.max(0,subTime-changed[i]);

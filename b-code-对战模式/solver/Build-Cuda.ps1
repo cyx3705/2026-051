@@ -1,13 +1,15 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([switch]$IfNeeded)
 $ErrorActionPreference = 'Stop'
 $build = Join-Path $PSScriptRoot 'build'
 $source = Join-Path $PSScriptRoot 'src/frontline_cuda.cu'
 $frameHeader = Join-Path $PSScriptRoot 'src/frontline_frame.hpp'
 $poolHeader = Join-Path $PSScriptRoot 'include/thread_pool.hpp'
+$core = if ($env:NOMOS_CORE_DIR) { $env:NOMOS_CORE_DIR } else { Join-Path $PSScriptRoot '../../../2026-052-NomosCore' }
+$plans = Join-Path $core 'b-算子库/src/solver_plans.hpp'
 $sha = [Security.Cryptography.SHA256]::Create()
 try {
-    $inputs = [IO.File]::ReadAllBytes($source) + [IO.File]::ReadAllBytes($frameHeader) + [IO.File]::ReadAllBytes($poolHeader) + [IO.File]::ReadAllBytes($PSCommandPath)
+    $inputs = [IO.File]::ReadAllBytes($source) + [IO.File]::ReadAllBytes($frameHeader) + [IO.File]::ReadAllBytes($poolHeader) + [IO.File]::ReadAllBytes($plans) + [IO.File]::ReadAllBytes($PSCommandPath)
     $digest = [BitConverter]::ToString($sha.ComputeHash([byte[]]$inputs)).Replace('-', '').ToLowerInvariant()
 } finally {
     $sha.Dispose()
@@ -26,6 +28,7 @@ $vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvars64.bat'
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 $stage = Join-Path $build ("cuda-build-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
+Copy-Item -LiteralPath $plans -Destination $stage
 $batch = Join-Path $stage 'compile-cuda.cmd'
 $nodeVersion = (& node -p 'process.versions.node').Trim()
 $headers = Join-Path $env:LOCALAPPDATA "node-gyp/Cache/$nodeVersion"
@@ -36,7 +39,7 @@ chcp 65001 >nul
 call "$vcvars" >nul
 if errorlevel 1 exit /b 1
 cd /d "$stage"
-"$nvcc" -std=c++17 -O3 --default-stream per-thread --fmad=false --prec-div=true --prec-sqrt=true -gencode arch=compute_75,code=compute_75 -gencode arch=compute_89,code=sm_89 -shared -I"$headers/include/node" -I"$PSScriptRoot/include" -Xcompiler /utf-8 "$source" "$headers/x64/node.lib" -o NomosFrontlineCuda.node
+"$nvcc" -std=c++17 -O3 --default-stream per-thread --fmad=false --prec-div=true --prec-sqrt=true -gencode arch=compute_75,code=compute_75 -gencode arch=compute_89,code=sm_89 -shared -I. -I"$headers/include/node" -I"$PSScriptRoot/include" -Xcompiler /utf-8 "$source" "$headers/x64/node.lib" -o NomosFrontlineCuda.node
 "@
 [IO.File]::WriteAllText($batch, ($command -replace "\r?\n", "`r`n") + "`r`n", [Text.UTF8Encoding]::new($false))
 & cmd.exe /d /c $batch

@@ -19,9 +19,9 @@ export class CudaSubsteps {
   for(const a of arrays){bytes.set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength),offset);offset+=a.byteLength;}
   return this.dispatch(bytes.buffer);
  }
- solve(m:NomosFrontModel,curvature:Float64Array,drives:LocalDrive[],attack:number,pockets:number,defense:number,
+ solve(m:NomosFrontModel,drives:LocalDrive[],attack:number,pockets:number,defense:number,
        sub:number,dt:number,phaseTime:number,invCorr:number,floorSpeed:number,speedRange:number,warSpeed:number,diff:number,shields:LocalDrive[]):SubstepResult {
-  const strength=m.data.dynamics.fieldStrength;
+  const strength=m.data.dynamics.fieldStrength??1;
   if(this.owner!==m){
    // Park inactive epochs in ordinary RAM so repeated epoch switches do not
    // keep the old CUDA page-locked mirrors alive through cached models.
@@ -31,7 +31,7 @@ export class CudaSubsteps {
     this.owner.affected=this.owner.affected.slice();
    }
    const mirror=this.send([Int32Array.of(4,m.n,m.activeCount,m.w),m.active,m.leftIdx,m.rightIdx,m.upIdx,m.downIdx,m.macroNbrs,
-    Int32Array.from(m.macroNbrCount),m.mobility,m.arrowMobility,m.pressureTransmission,m.heatS,m.heatC,m.heatWeight,curvature,m.outside,m.outsideNearest]);
+    Int32Array.from(m.macroNbrCount),Float64Array.from(m.data.evidence),Float64Array.of(strength),m.heatS,m.heatC,m.heatWeight,m.outside,m.outsideNearest]);
    const words=Math.ceil(m.activeCount/32);
    if(!mirror||mirror.byteLength!==9*m.n+4*words)throw Error('Invalid CUDA host mirror');
    this.mirror={field:new Float32Array(mirror,0,m.n),changed:new Float32Array(mirror,4*m.n,m.n),
@@ -39,7 +39,7 @@ export class CudaSubsteps {
    this.owner=m;this.heatVersion=m.heatVersion;this.strength=strength;this.slots.clear();this.invalidate();
   }else{
    if(this.strength!==strength){
-    this.send([Int32Array.of(5),m.mobility,m.arrowMobility,m.pressureTransmission,curvature]);
+    this.send([Int32Array.of(5),Float64Array.of(strength)]);
     this.strength=strength;
    }
    if(this.heatVersion!==m.heatVersion){
