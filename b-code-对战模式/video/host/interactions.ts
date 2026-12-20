@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {COMPUTE,DATA,ROOT} from '../../host/src/paths.js';
-import {CountryRenderCache} from '../../../../2026-052-NomosCore/b-code-图引擎/server/country-render-cache.js';
+import {countryRender} from '../../../../2026-052-NomosCore/b-code-图引擎/server/country-render-cache.js';
 import {TerritoryTopology,type AtlasRequest} from '../contracts/territory-topology.js';
 import {ArbitrationSessions} from './arbitration.js';
 import type {LiveSession} from './live-session.js';
@@ -11,7 +11,7 @@ export type BattleInteractions=ReturnType<typeof createBattleInteractions>;
 
 export function createBattleInteractions(url:string,live:LiveSession){
  const atlasMemory=new Map<string,Promise<TerritoryTopology>>();
- const atlasCache=new CountryRenderCache(DATA,COMPUTE,'territory-atlas');
+ const atlasCache=countryRender(DATA,COMPUTE,'territory.atlas');
  let atlasRevision:Promise<string>|undefined;
  const arbitration=new ArbitrationSessions(url,undefined,spec=>{
   const key=JSON.stringify(spec),found=atlasMemory.get(key);

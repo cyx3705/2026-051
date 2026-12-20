@@ -26,7 +26,7 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
  const dataDir=await realpath(process.env.NOMOS_DATA_DIR||join(core,'b-Data'));
  for(const [from,to,folders] of [
   [root,modules,[...manifest.paths.sourceRoots,'tsconfig.json','z-MapLab账号/logo.svg','z-视频/[正片]昭昭天命/sidebar.json']],
-  [core,engine,['b-code-图引擎','b-code-内核','b-算子库','b-组合场库']]
+  [core,engine,['b-code-图引擎','b-code-内核','b-算子库','b-组合场库','b-缓存库']]
  ]){
   for(const folder of [...folders,'node_modules','package.json','project.manifest.json']){
    await cp(join(from,folder),join(to,folder),{recursive:true,filter:file=>{
@@ -198,10 +198,15 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
   });
   assert.equal(await page.evaluate(()=>window.nomosMap.renderer.gpu.gl.getError()),0);
   assert.equal(await page.locator('canvas').count(),count);
-  assert.ok(!resources.has('/api/map/grid'));
+  // sample() exposes the display resolution immediately and starts the raw point probe asynchronously.
   for(const field of ['building','population']){
-   assert.ok([...resources].some(p=>p.startsWith('/_engine/fields/'+field+'/detail/')&&p.endsWith('.f32.gz')));
+   const isOriginal=p=>p.startsWith('/_engine/fields/'+field+'/detail/')&&p.endsWith('.f32.gz');
+   if(![...resources].some(isOriginal)){
+    await page.waitForRequest(request=>isOriginal(new URL(request.url()).pathname),{timeout:15000});
+   }
+   assert.ok([...resources].some(isOriginal),field+' original tile');
   }
+  assert.ok(!resources.has('/api/map/grid'));
   page.off('request',watch);
   await building.evaluate(b=>b.click());
   await page.waitForFunction(()=>!window.nomosMap.renderer.state.buildingOverlay);

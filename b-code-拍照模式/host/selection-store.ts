@@ -1,8 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,readFile,writeFile,rename,rm,readdir,stat} from 'node:fs/promises';
 import {promisify} from 'node:util';
 import {gzip,gunzip} from 'node:zlib';
-import {driveCachePath} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
+import {diskStore} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import {parseCountryPhotoRequest,type PhotoEdit,type PhotoPolygons,type SavedSelection,type SelectionInfo} from '../contracts/country-photo.js';
 
 const compress=promisify(gzip),expand=promisify(gunzip);
@@ -10,28 +9,20 @@ const digest=(data:Buffer)=>createHash('sha256').update(data).digest('hex');
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 type RecordEdit=Extract<PhotoEdit,{level:0}>|(Omit<Exclude<PhotoEdit,{level:0}>,'geometry'>&{object:string});
 type Manifest=Omit<SavedSelection,'edits'>&SelectionInfo&{version:1;edits:RecordEdit[]};
-function path(...parts:string[]){
- const file=driveCachePath(process.env.NOMOS_SELECTION_CACHE||process.env.NOMOS_GRID_CACHE||'F:/NomosCache','photo-selections-v1',...parts);
- if(!file)throw Error('F 盘选区缓存不可用');
- return file;
-}
-async function atomic(file:string,data:Buffer|string){
- const tmp=file+'.'+randomUUID()+'.tmp';
- try{await writeFile(tmp,data);await rename(tmp,file);}
- finally{await rm(tmp,{force:true}).catch(()=>{});}
-}
+const selections=diskStore('photo.selections','051');
+const {path,write:atomic,read:readFile,stat}=selections;
 function info({selection,date,name,updated,count,draft}:Manifest):SelectionInfo{
  return {selection,date,name,updated,count,draft};
 }
 async function manifest(id:string):Promise<Manifest>{
  if(!uuid.test(id))throw Error('选区编号无效');
- const data=JSON.parse(await readFile(path(id+'.json'),'utf8'));
+ const data=JSON.parse(await readFile(id+'.json').then(b=>b.toString('utf8')));
  if(data.version!==1||data.selection!==id||!Array.isArray(data.edits))throw Error('选区索引无效');
  return data;
 }
 export async function listSelections(){
- await mkdir(path(),{recursive:true});
- const files=await readdir(path());
+ await selections.ensure();
+ const files=await selections.list();
  const entries:SelectionInfo[]=[];
  for(const file of files)if(file.endsWith('.json')&&uuid.test(file.slice(0,-5))){
   try{entries.push(info(await manifest(file.slice(0,-5))));}catch{/* One damaged index must not hide the others. */}
@@ -56,7 +47,7 @@ export async function readSelectionEdges(key:string){
 export async function writeSelectionEdges(key:string,bytes:Buffer){
  const file=edgePath(key);
  if(!bytes.length||bytes.length>edgeLimit||bytes.length%16)throw Error('边界索引格式无效');
- await mkdir(path('geometry'),{recursive:true});
+ await selections.ensure('geometry');
  await atomic(file,Buffer.concat([Buffer.from(digest(bytes)),bytes]));
 }
 
@@ -103,7 +94,7 @@ export async function writeSelection(input:unknown,update?:{id?:string;keep:numb
     prior&&((!prior.draft&&!update?.fork&&!update?.copy)||prior.updated!==update?.updated||prior.date!==date))
   throw Error('选区版本已变化，请重新保存');
  const selection=prior&&!update?.fork&&!update?.copy?prior.selection:randomUUID();
- await mkdir(path('geometry'),{recursive:true});
+ await selections.ensure('geometry');
  const records=prior?.edits.slice(0,keep)??[];
  for(const edit of edits)records.push(await storeEdit(edit));
  const name=customCountries.find(c=>c.id===country)?.name??country;
