@@ -101,15 +101,10 @@ function sharedMapReady(){
   changed();
  }).catch(error=>{fractalReady=undefined;throw error;});
 }
-let frontLandscapeReady:Promise<void>|undefined;
 async function ensureFrontLandscape(){
- if(!gpu)return;
- return frontLandscapeReady??=apiFetch('/frontline-landscape').then(async r=>{
-  if(!r.ok)throw Error('战线场景观数据读取失败');
-  const bytes=new Uint8Array(await r.arrayBuffer());
-  signal.throwIfAborted();
-  gpu.setResistanceAtlas(bytes);
- }).catch(e=>{frontLandscapeReady=undefined;throw e;});
+ signal.throwIfAborted();
+ await gpu.ensureResistanceAtlas();
+ signal.throwIfAborted();
 }
 let battleCode: BattleCode;
 let frontline: InstanceType<BattleCode['NomosFrontline']>;
