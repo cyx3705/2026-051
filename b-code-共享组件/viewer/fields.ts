@@ -21,7 +21,7 @@ async function createDisplay(){
       gl_Position=vec4(p*2.-1.,0.,1.);
     }`,`#version 300 es
     precision highp float;
-    uniform highp sampler2D values,coast,coverage;
+    uniform highp sampler2D values,coverage;
     uniform bool slope;
     out vec4 color;
     const vec3 palette[5]=vec3[5](vec3(18,43,56),vec3(23,99,106),vec3(64,185,148),vec3(250,230,154),vec3(255,135,74));
@@ -29,8 +29,7 @@ async function createDisplay(){
       ivec2 p=ivec2(gl_FragCoord.xy);
       p.y=textureSize(values,0).y-1-p.y;
       vec3 rgb;
-      if(texelFetch(coast,p,0).r<0.)rgb=vec3(8,26,42);
-      else if(texelFetch(coverage,p,0).r==0.)rgb=vec3(72,77,83);
+      if(texelFetch(coverage,p,0).r==0.)rgb=vec3(72,77,83);
       else{
         float v=max(0.,texelFetch(values,p,0).r);
         float t=slope?sqrt(v*100./60.):log(1.+v)/log(20001.);
@@ -45,17 +44,17 @@ async function createDisplay(){
   gl.disable(gl.DITHER);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
   const slopeMode=gl.getUniformLocation(program,'slope');
-  for(const [i,name] of ['values','coast','coverage'].entries()){
+  for(const [i,name] of ['values','coverage'].entries()){
     gl.uniform1i(gl.getUniformLocation(program,name),i);
     gl.activeTexture(gl.TEXTURE0+i);
     gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-    gl.texStorage2D(gl.TEXTURE_2D,1,i===2?gl.R8:gl.R32F,width,height);
+    gl.texStorage2D(gl.TEXTURE_2D,1,i===1?gl.R8:gl.R32F,width,height);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   }
-  return (tile:FieldTile,sea:FieldTile,slope:boolean)=>{
+  return (tile:FieldTile,slope:boolean)=>{
     if(gl.isContextLost())throw Error('场预览 GPU 上下文丢失');
-    for(const [i,data] of [tile.values,sea.values,tile.coverage].entries()){
+    for(const [i,data] of [tile.values,tile.coverage].entries()){
       gl.activeTexture(gl.TEXTURE0+i);
       const bytes=data instanceof Uint8Array;
       gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,width,height,gl.RED,bytes?gl.UNSIGNED_BYTE:gl.FLOAT,
@@ -84,10 +83,10 @@ function probe(){
 function draw(){
   if(!tiles)return;
   const density=mode!==2, max=density?20000:60;
-  display!(tiles[mode],tiles[3],!density);
+  display!(tiles[mode],!density);
   el('high').textContent=max.toLocaleString('zh-CN')+'+ '+unit();
   el('legendText').textContent=(density?'对数色标，生成场与人口密度共用范围。':'平方根色标，坡度为高差与水平距离之比。')+
-    '深蓝为海域，灰色为缺测。移动指针可读格值。';
+    '灰色为缺测。移动指针可读格值。';
   probe();
 }
 function params(){
@@ -114,7 +113,7 @@ async function update(){
     signal.throwIfAborted();
     const pop=sigma?F.combined.populationDensity.gaussianBlur(sigma*1000):F.combined.populationDensity;
     const result=pop.divide(slope.multiply(weight).add(1));
-    const next=await renderFields([result,F.combined.populationDensity,slope,F.coast],{level,x,y,width,height,signal,accelerator:gpu});
+    const next=await renderFields([result,F.combined.populationDensity,slope],{level,x,y,width,height,signal,accelerator:gpu});
     signal.throwIfAborted();
     tiles=next;
     const km=dx*width>180?50:dx*width>85?20:10;

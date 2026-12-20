@@ -18,25 +18,25 @@ def geographic(x, y):
     return np.degrees(x / s.R), np.degrees(np.arctan(np.sinh(y / s.R)))
 
 
-def photo_areas_at(point, linework, level=None, *, coast_root=None):
+def photo_areas_at(point, linework, level=None, *, boundary_root=None):
     core = ROOT.parent.parent / '2026-052-NomosCore'
     executable = core / 'b-code-内核' / 'build' / 'NomosCompute.exe'
     view = linework['coverage']
     groups = [linework.get(key, []) for key in ('reference', 'province', 'county', 'datedCounty')]
-    flags = (level or 0) | (0x100 if coast_root else 0)
+    flags = (level or 0) | (0x100 if boundary_root else 0)
     payload = struct.pack('<II5d4I', 0x41424d4e, flags, *point, view['lon'], view['lat'], view['radius'],
                           *(len(group)//4 for group in groups))
     payload += b''.join(struct.pack(f'<{len(group)}d', *group) for group in groups)
     header = json.dumps(dict(version=1, id=1, operation='region.closedBoundary', params={},
                              payloadBytes=len(payload))).encode()
-    result = run([str(executable), str(coast_root or core / 'b-Data')], input=struct.pack('<I',len(header))+header+payload,
+    result = run([str(executable), str(boundary_root or core / 'b-Data')], input=struct.pack('<I',len(header))+header+payload,
                  capture_output=True, check=True, timeout=30).stdout
     size, = struct.unpack_from('<I',result)
     response, body = json.loads(result[4:4+size]), result[4+size:]
     if response['outcome'] != 0:
         raise AssertionError(body.decode())
     decoded = json.loads(body)
-    return decoded if coast_root else decoded['areas']
+    return decoded if boundary_root else decoded['areas']
 
 
 class SettlementTest(unittest.TestCase):
@@ -57,11 +57,11 @@ class SettlementTest(unittest.TestCase):
                   'reference': [], 'province': [], 'county': [0, -9000, 0, 9000]}
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            water = root / '海岸场'
-            water.mkdir()
-            (water / 'water-coast.bin').write_bytes(shore)
-            inland = photo_areas_at((-1000, 0), source, 2, coast_root=root)
-            offshore = photo_areas_at((12_000, 0), source, 2, coast_root=root)
+            boundary = root / '边界场'
+            boundary.mkdir()
+            (boundary / 'exterior.bin').write_bytes(shore)
+            inland = photo_areas_at((-1000, 0), source, 2, boundary_root=root)
+            offshore = photo_areas_at((12_000, 0), source, 2, boundary_root=root)
         area, = inland['areas']
         self.assertTrue(s.coords_to_geom(area['geometry']).equals(sh.box(-10_000, -10_000, 0, 10_000)))
         self.assertEqual(offshore, {'areas': [], 'water': True})
