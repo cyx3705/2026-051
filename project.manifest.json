@@ -96,6 +96,7 @@
     "trainTerrainSR": "python b-code-历史地图/host/Train-TerrainSR.py",
     "verifyHot": "npm run test:hot",
     "verifyBattle": "npm run test:battle",
+    "testEthnicityZoom": "node b-Code/tests/ethnicity-zoom.mjs",
     "testDisplayZoom": "node b-Code/tests/display-zoom.mjs",
     "testCombinedField": "node b-Code/tests/combined-field.mjs",
     "testSettlement": "npm run test:settlement",
