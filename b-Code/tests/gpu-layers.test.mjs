@@ -59,12 +59,13 @@ try{
   check()
   const cache=new GlobalFieldWindows(gl,()=>{})
   const tex=cache.texture(2,2,null)
-  cache.uploadRows(tex,{w:2,fields:['coast','height','economy']},Float32Array.from({length:12},(_,i)=>i+1),0,2)
+  cache.uploadRows(tex,{w:2,h:2,fields:['coast','height','economy']},new Float32Array([1,4,7,10,2,5,8,11,3,6,9,12]),0,2)
   check()
   const raw=read(tex,2,2)
   const dt=new DensityTexture(gl,1,'densityLocal')
-  const slice={plan:{files:['data','empty',''],fine:true,size:4,level:3,north:50},width:12,height:4,bytes:new Uint8Array(),counts:[Float32Array.from({length:16},(_,i)=>[0,.25,.5,1][i%4])]}
-  dt.bind({densityLocal:null},[slice,slice],null)
+  const slice=(codes)=>({plan:{files:['data','empty',''],fine:true,size:4,level:3,north:50},width:12,height:4,
+    bytes:new Uint8Array(Array(4).fill([...codes,1,1,1,1,0,0,0,0]).flat())})
+  dt.bind({densityLocal:null},[slice([1,86,101,116]),slice([1,128,181,255])],null)
   check()
   const density=read(dt.texture,12,4,0),building=read(dt.texture,12,4,1)
   const lines=Object.create(NomosLineFields.prototype)
