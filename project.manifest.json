@@ -82,6 +82,7 @@
     "check": "npm run check",
     "test": "npm test",
     "checkLocalResources": "git -c core.hooksPath=.githooks hook run pre-commit",
+    "testCacheRegistry": "node ../2026-052-NomosCore/b-缓存库/tests/contract.mjs",
     "verify": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\b-Code\\Test-ProjectContract.ps1 -Instantiation",
     "run": "npm --prefix ../2026-052-NomosCore start",
     "buildUrbanOwners": "node b-code-拍照模式/tools/Build-Urban-Owners.mjs",
