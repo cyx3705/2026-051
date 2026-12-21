@@ -180,7 +180,7 @@ export function polityName(c:Pick<Shape,'id'|'name'>,aliases?:Record<string,stri
 
 // Rasterize only one connected component at a time. Even/odd intersections
 // preserve holes without materializing the full-resolution polygon arrays.
-function interior(c:Shape,part:Shape['components'][number],cols:number,rows:number,bounds=part.bounds,exclusive=false){
+function* interior(c:Shape,part:Shape['components'][number],cols:number,rows:number,bounds=part.bounds,exclusive=false){
   const {first,count}=part;
   const [w,s,e,n]=bounds;
   const pts=c._binPts,step=(n-s)/rows;
@@ -188,6 +188,7 @@ function interior(c:Shape,part:Shape['components'][number],cols:number,rows:numb
   for(let r=first;r<first+count;r++){
     const start=c._binRingStarts[r]*2,end=start+c._binRingCounts[r]*2;
     for(let i=start,j=end-2;i<end;j=i,i+=2){
+      if(i!==start&&((i-start)&65535)===0)yield;
       const y=pts[j+1],dy=pts[i+1]-y;
       if(!dy)continue;
       const lo=Math.max(0,Math.ceil((Math.min(y,y+dy)-s)/step-.5));
@@ -217,6 +218,7 @@ function interior(c:Shape,part:Shape['components'][number],cols:number,rows:numb
       for(let r=ePart.first;r<ePart.first+ePart.count;r++){
         const start=edit._binRingStarts[r]*2,end=start+edit._binRingCounts[r]*2;
         for(let i=start,j=end-2;i<end;j=i,i+=2){
+          if(i!==start&&((i-start)&65535)===0)yield;
           const y=ePts[j+1],dy=ePts[i+1]-y;
           if(!dy)continue;
           const lo=Math.max(rowLo,Math.ceil((Math.min(y,y+dy)-s)/step-.5));
@@ -250,13 +252,40 @@ const orientations=Array.from({length:12},(_,i)=>{
 
 // Fit a single rectangle with the proportions of the entire name. Rotate the
 // sampling grid, leaving the original polygon and the text metrics unchanged.
+// A single coastline may exceed the entire live layout budget. Resume
+// from its exact edge, preserving the order of intersections and sums.
+// Still images and deterministic frames finish the same work immediately.
+type LayoutJob<T>=Generator<void,T,unknown>;
+function advanceLayout<T>(job:LayoutJob<T>,until:number):T|undefined{
+  do{
+    const next=job.next();
+    if(next.done)return next.value;
+  }while(until===Infinity||performance.now()<until);
+}
+const fitting=new WeakMap<object,Map<number,LayoutJob<Box|null>>>();
 export function polityBox(c:Shape,aspect:number):Box|null{
+  return fitPolygon(c,aspect,Infinity)!;
+}
+function fitPolygon(c:Shape,aspect:number,until:number){
   const pts=c._binPts;
   if(!pts||!(aspect>0))return null;
   const key=placementKey(c);
   let cache=placements.get(key);
   if(!cache)placements.set(key,cache=new Map());
   if(cache.has(aspect))return cache.get(aspect)!;
+  let jobs=fitting.get(key);
+  const job=jobs?.get(aspect)??placePolygon(c,aspect);
+  const box=advanceLayout(job,until);
+  if(box===undefined){
+    if(!jobs)fitting.set(key,jobs=new Map());
+    jobs.set(aspect,job);
+  }else{
+    jobs?.delete(aspect);
+    cache.set(aspect,box);
+  }
+  return box;
+}
+function* placePolygon(c:Shape,aspect:number):LayoutJob<Box|null>{
   let best:Box|null=null,score=0;
   const area=({bounds:[w,s,e,n]}:Shape['components'][number])=>(e-w)*(n-s);
   const parts=c.components.length>1?[...c.components].sort((a,b)=>area(b)-area(a)):c.components;
@@ -270,7 +299,7 @@ export function polityBox(c:Shape,aspect:number):Box|null{
     const major=Math.max(width,height),minor=Math.min(width,height);
     const step=major/(major>2.5*minor?maxResolution:52);
     const cols=Math.ceil(2*width/step),rows=Math.ceil(2*height/step);
-    const mask=interior(c,part,cols,rows);
+    const mask=yield* interior(c,part,cols,rows);
     const sx=cols/width,sy=rows/height;
     for(const {cos,sin,bias} of orientations){
       const across=Math.abs(sin);
@@ -309,7 +338,6 @@ export function polityBox(c:Shape,aspect:number):Box|null{
       }
     }
   }
-  cache.set(aspect,best);
   return best;
 }
 
@@ -410,10 +438,21 @@ export function provinceGain(state:MapState){
 // Full Mercator area, never clipped to the canvas. Packed components start
 // with the exterior and may have holes of either winding.
 const areas=new WeakMap<object,number>();
-function footprintArea(c:Shape){
+const measuring=new WeakMap<object,LayoutJob<number>>();
+function footprintArea(c:Shape,until=Infinity){
   const key=placementKey(c);
   const cached=areas.get(key);
   if(cached!==undefined)return cached;
+  const job=measuring.get(key)??measurePolygon(c);
+  const result=advanceLayout(job,until);
+  if(result===undefined)measuring.set(key,job);
+  else{
+    measuring.delete(key);
+    areas.set(key,result);
+  }
+  return result;
+}
+function* measurePolygon(c:Shape):LayoutJob<number>{
   let area=0;
   const pts=c._binPts;
   for(const part of c.components){
@@ -422,7 +461,7 @@ function footprintArea(c:Shape){
       // Edited polygons may overlap arbitrarily. Use the same even/odd
       // raster as the fitter, subtracting every later paint operation.
       const resolution=128;
-      const mask=interior(c,part,resolution,resolution,part.bounds,true);
+      const mask=yield* interior(c,part,resolution,resolution,part.bounds,true);
       area+=mask.reduce((sum,v)=>sum+v,0)*(e-w)*(n-s)/mask.length;
       continue;
     }
@@ -430,12 +469,12 @@ function footprintArea(c:Shape){
       const start=c._binRingStarts[r]*2,end=start+c._binRingCounts[r]*2;
       let twice=0;
       for(let i=start,j=end-2;i<end;j=i,i+=2){
+        if(i!==start&&((i-start)&65535)===0)yield;
         twice+=(pts[j]-w)*(pts[i+1]-s)-(pts[i]-w)*(pts[j+1]-s);
       }
       area+=(r===part.first?1:-1)*Math.abs(twice)/2;
     }
   }
-  areas.set(key,area);
   return area;
 }
 
@@ -563,8 +602,9 @@ export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapSt
     if(cached!==undefined)return cached;
     if(live&&remaining<=0){pending=true;return null;}
     const start=live?performance.now():0;
-    const result=Array.isArray(source)?provinceBox(source,aspect):polityBox(source,aspect);
+    const result=Array.isArray(source)?provinceBox(source,aspect):fitPolygon(source,aspect,live?start+remaining:Infinity);
     if(live)remaining-=performance.now()-start;
+    if(result===undefined){pending=true;return null;}
     return result;
   }
   function fitArea(c:Shape){
@@ -572,8 +612,9 @@ export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapSt
     if(cached!==undefined)return cached;
     if(live&&remaining<=0){pending=true;return 0;}
     const start=live?performance.now():0;
-    const result=footprintArea(c);
+    const result=footprintArea(c,live?start+remaining:Infinity);
     if(live)remaining-=performance.now()-start;
+    if(result===undefined){pending=true;return 0;}
     return result;
   }
   const project=(x:number,y:number)=>frame?state.globe.projectMercator(x,y,frame):

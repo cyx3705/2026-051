@@ -189,8 +189,9 @@ try{
     const partition={...grade,owner:'C',origin:[x,y],
      vertices:new Float32Array([0,-90000,90000,-90000,90000,90000,0,-90000,90000,90000,0,90000])}
     let subdivision
-    const render=(scale,paint,zoomMotion=true)=>{
+    const render=(scale,paint,zoomMotion=true,land)=>{
      live.render({x,y,scale},128,128,1,{regionFill:true,regionBorderOverlay:true,liveComposite:true,
+      ...(land?{[Symbol.for('nomos.frameLand')]:land}:{}),
       zoomMotion,paintCountries:countries,countryPaintMap:paint,politySubdivision:subdivision,
       regionReferenceFrame:{canvas:blank,nationalFade:true,styled:true,spatial:!!paint&&scale>=1024}},'','',false)
      const ctx=document.createElement('canvas').getContext('2d')
@@ -232,6 +233,30 @@ try{
     render(1250,undefined)
     const restored=render(1250,undefined,false)
     if(!settled.every((v,i)=>v===restored[i])||live.zoomHistory.length)throw Error('zoom did not settle to the full blend')
+    render(5100,undefined)
+    const outwardBuilds=live.builds
+    const returned=render(1250,undefined)
+    if(live.builds!==outwardBuilds||!settled.every((v,i)=>v===returned[i]))
+     throw Error('outward zoom lost the original blend or border')
+    // Early transfer must produce the exact same pixels as replaying
+    // the terrain pass, including after a same-size mask replacement.
+    const mask=document.createElement('canvas')
+    mask.width=mask.height=128
+    const brush=mask.getContext('2d')
+    let transfers=0
+    const fallback={transfer(write){transfers++;write(mask)}}
+    const early={transfer(){throw Error('replayed an already staged land mask')}}
+    brush.fillStyle='white'
+    brush.fillRect(0,0,64,128)
+    const latePixels=render(1250,undefined,false,fallback)
+    live.receiveLand(early,mask)
+    const earlyPixels=render(1250,undefined,false,early)
+    if(transfers!==1||!latePixels.every((v,i)=>v===earlyPixels[i]))throw Error('land transfer changed pixels')
+    brush.fillRect(64,0,64,128)
+    const next={...early}
+    live.receiveLand(next,mask)
+    const changed=render(1250,undefined,false,next)
+    if(changed.every((v,i)=>v===earlyPixels[i]))throw Error('stale land mask')
    }finally{live.dispose()}
   }finally{fill.dispose()}
   return {borders,colors,polePixels,corner,raw,density,building,control,cleared}
