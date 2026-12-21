@@ -8,11 +8,11 @@ export const ROOT=resolve(CODE,basename(CODE)==='media'?'../..':'..');
 export const DATA=resolve(process.env.NOMOS_DATA_DIR||resolve(ROOT,'../2026-052-NomosCore/b-Data'));
 export function historyAssetPath(file:string){
  if(file.startsWith('polity-subdivision'))return resolve(DATA,'政权分区场',file);
- if(file.startsWith('province-history')||file==='history-state-changes.json')return resolve(DATA,'省份归属场',file);
+ if(file.startsWith('province-history'))return resolve(DATA,'省份归属场',file);
  if(file.startsWith('treaty-history')||['westward-parcels.json','westward-disputes.json','north-america-history.json'].includes(file))
   return resolve(DATA,'事件场',file);
  if(file==='westward-frontiers.json')return resolve(DATA,'边界场',file);
- if(['composition.json','history-footprints.json'].includes(file))return resolve(DATA,'省份归属场','cache',file);
+ if(['composition.json','history-footprints.json','history-state-changes.json'].includes(file))return resolve(DATA,'省份归属场','cache',file);
  throw Error('未登记的历史资料 '+file);
 }
 export const EXPORTS=resolve(ROOT,'b-Code/exports');

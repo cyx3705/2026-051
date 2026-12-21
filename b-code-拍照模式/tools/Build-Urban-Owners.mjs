@@ -14,7 +14,7 @@ const {gridRows,sparseRanges,width,height}=await import('data:text/javascript;ba
 const prefix=resolve(data,'城市场/urban-2025');
 const info=JSON.parse(await readFile(prefix+'.json','utf8'));
 const raw=await readFile(prefix+'.bin');
-if(info.year!==2025||info.width!==width||info.height!==height||raw.length!==info.count*8||
+if(info.year!==2025||info.width!==width||info.height!==height||raw.length!==info.count*4||
  createHash('sha256').update(raw).digest('hex')!==info.sha256)throw Error('城市场格式或校验值不符');
 const cells=new Uint32Array(raw.buffer,raw.byteOffset,info.count);
 if(!cells.every((cell,i)=>!i||cell>cells[i-1]))throw Error('城区格必须按编号升序排列');

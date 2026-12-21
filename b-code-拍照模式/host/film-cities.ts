@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
+import {readCompiledAsset,readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
 import {join} from 'node:path';
 import {DATA} from '../../b-code-共享组件/media/host/paths.js';
 import type {CityStats,PhotoFilmScene} from '../contracts/photo-video.js';
@@ -136,9 +136,12 @@ export async function cityStats(scene:PhotoFilmScene,signal:AbortSignal,previous
  const [meta,raw]=await Promise.all([readFile(prefix+'.json',{encoding:'utf8',signal}),readFile(prefix+'.bin',{signal})]);
  const info=JSON.parse(meta);
  if(info.year!==2025||info.width!==width||info.height!==height||!Number.isSafeInteger(info.count)||info.count<=0||
-   info.count*8!==raw.length||!Array.isArray(info.names)||createHash('sha256').update(raw).digest('hex')!==info.sha256)throw Error('城市场格式或校验值不符');
+   info.count*4!==raw.length||!Array.isArray(info.names)||createHash('sha256').update(raw).digest('hex')!==info.sha256)throw Error('城市场格式或校验值不符');
  const cells=new Uint32Array(raw.buffer,raw.byteOffset,info.count);
- const counts=new Float32Array(raw.buffer,raw.byteOffset+4*info.count,info.count);
+ const residents=await readCompiledAsset(DATA,'urban-residents-v1',
+  ['城市场/urban-2025.bin','人口密度场/tiles.bin','人口密度场/field.json'],'residents.bin',signal);
+ if(residents.length!==raw.length)throw Error('城区居民数缓存长度不符，请运行 NomosData buildDisplayTiles');
+ const counts=new Float32Array(residents.buffer,residents.byteOffset,info.count);
  const world=urban.sha256===info.sha256?urbanOwners(scene,cells,urban.owners):undefined;
  const stats=rankCities(selectionRows(scene),{year:info.year,cells,counts,names:info.names},world);
  if(stats)return preserveCityNames(stats,previous);
