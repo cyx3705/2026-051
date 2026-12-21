@@ -97,26 +97,42 @@ try{
   try{await water.draw(surface,globe,frame)}finally{ctx.getImageData=get;water.dispose()}
   const polePixels=[...ctx.getImageData(x,y,3,1).data]
   const corner=[...ctx.getImageData(rect.x,rect.y,1,1).data]
+  // NOMOS-MAP-BORDER-012. A blank vector reference makes every sampled
+  // stroke attributable to the final visible interface of the two fields.
   const fill=await testGPU.CountryFillGPU.create()
   const reference=document.createElement('canvas')
   reference.width=reference.height=128
-  const borders=[]
-  const grade={owner:'A',origin:[0,0],
-   vertices:new Float32Array([-9000,-9000,0,-9000,0,9000,-9000,-9000,0,9000,-9000,9000]),
+  const atlas=(owner)=>fill.init([{id:owner,bounds:[0,-9000,9000,9000],
+   rings:[[[0,-9000],[9000,-9000],[9000,9000],[0,9000]]]}])
+  const underlay=(owner,west,east,contact=true)=>({
+   owner,underlay:true,contact,origin:[0,0],
+   vertices:new Float32Array([west,-9000,east,-9000,east,9000,west,-9000,east,9000,west,9000]),
    spans:[{first:0,count:6,ink:{rgb:[119,155,171],alpha:1}}]
-  }
+  })
   const draw=(fields,scale=100)=>{
    fill.render({x:0,y:0,scale},128,128,1,{regionFill:true,regionBorderOverlay:true,exportMode:true,
-    regionReferenceFrame:{canvas:reference,nationalFade:true,styled:true},politySubdivision:fields[0]},'','',false)
+    regionReferenceFrame:{canvas:reference,nationalFade:true,styled:true},politySubdivisions:fields},'','',false)
    const alpha=x=>fill.referenceSurface.getImageData(x,64,1,1).data[3]
    return [alpha(32),alpha(62),alpha(65),alpha(70)]
   }
+  const claim=underlay('A',-3200,9000)
+  const contacts=[],borders=[]
   try{
+   atlas('B')
+   contacts.push(draw([claim]),draw([underlay('A',-3200,9000,false)]),draw([claim],150))
+   atlas('A')
+   contacts.push(draw([claim]))
+   atlas('B')
+   contacts.push(draw([underlay('A',-3200,-1200)]),draw([claim]))
+   // With the atlas outside the view, only two visible claims can meet.
+   fill.init([{id:'C',bounds:[20000,0,21000,1000],rings:[[[20000,0],[21000,0],[21000,1000],[20000,1000]]]}])
+   contacts.push(draw([claim,underlay('B',0,9000)]))
    // Only adjacent, distinct atlas owners may keep a national reference stroke.
    const pen=reference.getContext('2d')
    pen.fillStyle='#ff00ff'
    pen.fillRect(61,0,6,128)
    const block=(id,x,y)=>({id,bounds:[x,-9000,y,9000],rings:[[[x,-9000],[y,-9000],[y,9000],[x,9000]]]})
+   const grade={...underlay('A',-9000,0),underlay:false,contact:false}
    fill.init([block('A',-9000,9000)])
    borders.push(draw([grade]))
    fill.init([block('A',-9000,0),block('B',0,9000)])
@@ -308,11 +324,17 @@ try{
     if(device.isContextLost())throw Error('borrower destroyed shared context')
    }finally{live.dispose()}
   }finally{fill.dispose()}
-  return {borders,colors,polePixels,corner,raw,density,building,control,cleared}
+  return {borders,contacts,colors,polePixels,corner,raw,density,building,control,cleared}
  })
  for(const [i,[,left,right]] of result.borders.entries()){
   if(i===0||i===4)assert.equal(left+right,0,'same owner, different grade')
   else assert.ok(left>90&&right>90,'missing national outline '+JSON.stringify(result.borders))
+ }
+ for(const [i,row] of result.contacts.entries()){
+  const [coast,left,right,outside]=row
+  assert.equal(coast+outside,0,'unowned margin must stay clear')
+  if([0,2,5,6].includes(i))assert.ok(left>90&&right>90,'missing thick interface '+row)
+  else assert.equal(left+right,0,'unexpected interior or isolated stroke '+row)
  }
  assert.deepEqual(result.colors,[[227,214,190,255],[146,177,124,255],[55,104,123,255],[23,56,72,255]])
  assert.deepEqual(result.raw,[2,0,1,3,5,0,4,6,8,0,7,9,11,0,10,12])

@@ -1,5 +1,4 @@
-import {polityPartitionStyle} from '../map/polity-style.js';
-import {fieldRender,globePoseKey,globeVectorView,NomosGlobeUniforms,prepareWebGLPrograms,apiFetch,compilePolityField,type FieldSource,claimed,controlled,admitted}
+import {fieldRender,globePoseKey,globeVectorView,NomosGlobeUniforms,prepareWebGLPrograms,compilePartitions,claimed,controlled,admitted}
  from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {fieldDay,layerGrid,type GridDescriptor,type GridWindow}
  from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
@@ -83,16 +82,10 @@ export function createFieldPreview(map:NomosMap,life:AbortSignal,fail:(error:Err
     records=await map.map.readFieldPoints(field!.id,{signal});
     if(!records.byteLength||records.byteLength%28)throw Error('无效的时序点数据');
    }else if(!geometry){
-    const response=await apiFetch('/api/map/all/polity-subdivision',{signal});
-    if(!response.ok)throw Error('读取时序分区失败 '+response.status);
-    const sources:(FieldSource&{first?:string;until?:string})[]=
-     response.status===204?[]:await response.json();
+    const series=await map.fields.polityPartitions.load(life);
     signal.throwIfAborted();
-    const partitions=sources.map(source=>({source,paint:compilePolityField(source,polityPartitionStyle(source.owner)?.palette??{claimed,controlled,admitted})}));
-    geometry=day=>partitions.flatMap(({source,paint})=>{
-     if(source.first&&day<source.first||source.until&&day>=source.until)return [];
-     return [paint.at(!source.first&&!source.until&&day>'2000-01-01'?'2000-01-01':day)];
-    });
+    const {paints}=compilePartitions(series,{claimed,controlled,admitted});
+    geometry=day=>series.at(day).map(({source,value})=>paints.get(source)!.at(day,value));
    }
    signal.throwIfAborted();
    draw=geometryPass(gl,program,release,records,geometry);

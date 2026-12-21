@@ -3,8 +3,7 @@ import {controlled} from './polity-style.js';
 
 // Resolve after frame modifiers. A mode can supply its selection or overrides
 // after the atlas has already prepared the dated mesh.
-export function visiblePolitySubdivision(state:Partial<MapState>){
- const field=state.politySubdivision;
+export function visiblePolitySubdivision(state:Partial<MapState>,field=state.politySubdivision){
  if(!field||field.literalInk)return field;
  const id=field.owner;
  if(state.externalTerritories||state.highlightCountry===id||state.countryOverrides?.[id]||
