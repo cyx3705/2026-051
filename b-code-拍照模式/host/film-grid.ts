@@ -1,3 +1,5 @@
+import {densityCells,detailCellArea} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
+export {densityCells};
 import {photoOwnership,type PhotoPoint} from '../contracts/country-photo.js';
 import type {PhotoFilmScene} from '../contracts/photo-video.js';
 import type {FileHandle} from 'node:fs/promises';
@@ -33,8 +35,7 @@ export function gridRows(rings:PhotoPoint[][]):Rows{
 
 // Use the same spherical area for the whole footprint and the province breakdown.
 export function cellAreaKm2(j:number){
- const north=(90-j*step)*rad;
- return 6371.0088**2*step*rad*(Math.sin(north)-Math.sin(north-step*rad));
+ return detailCellArea(90,j,step*3600);
 }
 export function gridAreaKm2(rows:Rows){
  let total=0;
@@ -46,16 +47,16 @@ export function gridAreaKm2(rows:Rows){
  return total;
 }
 
-// The first channel counts residents per cell. Only the area denominator
-// needs latitude weighting. Keep the same summation order as integrateDivisions.
+// Integrate density in the same order as the administrative breakdown.
 export async function gridPopulation(file:FileHandle,rows:Rows,signal?:AbortSignal){
- const read=gridReader(file,2),line=new Float32Array(width*2);
+ const read=gridReader(file,2),line=new Float32Array(width*2),people=new Float64Array(width);
  let total=0;
  for(const [j,xs] of [...rows].sort((a,b)=>a[0]-b[0])){
   signal?.throwIfAborted();
   await read(j,xs,line);
+  densityCells(line,xs,cellAreaKm2(j),people,2);
   for(let i=0;i<xs.length;i+=2)for(let x=xs[i];x<xs[i+1];x++){
-   const n=line[2*x];
+   const n=people[x];
    if(Number.isFinite(n)&&n>0)total+=n;
   }
  }

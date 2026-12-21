@@ -30,25 +30,28 @@ const {territories}=await get('/_engine/regions/codes');
 const {items,nextCursor}=await get('/api/map/features?kind=country&bounds=-20037508.34,-20037508.34,20037508.34,20037508.34&limit=500');
 if(nextCursor||items.length<200)throw Error('地图目录不完整');
 const bundle=await build({entryPoints:[resolve(code,'host/film-grid.ts')],write:false,bundle:true,format:'esm'});
-const {gridReader,gridRows,width,rad,step}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+const {gridReader,gridRows,width,cellAreaKm2,densityCells,step}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 const field=async dir=>{
  const meta=JSON.parse(await readFile(resolve(data,dir,'field.json'),'utf8'));
- if(meta.sampleSpacing!==step||meta.encoding!=='f32-le'||(dir==='人口场'&&meta.year!==year))throw Error('请核对数据年份或格式 '+dir);
+ if(meta.sampleSpacing!==step||meta.encoding!=='f32-le'||(dir==='人口密度场'&&(meta.year!==year||meta.units[0]!=='people/km^2')))throw Error('请核对数据年份或格式 '+dir);
  return open(resolve(data,dir,'tiles.bin'),'r');
 };
-const people=await field('人口场'),activity=await field('经济场');
+const people=await field('人口密度场'),activity=await field('经济场');
 const readPop=gridReader(people,2),readEcon=gridReader(activity);
+const residents=new Float64Array(width),gdpTotals=new Float64Array(width);
 const p=new Float32Array(width*2),e=new Float32Array(width);
 async function measure(iso){
  const rows=gridRows((await get('/_engine/regions/footprint/'+iso)).rings);
  let population=0,weight=0;
  for(const [j,xs] of [...rows].sort((a,b)=>a[0]-b[0])){
   await readPop(j,xs,p);await readEcon(j,xs,e);
-  const area=Math.cos((90-(j+.5)*step)*rad);
+  const area=cellAreaKm2(j);
+  densityCells(p,xs,area,residents,2);
+  densityCells(e,xs,area,gdpTotals);
   for(let i=0;i<xs.length;i+=2)for(let x=xs[i];x<xs[i+1];x++){
-   if(p[2*x]>0)population+=p[2*x];
+   if(p[2*x]>0)population+=residents[x];
    if(!Number.isFinite(e[x])||e[x]<0)throw Error('经济场缺测 '+iso);
-   weight+=e[x]*area;
+   weight+=gdpTotals[x];
   }
  }
  return {population,weight};

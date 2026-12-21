@@ -1398,14 +1398,14 @@ test('NOMOS-STUDIO-PHOTO-034 ranks population independently of area across tiles
   return {bytesRead:bytes};
  }};
  const result=await integrateDivisions(file,rows,units,2025,signal);
- const {gridPopulation}=await loadTs('../../b-code-拍照模式/host/film-grid.ts');
+ const {gridPopulation,cellAreaKm2}=await loadTs('../../b-code-拍照模式/host/film-grid.ts');
  assert.equal(await gridPopulation(file,rows,signal),result.population);
  assert.equal(result.top.length,8);
  assert.deepEqual(result.top.map(r=>r.id),['1','2','3','4','5','6','7','8']);
  assert.ok(result.population>result.top.reduce((sum,row)=>sum+row.population,0),'GDP denominator includes areas outside the top eight');
- assert.equal(result.top[0].population,300,'population already counts people in high latitude cells');
+ assert.ok(Math.abs(result.top[0].population-100*(cellAreaKm2(8192)+2*cellAreaKm2(2048)))<1e-9);
  assert.equal(result.largest.id,'10','largest by area is outside the eight most populous');
- assert.equal(result.largest.population,.5);
+ assert.equal(result.largest.population,.5*cellAreaKm2(8192));
  assert.equal(result.areaTop.length,8);
  assert.equal(result.areaTop[0],result.largest);
  assert.equal(result.areaTop[1].id,'1');
@@ -1460,7 +1460,7 @@ test('NOMOS-STUDIO-PHOTO-055 allocates nominal GDP by source share and divides b
  assert.throws(()=>verifiedGdp(1,'无依据'),/链接/);
  assert.throws(()=>verifiedGdp(-1,'2025 https://example.org'),/正数/);
  assert.equal(verifiedGdp(100,'2025 https://example.org'),100);
- assert.match(writingHelp('economy',true),/nationalGdp.*人口场积分.*排名.*comparison/);
+ assert.match(writingHelp('economy',true),/nationalGdp.*人口密度场积分.*排名.*comparison/);
  assert.throws(()=>fillRound({lines:{cities:captions('cities')},markers},{stage:'cities',gdpUsd:10}),/仅用于经济轮/);
  const old={lines:{economy:captions('economy')},markers};
  assert.deepEqual(fillRound(old,{stage:'economy',gdpUsd:100}).lines,old.lines);

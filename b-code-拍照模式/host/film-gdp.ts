@@ -20,7 +20,7 @@ export function fieldGdp(parts:EconomyShare[]){
 }
 
 export function rankGdp(usd:number,population:number,ownIso?:string,basis:NationalGdp['basis']='field'):NationalGdp{
- if(!(population>0&&Number.isFinite(population)))throw Error('缺少有效的 2025 年选区人口场积分');
+ if(!(population>0&&Number.isFinite(population)))throw Error('缺少有效的 2025 年选区人口密度场积分');
  if(!(usd>0&&Number.isFinite(usd)))throw Error('缺少有效的 2025 年名义 GDP（美元）');
  const perCapitaUsd=usd/population;
  const others=peers.filter(row=>row.iso!==ownIso);

@@ -16,14 +16,14 @@ async function get(path){
 const {territories,countryCodes}=await get('/_engine/regions/codes');
 const {items,nextCursor}=await get('/api/map/features?kind=country&bounds=-20037508.34,-20037508.34,20037508.34,20037508.34&limit=500');
 if(nextCursor||items.length<200)throw Error('地图目录不完整');
-const dir=resolve(process.env.NOMOS_DATA_DIR||resolve(code,'../../2026-052-NomosCore/b-Data'),'人口场');
+const dir=resolve(process.env.NOMOS_DATA_DIR||resolve(code,'../../2026-052-NomosCore/b-Data'),'人口密度场');
 const meta=JSON.parse(await readFile(resolve(dir,'field.json'),'utf8'));
-if(meta.id!=='population'||meta.year!==2025||meta.width!==width||meta.height!==height||meta.tile!==tile||
- meta.sampleSpacing!==step||meta.channels?.join()!=='population,admin1'||meta.encoding!=='f32-le')throw Error('人口场格式不符');
+if(meta.id!=='populationDensity'||meta.year!==2025||meta.width!==width||meta.height!==height||meta.tile!==tile||
+ meta.sampleSpacing!==step||meta.channels?.join()!=='populationDensity,admin1'||meta.units?.[0]!=='people/km^2'||meta.encoding!=='f32-le')throw Error('人口密度场格式不符');
 const peers=[],seen=new Set();
 const file=await open(resolve(dir,'tiles.bin'),'r');
 try{
- if((await file.stat()).size!==width*height*8)throw Error('人口场尺寸不符');
+ if((await file.stat()).size!==width*height*8)throw Error('人口密度场尺寸不符');
  for(const {id:iso,name} of items){
   if(territories[iso]||['ATA','ESH','COK','NIU'].includes(iso))continue;
   const subjectId=countryCodes[iso];

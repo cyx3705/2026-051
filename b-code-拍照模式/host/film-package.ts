@@ -96,14 +96,14 @@ export async function packageFilm(draft:PackageDraft,dir:string,music:{file:stri
    }
    if(key==='population'&&draft.nationalPopulation){
     const p=draft.nationalPopulation;
-    text.push(`${p.year} 年人口场估算，全国总人口约 ${Math.round(p.population)} 人，排名 ${p.rank}/${p.sample}，与${p.comparison.name}最接近。`,
+    text.push(`${p.year} 年人口密度场估算，全国总人口约 ${Math.round(p.population)} 人，排名 ${p.rank}/${p.sample}，与${p.comparison.name}最接近。`,
      `按最终选区面积 ${p.areaKm2.toFixed(2)} 平方公里计算，人口密度约为每平方公里 ${Number(p.density.toPrecision(4))} 人，排名 ${p.densityRank}/${p.sample}。`);
    }
    if(key==='economy'&&draft.nationalGdp){
     const g=draft.nationalGdp;
-    text.push(`${g.year} 年名义 GDP 约 ${Math.round(g.usd)} 美元，估算排名 ${g.rank}/${g.sample}。人口场积分约 ${Math.round(g.population)} 人，人均 GDP 约 ${Math.round(g.perCapitaUsd)} 美元，估算排名 ${g.perCapitaRank}/${g.perCapitaSample}。`,
+    text.push(`${g.year} 年名义 GDP 约 ${Math.round(g.usd)} 美元，估算排名 ${g.rank}/${g.sample}。人口密度场积分约 ${Math.round(g.population)} 人，人均 GDP 约 ${Math.round(g.perCapitaUsd)} 美元，估算排名 ${g.perCapitaRank}/${g.perCapitaSample}。`,
      `总量最接近${g.comparison.name}，约为其 ${(100*g.usd/g.comparison.usd).toFixed(1)}%。`,
-     '世界银行 WDI 现价美元与人口覆盖检查，按经济场分摊，以 GHS-POP 人口场积分计算人均。https://data.worldbank.org/indicator/NY.GDP.MKTP.CD');
+     '世界银行 WDI 现价美元与人口覆盖检查，按经济场分摊，以 GHS-POP 人口密度场积分计算人均。https://data.worldbank.org/indicator/NY.GDP.MKTP.CD');
     if(draft.gdpSource&&draft.gdpSource!==draft.notes?.economy)text.push('GDP 补录依据  '+draft.gdpSource);
    }
    if(key==='diplomacy'&&draft.script.diplomacy){

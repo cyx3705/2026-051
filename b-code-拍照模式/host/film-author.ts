@@ -134,7 +134,7 @@ async function preparePopulation(draft:Draft,scene:PhotoFilmScene,signal:AbortSi
    await selectedPopulation(scene,populationYear,signal);
   if(populationYear===gdpYear)draft.gdpPopulation=population;
   draft.nationalPopulation=rankPopulation(population,draft.nationalArea?.areaKm2,draft.edited?undefined:scene.subjectId);
-  if(!draft.nationalPopulation)draft.populationWarning='人口场或面积缺失，省略全国人口、密度和世界名次。';
+  if(!draft.nationalPopulation)draft.populationWarning='人口密度场或面积缺失，省略全国人口、密度和世界名次。';
  }catch(error){
   signal.throwIfAborted();
   console.warn('全国人口排名不可用',error);
@@ -146,7 +146,7 @@ async function prepareGdp(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal){
  try{
   draft.gdpPopulation=draft.nationalPopulation?.year===gdpYear?draft.nationalPopulation.population:
    draft.gdpPopulation||await selectedPopulation(scene,gdpYear,signal);
-  if(!(draft.gdpPopulation>0))throw Error('人口场没有有效人口，无法计算人均 GDP');
+  if(!(draft.gdpPopulation>0))throw Error('人口密度场没有有效人口，无法计算人均 GDP');
   if(draft.edited&&!draft.economyShares?.length){
    draft.economyShares=await economyShares(scene.subjectId,scene.photoEdits??[],signal);
    draft.economyWarning='份额按来源地经济场积分分摊。整区计一次，边界和小岛有网格误差。空值不是零。';
@@ -157,7 +157,7 @@ async function prepareGdp(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal){
   draft.nationalGdp=rankGdp(usd,draft.gdpPopulation,draft.edited?undefined:draft.country);
  }catch(error){
   signal.throwIfAborted();
-  draft.gdpWarning=(error as Error).message+(draft.gdpPopulation>0?'。经济轮请核实最终选区 2025 年名义 GDP，填写 gdpUsd 和含年份、来源链接、算式的 notes。':'。请检查人口场并重读经济轮。');
+  draft.gdpWarning=(error as Error).message+(draft.gdpPopulation>0?'。经济轮请核实最终选区 2025 年名义 GDP，填写 gdpUsd 和含年份、来源链接、算式的 notes。':'。请检查人口密度场并重读经济轮。');
  }
 }
 function needsCityStats(draft:Draft){
@@ -186,8 +186,8 @@ async function prepareCharts(draft:Draft,scene:PhotoFilmScene,signal:AbortSignal
  }catch(error){
   signal.throwIfAborted();
   console.warn('一级行政区人口积分失败',error);
-  if(!draft.divisionStats?.areaTop?.length)draft.divisionWarning=draft.divisionStats?.top?.length?'无法补算面积榜，省略面积名次与数值。人口榜沿用原稿。':'人口场或一级区划覆盖不足，省略省级面积榜和人口榜。全国数据以 nationalArea 和 nationalPopulation 为准。';
-  if(!draft.divisionStats?.economy)draft.regionalEconomyWarning='人口场或一级区划不可用，省略省级经济榜和省级名次。';
+  if(!draft.divisionStats?.areaTop?.length)draft.divisionWarning=draft.divisionStats?.top?.length?'无法补算面积榜，省略面积名次与数值。人口榜沿用原稿。':'人口密度场或一级区划覆盖不足，省略省级面积榜和人口榜。全国数据以 nationalArea 和 nationalPopulation 为准。';
+  if(!draft.divisionStats?.economy)draft.regionalEconomyWarning='人口密度场或一级区划不可用，省略省级经济榜和省级名次。';
  }
  if(needsTerrainStats(draft)){
   const rows=selectionRows(scene);
@@ -453,11 +453,11 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const divisions=draft.divisionStats;
   const divisionHint=key==='divisions'&&divisions?.areaTop?.length
    ?`按境内面积估算，面积最大的是${divisions.areaTop[0].name}。产业和地名另行核实。`
-   :key==='population'&&divisions?.top.length?`按 ${divisions.year} 年人口场估算，人口最多的是${divisions.top[0].name}。`:'';
+   :key==='population'&&divisions?.top.length?`按 ${divisions.year} 年人口密度场估算，人口最多的是${divisions.top[0].name}。`:'';
   const economy=divisions?.economy;
   const economyHint=key==='economy'&&economy
    ?(economy.count>1?`经济场积分最高为${economy.top[0].name}，最低为${economy.weakest.name}。`:'仅有一个区，省略省际比较。')+
-    (economy.count>1&&economy.highestPerCapita?`按 ${divisions!.year} 年人口场计算，人均经济场积分最高为${economy.highestPerCapita.name}。`:''):'';
+    (economy.count>1&&economy.highestPerCapita?`按 ${divisions!.year} 年人口密度场计算，人均经济场积分最高为${economy.highestPerCapita.name}。`:''):'';
   const filePath=draft.output?filmPath(draft.output):undefined;
   const [coverPath,coverPath4x3]=filePath&&draft.output?.includes('/')?coverFiles(basename(dirname(filePath))).map(name=>{
    const path=join(filePath,'..',name);

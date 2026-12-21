@@ -36,7 +36,7 @@ try{
  await tab('场目录').click()
  await subscribe('战线阻力场').waitFor({state:'attached'})
  await capture('sub-directory')
- const visibleGroup=()=>dock.getByText('组合场 · 3',{exact:true}).evaluate(el=>{
+ const visibleGroup=()=>dock.getByText('组合场 · 2',{exact:true}).evaluate(el=>{
   const r=el.getBoundingClientRect(),list=el.closest('.field-directory').getBoundingClientRect()
   return r.top>=list.top&&r.bottom<=list.bottom
  })
@@ -45,12 +45,12 @@ try{
  assert.ok(await visibleGroup())
  await capture('sub-compact')
  await page.setViewportSize({width:1280,height:850})
- assert.equal(await dock.getByRole('table',{name:'源数据场'}).getByRole('checkbox').count(),11)
+ assert.equal(await dock.getByRole('table',{name:'源数据场'}).getByRole('checkbox').count(),12)
  const raw=dock.getByRole('table',{name:'源数据场'})
  const combined=dock.getByRole('table',{name:'组合场'})
- assert.equal(await raw.getByText('人口场 · 格内人数').count(),1)
- assert.equal(await raw.getByText('人口密度场').count(),0)
- assert.equal(await combined.getByRole('checkbox').count(),3)
+ assert.equal(await raw.getByText('人口场 · 格内人数').count(),0)
+ assert.equal(await raw.getByText('人口密度场').count(),1)
+ assert.equal(await combined.getByRole('checkbox').count(),2)
  assert.equal(await raw.getByText('政权场',{exact:true}).count(),0)
  assert.equal(await combined.getByRole('checkbox',{name:'订阅政权场',exact:true}).count(),1)
  assert.ok(await subscribe('人口密度场').isChecked())
@@ -110,7 +110,7 @@ try{
  await tile('人口密度场').waitFor()
  assert.deepEqual(await order(),['人口密度场','内水场'])
  assert.deepEqual(errors,[])
- console.log('PASS registry groups, source and density distinction, point counts, subscriptions, order, WebGL resistance, reload, empty state and legacy subscriptions')
+ console.log('PASS registry groups, density source, point counts, subscriptions, order, WebGL resistance, reload, empty state and legacy subscriptions')
 }finally{
  await browser?.close()
  await host?.close()

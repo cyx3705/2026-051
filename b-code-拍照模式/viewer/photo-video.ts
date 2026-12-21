@@ -226,7 +226,7 @@ export function drawNationalPopulation(ctx:CanvasRenderingContext2D,p:CountryPro
   ['人口排名','第'+p.rank+'名',305,468],
   ['人口密度（人/km²）',p.density<.1?'<0.1':p.density.toLocaleString('en-US',{maximumFractionDigits:1}),468,690],
   ['密度排名','第'+p.densityRank+'名',690,chartRight],
- ],'人口',p.population/p.comparison.population,p.comparison.name,p.year+' 人口场 · 全球排名估算'):undefined;
+ ],'人口',p.population/p.comparison.population,p.comparison.name,p.year+' 人口密度场 · 全球排名估算'):undefined;
  drawRegionPanel(ctx,summary,'一级行政区人口（'+unit+'）','GHS-POP · '+(divisions?.year??p?.year)+' 年估算',bars);
 }
 function drawGdpSummary(ctx:CanvasRenderingContext2D,g:NonNullable<CountryProfile['nationalGdp']>){

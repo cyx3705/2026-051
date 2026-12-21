@@ -76,7 +76,7 @@ export function writingHelp(key:Round,edited:boolean,usa=false){
   if(!edited)parts.push('现实国家必须联网核实。优先政府权威数据 government，其次权威跨国调查 survey，再查第三国资料 thirdCountry，优先美国、中国。尽量覆盖全球与所有邻国。输同一时期、同一问题、同口径的所有可比国家，填 year、metric、source。优先净好感度（好感率减反感率，百分点），不得把未表态当反对。notes 留出处、样本范围、原指标和换算，另列本国居民态度及国际化资料链接和年份。无证据就明说资料不足，缺测不赋分。无可比数据用 unavailable、空 ratings，说明检索情况。不得把有限样本称作世界排名，不能混用政府和民调分数，不能主观编造现实分数。');
  }
  if(key==='population'){
-  parts.push('全国大字卡自动展示 nationalPopulation 的全国总人口 population、人口世界排名 rank、人口密度 density（人/平方公里）和密度世界排名 densityRank，并对比总人口最接近的现实国家 comparison。按同年人口场与最终选区面积估算，不必复述图表。不得把前八人口之和当作全国总数。收到 populationWarning 时省略全国指标和名次。');
+  parts.push('全国大字卡自动展示 nationalPopulation 的全国总人口 population、人口世界排名 rank、人口密度 density（人/平方公里）和密度世界排名 densityRank，并对比总人口最接近的现实国家 comparison。按同年人口密度场与最终选区面积估算，不必复述图表。不得把前八人口之和当作全国总数。收到 populationWarning 时省略全国指标和名次。');
   parts.push('用 divisionStats.top 的人口前八，top[0] 人口最多，population 单位人，GHS-POP 估算年份见 year。地图由浅黄到深红表示人口密度升高，采用对数色标。图表按总人数排序，人口最多不等于密度最高。不能凭颜色读出人数或断言无人居住。地名和成因核实后记入 notes。收到 divisionWarning 时省略缺失的省级名次和数值。');
  }
  if(key==='divisions'){
@@ -88,8 +88,8 @@ export function writingHelp(key:Round,edited:boolean,usa=false){
   parts.push('rivers、境内河长前八、国际属性 international 和最高可用境内年均流量已由 NomosData 自动按最终选区生成，不必手填。先阅读 MCP 返回的 rivers、maxFlow、riverSource 和 riverWarning；河段 km 是境内长度估算，沿国界河段计一次，流量仅在存在可用 HydroRIVERS reach 时显示且注明模型估算。正文应仍核查世界名河、母亲河、多雨与少雨区年降水量（毫米）及测站依据。不得把空数组当成境内无河。架空或改界国家只使用最终选区重新计算结果，不套用原国家排名。仅当核实到更可靠来源时，才在 fill 中同时传入更正后的 rivers 和 riverSource；保留其他自动值。');
  }
  if(key==='economy'){
-  parts.push('全国大字卡自动读取 nationalGdp，显示 2025 年名义 GDP、按最终人口场积分相除的人均 GDP、两项世界估算排名和总量最接近的现实国家 comparison。只按返回的同年现价美元和样本解释，不另编数字，不必在正文重复。若收到 gdpWarning，遵照提示补录并留来源。');
-  parts.push('读取 divisionStats.economy。top 按经济强度乘球面格面积累加，percent 是占全国积分的百分数，前八自动绘图。全体一级行政区中，top[0] 最高、weakest 最低，highestPerCapita 是按人口场人数折算的人均最高区，perCapitaIndex 以全国人均为 100。不得拿第八名代替末位。极小辖区、稀疏人口会放大人均值，注明是模型估算。并列要说明，只有一区不做省际比较。收到 regionalEconomyWarning 时省略省级积分和省级名次。');
+  parts.push('全国大字卡自动读取 nationalGdp，显示 2025 年名义 GDP、按最终人口密度场积分相除的人均 GDP、两项世界估算排名和总量最接近的现实国家 comparison。只按返回的同年现价美元和样本解释，不另编数字，不必在正文重复。若收到 gdpWarning，遵照提示补录并留来源。');
+  parts.push('读取 divisionStats.economy。top 按经济强度乘球面格面积累加，percent 是占全国积分的百分数，前八自动绘图。全体一级行政区中，top[0] 最高、weakest 最低，highestPerCapita 是按人口密度场人数折算的人均最高区，perCapitaIndex 以全国人均为 100。不得拿第八名代替末位。极小辖区、稀疏人口会放大人均值，注明是模型估算。并列要说明，只有一区不做省际比较。收到 regionalEconomyWarning 时省略省级积分和省级名次。');
   parts.push('写稿时主动联网核实经济质量和特色产业。优先查统计部门、区域创新报告等覆盖各省的同年可比资料，结合研发强度、劳动生产率、产业结构等证据。若有权威质量评价，点明排第一的省及依据。只有单项排名时明确说哪项领先，证据不足不称质量全国第一。不能按经济场、人均名次或地图颜色推断经济质量。在 notes 留出处链接、年份、指标、产业发展依据。');
   if(edited)parts.push('系统逐项计算来源国 GDP × 经济场积分占比，再求和。不要再次加减，标明估算。');
  }

@@ -6,7 +6,7 @@ import {photoOwnership} from '../contracts/country-photo.js';
 import type {DivisionStats,DivisionTotal,EconomyRanking,NationalPopulation,PhotoFilmScene} from '../contracts/photo-video.js';
 import catalog from './area-peers.json' with {type:'json'};
 import {openEconomyField} from './film-economy.js';
-import {selectionRows,gridReader,gridPopulation,width,height,step,tile,cellAreaKm2,type Rows} from './film-grid.js';
+import {selectionRows,gridReader,densityCells,gridPopulation,width,height,step,tile,cellAreaKm2,type Rows} from './film-grid.js';
 
 type Unit=Pick<DivisionTotal,'id'|'iso'|'name'>;
 type Catalog=(Unit|null)[];
@@ -44,10 +44,11 @@ function rankEconomy(sums:Map<number,DivisionTotal>,values:Float64Array,total:nu
   coverage:Math.min(1,assigned/total),count:ranked.length};
 }
 
-// Population is already a count. Integrate economic intensity over spherical cell area.
+// Both source densities use the same spherical area.
 export async function integrateDivisions(file:FileHandle,rows:Rows,units:Catalog,year:number,signal:AbortSignal,baseIsos?:Set<string>,additions?:Rows,economyFile?:FileHandle):Promise<DivisionStats>{
  const read=gridReader(file,2),line=new Float32Array(2*width);
  let readEconomy=economyFile&&gridReader(economyFile),national=0;
+ const residents=new Float64Array(width),economicTotals=new Float64Array(width);
  const economyLine=new Float32Array(width),values=new Float64Array(units.length);
  const sums=new Map<number,DivisionTotal>();
  const base=units.map(unit=>unit&&(!baseIsos||baseIsos.has(unit.iso)));
@@ -70,12 +71,14 @@ export async function integrateDivisions(file:FileHandle,rows:Rows,units:Catalog
    readEconomy=undefined;
   }
   const cellArea=cellAreaKm2(j);
+  densityCells(line,xs,cellArea,residents,2);
+  if(readEconomy)densityCells(economyLine,xs,cellArea,economicTotals);
   for(let i=0;i<xs.length;i+=2){
    area+=(xs[i+1]-xs[i])*cellArea;
    for(let x=xs[i];x<xs[i+1];x++){
-    const people=line[2*x],index=line[2*x+1];
+    const people=residents[x],index=line[2*x+1];
     if(!Number.isInteger(index)||index<0||index>=units.length)throw Error('一级区划索引损坏');
-    const value=economyLine[x]*cellArea;
+    const value=economicTotals[x];
     const validEconomy=Boolean(readEconomy)&&Number.isFinite(value)&&value>=0;
     if(validEconomy)national+=value;
     if(!Number.isFinite(people)||people<0)continue;
@@ -103,9 +106,9 @@ export async function integrateDivisions(file:FileHandle,rows:Rows,units:Catalog
 
 // Tiny selections can have a valid population sum without enough ADM1 coverage for bars.
 export async function selectedPopulation(scene:PhotoFilmScene,year:number,signal:AbortSignal){
- const dir=join(DATA,'人口场');
+ const dir=join(DATA,'人口密度场');
  const meta=JSON.parse(await readFile(join(dir,'field.json'),{encoding:'utf8',signal}));
- if(meta.year!==year||meta.sampleSpacing!==step||meta.channels?.join()!=='population,admin1'||meta.encoding!=='f32-le')throw Error('人口场年份或格式不符');
+ if(meta.year!==year||meta.sampleSpacing!==step||meta.channels?.join()!=='populationDensity,admin1'||meta.units?.[0]!=='people/km^2'||meta.encoding!=='f32-le')throw Error('人口密度场年份或格式不符');
  const file=await open(join(dir,'tiles.bin'),'r');
  try{
   return await gridPopulation(file,selectionRows(scene),signal);
@@ -113,15 +116,15 @@ export async function selectedPopulation(scene:PhotoFilmScene,year:number,signal
 }
 
 export async function divisionStats(scene:PhotoFilmScene,country:string,signal:AbortSignal){
- const dir=join(DATA,'人口场');
+ const dir=join(DATA,'人口密度场');
  const meta=JSON.parse(await readFile(join(dir,'field.json'),{encoding:'utf8',signal}));
- if(meta.id!=='population'||meta.channels?.join()!=='population,admin1'||meta.encoding!=='f32-le'||
+ if(meta.id!=='populationDensity'||meta.channels?.join()!=='populationDensity,admin1'||meta.units?.[0]!=='people/km^2'||meta.encoding!=='f32-le'||
     meta.width!==width||meta.height!==height||meta.tile!==tile||meta.sampleSpacing!==step||
-    !Number.isInteger(meta.year)||!Array.isArray(meta.divisions)||meta.divisions[0]!==null)throw Error('人口场格式不符');
+    !Number.isInteger(meta.year)||!Array.isArray(meta.divisions)||meta.divisions[0]!==null)throw Error('人口密度场格式不符');
  const file=await open(join(dir,'tiles.bin'),'r');
  let economyFile:FileHandle|undefined;
  try{
-  if((await file.stat()).size!==width*height*8)throw Error('人口场尺寸不符');
+  if((await file.stat()).size!==width*height*8)throw Error('人口密度场尺寸不符');
   // The country outline and administrative polygons can differ along shared
   // borders. Edited selections intentionally span more than one source country.
   const isos=scene.baseIsos??(!scene.photoEdits?.length&&/^[A-Z]{3}$/.test(country)?[country]:undefined);
