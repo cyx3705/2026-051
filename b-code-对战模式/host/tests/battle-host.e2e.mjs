@@ -32,6 +32,29 @@ async function checkBattleSwitching(page,core){
  await page.evaluate(async()=>{
   window.nomosMap.setView({camera:{x:2710000,y:5770000,scale:850},layers:{regionFill:true},displayQuality:1.5});
   await window.nomosMap.renderer.countries();
+  // Interactive layers are composed from GPU planes. Their DOM canvases
+  // describe the stacking order but no longer contain the individual passes.
+  window.readBattlePlane=(plane,x,y,w=1,h=1)=>{
+   const gl=window.nomosMap.renderer.gpu.gl;
+   const previous=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+   const unit=gl.getParameter(gl.ACTIVE_TEXTURE);
+   const texture=gl.getParameter(gl.TEXTURE_BINDING_2D);
+   const fb=gl.createFramebuffer();
+   if(!fb)throw Error('Cannot create battle test framebuffer');
+   try{
+    plane.bind(gl,unit-gl.TEXTURE0);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,fb);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,gl.getParameter(gl.TEXTURE_BINDING_2D),0);
+    if(gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Unreadable battle test plane');
+    const pixels=new Uint8Array(w*h*4);
+    gl.readPixels(x,plane.origin==='bottom-left'?plane.height-y-h:y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+    return pixels;
+   }finally{
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,previous);
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.deleteFramebuffer(fb);
+   }
+  };
  });
  const view=()=>page.evaluate(()=>window.nomosMap.getView());
  const original=await view();
@@ -77,15 +100,10 @@ async function checkBattleSwitching(page,core){
    const atlas=()=>page.evaluate(async()=>{
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     const layer=document.querySelector('#viewport canvas[data-map-layer="territories"]');
-    const rect=layer.getBoundingClientRect();
-    const sample=document.createElement('canvas');
-    sample.width=sample.height=1;
-    const ctx=sample.getContext('2d',{willReadFrequently:true});
+    const {planes:{polity},state}=window.nomosMap.renderer;
     const pixel=(lon,lat)=>{
      const [x,y]=window.nomosMap.project([6378137*lon*Math.PI/180,6378137*Math.asinh(Math.tan(lat*Math.PI/180))]);
-     ctx.clearRect(0,0,1,1);
-     ctx.drawImage(layer,Math.floor(x*layer.width/rect.width),Math.floor(y*layer.height/rect.height),1,1,0,0,1,1);
-     return [...ctx.getImageData(0,0,1,1).data];
+     return [...window.readBattlePlane(polity,Math.floor(x*polity.width/state.width),Math.floor(y*polity.height/state.height))];
     };
     return {blend:getComputedStyle(layer).mixBlendMode,neutral:pixel(20.55,44.6),picked:pixel(24.5,46.1)};
    });
@@ -97,6 +115,8 @@ async function checkBattleSwitching(page,core){
     assert.equal(current.blend,originalAtlas.blend);
     assert.deepEqual(current.neutral,originalAtlas.neutral,'Serbia retains its original pigment and opacity before declaration');
     assert.notDeepEqual(current.picked,originalAtlas.picked);
+    const [r,g,b,a]=current.picked;
+    assert.ok(a>0&&r>g&&r>b,'Romania remains visibly red through coalition edits');
    };
    const pick=async(lon,lat,label)=>{
     const [x,y]=await page.evaluate(([lon,lat])=>window.nomosMap.project([6378137*lon*Math.PI/180,6378137*Math.asinh(Math.tan(lat*Math.PI/180))]),[lon,lat]);
@@ -229,14 +249,14 @@ async function checkActiveBattle(page){
   await map.renderer.refresh();
  });
  await page.waitForFunction(()=>{
-  const mask=window.nomosMap.renderer.lines.referenceFrame?.canvas;
+  const mask=window.nomosMap.renderer.planes.boundary;
   if(!mask)return false;
-  // Blue marks the national stroke. Administrative lines also have alpha.
-  const pixels=mask.getContext('2d').getImageData(mask.width/2-120,mask.height/2-120,240,240).data;
+  // National ink stores coverage in both blue and alpha (premultiplied).
+  const pixels=window.readBattlePlane(mask,Math.floor(mask.width/2)-120,Math.floor(mask.height/2)-120,240,240);
   let international=0,admin=0;
   for(let i=0;i<pixels.length;i+=4){
    if(pixels[i+3]<64)continue;
-   if(pixels[i+2]>128)international++;
+   if(pixels[i+2]*255>128*pixels[i+3])international++;
    else admin++;
   }
   return international>100&&admin>100;

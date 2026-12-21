@@ -9,9 +9,9 @@ from unittest.mock import patch
 import numpy as np
 import shapely as sh
 
-ROOT = Path(__file__).resolve().parents[2]
 import Settlement as s
 import settlement_topology as topo
+from test_coast_fixture import coast_fixture
 
 
 def geographic(x, y):
@@ -19,7 +19,7 @@ def geographic(x, y):
 
 
 def photo_areas_at(point, linework, level=None, *, boundary_root=None):
-    core = ROOT.parent.parent / '2026-052-NomosCore'
+    core = s.CORE_ROOT
     executable = core / 'b-code-内核' / 'build' / 'NomosCompute.exe'
     view = linework['coverage']
     groups = [linework.get(key, []) for key in ('reference', 'province', 'county', 'datedCounty')]
@@ -55,11 +55,7 @@ class SettlementTest(unittest.TestCase):
         shore = struct.pack('<2I', 1, len(land)) + b''.join(struct.pack('<2d', *p) for p in land)
         source = {'coverage': {'lon': 0, 'lat': 0, 'radius': .03},
                   'reference': [], 'province': [], 'county': [0, -9000, 0, 9000]}
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            boundary = root / '边界场'
-            boundary.mkdir()
-            (boundary / 'exterior.bin').write_bytes(shore)
+        with coast_fixture(shore) as root:
             inland = photo_areas_at((-1000, 0), source, 2, boundary_root=root)
             offshore = photo_areas_at((12_000, 0), source, 2, boundary_root=root)
         area, = inland['areas']
