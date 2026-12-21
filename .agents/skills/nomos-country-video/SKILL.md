@@ -43,21 +43,24 @@ description: 为 Nomos 现实、架空、合并、分裂或改界国家撰写和
 
 ## 选区与会话
 
-制片使用 052 NomosCore 当前挂载的 MCP（默认 `http://127.0.0.1:8047/mcp`）。先查工具目录，缺少 `nomos_country_video` 时用 `nomos_modules` 的 `list` 检查 `country-photo`，不要另起服务。
+制片使用 052 NomosCore 当前挂载的 MCP（默认 `http://127.0.0.1:8047/mcp`）。已知入口直接调用 `nomos_country_video`，缺少入口时用 `nomos_modules` 的 `list` 检查 `country-photo`，不要另起服务。
 
-- 已有 `session` 先调 `status`，指定轮次用 `read` 加 `stage`。选区编号只用于开新会话。若只要求改稿或标注，不重开或导出。
+- 已有 `session` 可直接 `read` 续写，指定轮次加 `stage`。只查进度用 `status`。选区编号只用于开新会话。若只要求改稿或标注，不重开或导出。
 - 2000 年基准国家可用 `{"action":"start","country":"DEU"}`。新建或改界国家传 `start` 和 `selection`，不要同时传 `country`。快照来自拍照页「将选区交给 AI」。已有完整选区参数时，也可用 `nomos_save_photo_selection` 提交 `country`、`size` 和相应的 `edits`、`customCountries` 取得编号。先核对划入、划出、海外属地和首都。后续改图需重新保存选区并开新会话。
+- 改界或自建国家开稿时填 `name` 指定中文国名，预填 `nativeName` 可避免首轮改名后重绘全套参考图。名称不改选区。核对回执里的 `name`、`selection`、`capital`。
 - `setting` 可接收已定背景或底稿，含空白、标点和换行最多 4000 个 Unicode 码点。文字不改变地图。指定首都另传 `capital` 的 `lon`、`lat`，须匹配境内 15 公里内的城市。改界片简介可能摘录设定开头，私用核查信息留在分轮 `notes`。
 
 ## 一轮看一张图
 
-保存返回的 `session`，后续操作都带上它。处于 `preparing` 或 `exporting` 时按 `pollSeconds` 查 `status`。写稿时阅读实际图片、`context`、`help`、已有正文和底稿。看不到图时先恢复图片读取，不能凭国名猜图。
+保存 `session`。开稿后用 `{"action":"read","session":"会话编号","waitSeconds":25}` 等待并取图。若仍是 `preparing`，查看 `phase` 和 `elapsedSec`，继续同一请求。`fill` 已带下一轮图文时直接写，不重复查询。若需要重绘，按返回的 `stage` 等待并复核。导出中用 `status` 查进度。
+
+每次看实际图片、`context`、`help` 和本轮统计。默认图为 1280 × 720 预览，小字或边界不清时传 `image:"full"` 取原图。旧稿无预览时自动返回原图。续稿、检查历史设定或修订后文时用 `{"action":"read","session":"会话编号","verbose":true,"image":"none"}` 取全稿和各轮底稿。看不到图时先恢复图片读取。
 
 每轮用 `fill` 传 `stage`、`lines` 和 `notes`。正文按码点计标点、忽略空白，遵守返回的字数和段数限制。真实史实、地名、产业和统计口径查证后在 `notes` 留链接、年份及算式。架空稿用第三人称，区分设定与推演。按[逐轮资料说明](../../../README.md#用-mcp-制作国家视频)核对特殊参数。
 
 | stage | 本轮重点 |
 |---|---|
-| `complete` | 50–90 字写国家形成与版图演变，同时填 `nativeName`、`flag`，不加标注。 |
+| `complete` | 50–90 字写国家形成与版图演变，填 `nativeName`（开稿已填可省略）和 `flag`，如 `"de"` 或 `{"stripes":["#124890","#FFFFFF"],"vertical":true}`。不加标注。 |
 | `terrain`、`water`、`landscape` | 用最终选区的地形、境内河段和景观数据。占比 `percent` 已是百分数。缺测不当零，手改河流榜同时交 `riverSource`。 |
 | `divisions`、`population` | 分开看 `divisionStats.areaTop` 和 `divisionStats.top`。区划按 `markerTopic` 选点，人口核对 `nationalPopulation` 及年份。 |
 | `ethnicity` | 按实际统计范围核实 `ethnicTable` 与补充资料，美国普查小区自动出图时省略 `ethnicity`。其他情况按依据填分组或不细分的理由。架空用 `fiction`。必填 `notes`。 |

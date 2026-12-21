@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 import {readSelection,writeSelection} from './selection-store.js';
 import {parseCountryPhotoRequest} from '../contracts/country-photo.js';
 import {filmPath,packageFilm} from './film-package.js';
-import {filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,divisionMarkerTopic,authorNote,nextRound,minChars,maxChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
+import {checkText,filmTool,rounds,roundKey,roundLabel,writingContext,writingHelp,divisionMarkerTopic,authorNote,nextRound,minChars,maxChars,lineLimit,fillRound,makeProfile,renameCities,type FilmScript,type Round} from '../contracts/film-script.js';
 import {economyShares,type EconomyShare} from './film-economy.js';
 import {terrainShares,rankArea} from './film-terrain.js';
 import {selectionRows} from './film-grid.js';
@@ -35,7 +35,7 @@ const identifier=(id:unknown)=>{
 };
 const json=(data:unknown)=>({type:'text',text:JSON.stringify(data)});
 type Draft={name:string;country:string;edited:boolean;script:FilmScript;
- parent?:string;
+ parent?:string;capital?:PhotoFilmScene['capital'];selection?:string;
  neighbors?:Neighbor[];
  ethnicTable?:EthnicTable;officialSupplement?:Supplement;
  ethnicContext?:PhotoFilmScene['ethnicContext'];
@@ -54,7 +54,35 @@ type Draft={name:string;country:string;edited:boolean;script:FilmScript;
  landscapeShares?:Awaited<ReturnType<typeof landscapeShares>>;landscapeWarning?:string;
  maxFlow?:Awaited<ReturnType<typeof riverStats>>['maxFlow'];omitFlow?:boolean;riverWarning?:string;riverFlowAttempted?:boolean;riverAutoFailed?:boolean;
  music?:{track:string;start:number;clipId:string};output?:string};
-type Job={state:'preparing'|'exporting';progress:number;abort:AbortController};
+// Keep the persisted draft intact. Only send the data needed to write this layer.
+export function stageContext(d:Draft,key?:Round){
+ const {nativeName,flag,lines,markers,rivers,riverSource,riverEstimated}=d.script;
+ const stats=d.divisionStats;
+ const data=()=>{
+  switch(key){
+   case 'terrain':return {nationalArea:d.nationalArea,areaWarning:d.areaWarning,terrainShares:d.terrainShares,terrainWarning:d.terrainWarning};
+   case 'water':return {rivers,riverSource,riverEstimated,maxFlow:d.maxFlow,omitFlow:d.omitFlow,riverWarning:d.riverWarning};
+   case 'landscape':return {landscapeShares:d.landscapeShares,landscapeWarning:d.landscapeWarning};
+   case 'divisions':return {divisionStats:stats&&{areaTop:stats.areaTop},divisionWarning:d.divisionWarning};
+   case 'population':return {nationalPopulation:d.nationalPopulation,populationWarning:d.populationWarning,
+    divisionStats:stats&&{year:stats.year,top:stats.top},divisionWarning:d.divisionWarning};
+   case 'ethnicity':return {ethnicTable:d.ethnicTable,officialSupplement:d.officialSupplement,ethnicContext:d.ethnicContext,ethnicAreas:d.ethnicAreas};
+   case 'economy':return {nationalGdp:d.nationalGdp,gdpSource:d.gdpSource,gdpWarning:d.gdpWarning,gdpPopulation:d.gdpPopulation,
+    economyShares:d.economyShares,economyWarning:d.economyWarning,divisionStats:stats&&{year:stats.year,economy:stats.economy},
+    regionalEconomyWarning:d.regionalEconomyWarning,divisionWarning:d.divisionWarning};
+   case 'cities':return {cityStats:d.cityStats,cityWarning:d.cityWarning};
+   case 'diplomacy':return {neighbors:d.neighbors};
+  }
+ };
+ return {name:d.name,country:d.country,edited:d.edited,parent:d.parent,selection:d.selection,capital:d.capital,
+  output:d.output,music:d.music,completedStages:Object.keys(lines),
+  ...(key?{setting:d.setting,cityLabels:key==='complete'?undefined:d.cityLabels,
+   script:{nativeName,flag,lines:{complete:lines.complete,[key]:lines[key]},
+    markers:key!=='complete'&&markers?.[key]?{[key]:markers[key]}:undefined,
+    ethnicity:key==='ethnicity'?d.script.ethnicity:undefined,diplomacy:key==='diplomacy'?d.script.diplomacy:undefined},
+   notes:d.notes?.[key]?{[key]:d.notes[key]}:undefined,...data()}:{} )};
+}
+type Job={state:'preparing'|'exporting';progress:number;abort:AbortController;started:number;phase?:string;done?:Promise<void>};
 const jobs=new Map<string,Job>();
 const busy=new Set<string>();
 export const filmBusy=()=>jobs.size>0;
@@ -231,15 +259,18 @@ export async function saveFilmSelection(input:unknown){
 }
 function startJob(id:string,state:Job['state'],work:(job:Job)=>Promise<void>){
  const abort=new AbortController();
- const job={state,progress:0,abort};
+ const job:Job={state,progress:0,abort,started:Date.now()};
  jobs.set(id,job);
- void work(job).catch(async err=>{
+ job.done=work(job).catch(async err=>{
   await save(join(folder(id),'error.json'),{message:abort.signal.aborted?'任务已取消':String(err.message??err)}).catch(console.error);
  }).finally(()=>jobs.delete(id));
- return {content:[json({session:id,state,next:'请稍后使用 status 查询',pollSeconds:5})]};
+ return {content:[json({session:id,state,next:state==='preparing'?'用 read 和 waitSeconds:25 等待并取本轮图文':'用 status 查询导出进度',pollSeconds:5})]};
 }
 async function invoke(a:Record<string,unknown>,occupied:boolean){
  const {action}=a;
+ const wait=Number(a.waitSeconds??0);
+ if(!Number.isInteger(wait)||wait<0||wait>25)throw Error('waitSeconds 须为 0 至 25 的整数');
+ if(a.image!==undefined&&!['preview','full','none'].includes(String(a.image)))throw Error('image 须为 preview、full 或 none');
  if(action==='start'){
   if(occupied||filmBusy())throw Error('已有出图或导出任务');
   if(Boolean(a.selection)===Boolean(a.country))throw Error('请传入 country 或 selection 其中一项');
@@ -249,6 +280,8 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const selection=parseCountryPhotoRequest(input);
   if(selection.date)throw Error('暂不支持历史日期');
   const setting=authorNote(a.setting);
+  const title=a.name===undefined?undefined:checkText(a.name,48,'中文国名 name');
+  const nativeName=a.nativeName===undefined?undefined:checkText(a.nativeName,48,'本地国名 nativeName');
   const capital=a.capital as PhotoFilmScene['capital'];
   if(capital!==undefined&&(!capital||!Number.isFinite(capital.lon)||!Number.isFinite(capital.lat)||
     Math.abs(capital.lon)>180||Math.abs(capital.lat)>85))throw Error('请用经纬度指定首都位置');
@@ -257,38 +290,62 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   if(occupied||filmBusy())throw Error('已有任务，请稍后重试');
   return startJob(id,'preparing',async job=>{
    const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
+   job.phase='解析选区';
    const {id:subjectId,rings,photoEdits,name,baseRings,baseIsos,parent}=await resolvePhotoSubject({...selection,origin:NOMOS_RENDER_URL,signal});
    const scene:PhotoFilmScene={subjectId,capital,rings,baseRings,baseIsos,photoEdits,
     customNames:Object.fromEntries((selection.customCountries??[]).map(c=>[c.id,c.name])),displayQuality:Number(selection.displayQuality??1)};
-   const draft:Draft={country:selection.country,name,parent,edited:false,setting,referenceLayout:layoutFor(selection.country),script:{lines:{}}};
+   if(title&&!editedSubject(scene))throw Error('仅改界或自建国家可指定 name');
+   const draft:Draft={country:selection.country,name:title??name,parent,capital,selection:a.selection as string|undefined,
+    edited:false,setting,referenceLayout:layoutFor(selection.country),script:{nativeName,lines:{}}};
+   job.phase='核对边界和民族分布';
    await prepareRegions(scene,draft,dir,signal);
-   await ensureRiverStats(draft,scene,signal);
+   job.phase='绘制参考图并统计';
    draft.referenceAppearance=await readRenderAppearance(NOMOS_RENDER_URL,signal);
-   draft.cityLabels=await renderReferences(scene,dir,signal,draft.referenceAppearance);
-   await prepareCharts(draft,scene,signal);
+   // Drawing uses the prepared scene. Independent statistics only update the draft.
+   const drawing=renderReferences(scene,dir,signal,draft.referenceAppearance).then(labels=>{
+    draft.cityLabels=labels;job.phase='汇总统计';
+   });
+   const statistics=(async()=>{
+    await ensureRiverStats(draft,scene,signal);
+    await prepareCharts(draft,scene,signal);
+    job.phase='绘制参考图';
+   })();
+   const results=await Promise.allSettled([drawing,statistics]);
+   for(const result of results)if(result.status==='rejected')throw result.reason;
+   signal.throwIfAborted();
    await save(join(dir,'draft.json'),draft);
   });
  }
- const id=identifier(a.session),dir=folder(id),job=jobs.get(id);
+ const id=identifier(a.session),dir=folder(id);
+ let job=jobs.get(id);
  if(action==='cancel'){
   if(!job)throw Error('没有正在执行的任务');
   job.abort.abort();
   return {content:[json({session:id,state:'cancelling'})]};
  }
  if(job){
-  if(action!=='status')throw Error('请等待当前任务结束');
-  return {content:[json({session:id,state:job.state,progress:job.progress,pollSeconds:5})]};
+  if(action!=='status'&&action!=='read')throw Error('请等待当前任务结束');
+  if(wait&&job.done){
+   let timer:ReturnType<typeof setTimeout>|undefined;
+   try{
+    await Promise.race([job.done,new Promise<void>(resolve=>{timer=setTimeout(resolve,wait*1000);})]);
+   }finally{clearTimeout(timer);}
+   job=jobs.get(id);
+  }
+  if(job)return {content:[json({session:id,state:job.state,phase:job.phase,elapsedSec:Math.floor((Date.now()-job.started)/1000),
+   progress:job.state==='exporting'?job.progress:undefined,pollSeconds:5,next:job.state==='preparing'?'继续 read，传 waitSeconds:25':'用 status 查导出进度'})]};
  }
  if(busy.has(id))throw Error('正在更新草稿，请稍后重试');
  busy.add(id);
  try{
   const file=join(dir,'draft.json'),errFile=join(dir,'error.json');
   const failure=await readFile(errFile,'utf8').then(s=>JSON.parse(s).message).catch(()=>undefined);
-  if(failure&&action==='status')throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
+  if(failure&&(action==='status'||!existsSync(file)))throw Error(failure+'。导出失败可用 read 检查草稿并重试。');
   const draft:Draft=await load(file);
+  const brief=action==='status'&&a.verbose!==true;
   const usa=!draft.edited&&usCensusArea(draft.country);
   const needsCensusReview=usa&&!/^us-tracts-2020-v(?:[1-9]|1[0-5])$/.test(draft.referenceLayout??'');
-  if(needsCensusReview){
+  if(!brief&&needsCensusReview){
    // Preserve old text and markers. Review the updated distribution before exporting.
    if(action!=='read'&&action!=='status')throw Error('请先 read 民族轮，按 2020 普查小区核对原稿');
    if(occupied||filmBusy())throw Error('请等待当前出图或导出任务结束');
@@ -305,7 +362,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   }
   const hadRiverData=draft.script.rivers!==undefined;
   let scene:PhotoFilmScene|undefined;
-  const needsRiverCalc=!hadRiverData||(!draft.maxFlow&&!draft.riverFlowAttempted)||Boolean(draft.riverAutoFailed&&action==='read');
+  const needsRiverCalc=!brief&&(!hadRiverData||(!draft.maxFlow&&!draft.riverFlowAttempted)||Boolean(draft.riverAutoFailed&&action==='read'));
   if(needsRiverCalc){scene=await load(join(dir,'scene.json'));await ensureRiverStats(draft,scene,AbortSignal.timeout(90000),action==='read');}
   const riverBackfilled=needsRiverCalc;
   // Older drafts retain the original selection. Reuse any existing chart data.
@@ -319,7 +376,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   }
   const needsCharts=(!draft.nationalPopulation&&!draft.populationWarning)||(!draft.nationalGdp&&!draft.gdpWarning)||
    needsCityStats(draft)||needsDivisionStats(draft)||needsTerrainStats(draft)||(!draft.landscapeShares&&!draft.landscapeWarning);
-  if(needsCharts){
+  if(!brief&&needsCharts){
    scene??=await load(join(dir,'scene.json'));
    await prepareCharts(draft,scene,AbortSignal.timeout(90000));
   }
@@ -425,7 +482,7 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
   const repaint=action==='fill'&&a.stage==='diplomacy'&&a.diplomacy!==undefined;
   const appearance=repaint||key&&action==='read'?await readRenderAppearance(NOMOS_RENDER_URL):undefined;
   const stale=draft.referenceLayout!==layoutFor(draft.country)||!!appearance&&JSON.stringify(appearance)!==JSON.stringify(draft.referenceAppearance);
-  if(repaint||(key&&stale)){
+  if(!brief&&(repaint||(key&&stale))){
    if(occupied||filmBusy())throw Error('参考图需要刷新，请等待当前出图或导出任务结束');
    const response=startJob(id,'preparing',async job=>{
     const signal=AbortSignal.any([job.abort.signal,AbortSignal.timeout(300000)]);
@@ -444,10 +501,10 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
     if(action==='fill'||!failure)await rm(errFile,{force:true});
    });
    const stage=repaint?'diplomacy':key;
-   response.content[0]=json({session:id,state:'preparing',stage,pollSeconds:5,next:'正在更新参考图，请用 status 等待完成后再用 read 读取 '+stage});
+   response.content[0]=json({session:id,state:'preparing',stage,pollSeconds:5,next:'用 read 传 waitSeconds:25 和 stage 读取 '+stage});
    return response;
   }
-  if(action==='fill'||action==='select_music'||riverBackfilled||needsCharts)await save(file,draft);
+  if(action==='fill'||action==='select_music'||riverBackfilled||(!brief&&needsCharts))await save(file,draft);
   if(action==='fill'||action==='select_music')await rm(errFile,{force:true});
   const state=pending?'writing':draft.output?'done':draft.music?'ready':'music';
   const divisions=draft.divisionStats;
@@ -463,16 +520,25 @@ async function invoke(a:Record<string,unknown>,occupied:boolean){
    const path=join(filePath,'..',name);
    return existsSync(path)?path:undefined;
   }):[];
-  const content:unknown[]=[json({session:id,state,...draft,rivers:draft.script.rivers,riverSource:draft.script.riverSource,maxFlow:draft.maxFlow,riverEstimated:draft.script.riverEstimated,riverWarning:draft.riverWarning,round:key?rounds.indexOf(key)+1:undefined,stage:key,
-   title:key?roundLabel(key):undefined,help:key?writingHelp(key,draft.edited,usa)+divisionHint+economyHint:undefined,minChars:key?minChars(key):undefined,maxChars:key?maxChars(key):undefined,maxLines:key?lineLimit(key):undefined,
-   minMarkers:key&&key!=='complete'?2:undefined,markerSeconds,markerTopic:key==='divisions'?divisionMarkerTopic(draft.edited):undefined,
-   durationSec:incomplete?undefined:filmTimeline(draft.script.markers as FilmMarkers).duration,
-   context:writingContext(draft.edited,draft.parent),
-   next:pending?'根据 context 和 help 看图写稿，fill 传 session、stage、lines，九个讲解图层另传 markers（含小字解释 detail），notes 留依据和设定。'+
-    (pending==='divisions'?`区划轮每个标注都写${divisionMarkerTopic(draft.edited)}，按 help 选点。`:pending==='diplomacy'?'对照 neighbors 写邻国事件，按来源提交 diplomacy 与 notes。':pending==='ethnicity'&&usa?'美国普查小区地图和饼图自动生成，请核对范围，填写正文、标注与含官方链接的 notes。':pending==='ethnicity'?'本轮填写 ethnicity 与 notes。核实 ethnicAreas 与 ethnicTable 所代表的范围和分类。':pending==='water'?'河长和可用流量已自动按最终选区估算；无需手填。仅在核实后用 rivers 与 riverSource 更正。注意 riverWarning。已有正文和标注时可只更新图表。':'仅补标注时重传本层完整 markers 即可。'):state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined,
+  const info=a.verbose===true?{...draft,rivers:draft.script.rivers,riverSource:draft.script.riverSource,riverEstimated:draft.script.riverEstimated}
+   :stageContext(draft,brief?undefined:key);
+  const guidance=key&&!brief?{
+   help:writingHelp(key,draft.edited,usa)+divisionHint+economyHint,minChars:minChars(key),maxChars:maxChars(key),maxLines:lineLimit(key),
+   minMarkers:key!=='complete'?2:undefined,markerSeconds:key!=='complete'?markerSeconds:undefined,
+   markerTopic:key==='divisions'?divisionMarkerTopic(draft.edited):undefined,context:writingContext(draft.edited,draft.parent)
+  }:{};
+  const next=brief&&key?'read 读取 '+key:key?'fill 传 session、stage、lines、notes 和 help 指定的字段':
+   state==='music'?'用 nomos_music 查曲，试听最多 60 秒，按 durationSec 考虑曲长，再用 select_music 传 clipId':state==='ready'?'调用 export':undefined;
+  const content:unknown[]=[json({session:id,state,...info,...guidance,pendingStage:pending,
+   round:key?rounds.indexOf(key)+1:undefined,stage:key,title:key?roundLabel(key):undefined,
+   durationSec:incomplete?undefined:filmTimeline(draft.script.markers as FilmMarkers).duration,next,
    download:draft.output?'/modes/country-photo/api'+videoPath+'/'+draft.output.split('/').map(encodeURIComponent).join('/'):undefined,
    file:filePath,coverPath,coverPath4x3})];
-  if(key)content.push({type:'image',mimeType:'image/jpeg',data:(await readFile(join(dir,key+'.jpg'))).toString('base64')});
+  if(key&&!brief&&a.image!=='none'){
+   const preview=join(dir,key+'.preview.jpg');
+   const path=a.image!=='full'&&existsSync(preview)?preview:join(dir,key+'.jpg');
+   content.push({type:'image',mimeType:'image/jpeg',data:(await readFile(path)).toString('base64')});
+  }
   return {content};
  }finally{busy.delete(id);}
 }

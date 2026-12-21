@@ -20,6 +20,28 @@ const {parseCountryPhotoRequest,parsePhotoArea,photoOwnership}=await loadTs('../
 const {photoFilm:format,filmMapLeft,colorEthnicChart,chapters,filmTimeline,checkMarkerView,filmCamera,filmTrack,filmFrame:frameAt,filmLayers,filmBackdropLayers,filmSunLongitude,filmMinSunElevationDeg}=await loadTs('../../b-code-拍照模式/contracts/photo-video.ts');
 const {rounds,filmTool,nextRound,fillRound,makeProfile,writingContext,writingHelp,divisionMarkerTopic,authorNote,renameCities,maxChars}=await loadTs('../../b-code-拍照模式/contracts/film-script.ts');
 const {rankCities,urbanOwners,preserveCityNames}=await loadTs('../../b-code-拍照模式/host/film-cities.ts');
+test('NOMOS-VIDEO-AI-001 country writing sends only the requested layer without changing the draft',async()=>{
+ const {stageContext}=await loadTs('../../b-code-拍照模式/host/film-author.ts');
+ const draft={edited:true,name:'三河联邦',capital:{lon:4,lat:50},script:{nativeName:'Test',lines:{complete:['简介'],terrain:['地形']},rivers:[{name:'A'}],riverSource:'source'},
+  notes:{terrain:'依据'},terrainShares:[1],divisionStats:{top:[1],year:2025,areaTop:[2],economy:{top:[3]}},neighbors:[1],ethnicTable:{groups:[2]}};
+ const saved=structuredClone(draft);
+ const get=stage=>JSON.parse(JSON.stringify(stageContext(draft,stage)));
+ assert.equal(get().script,undefined);
+ assert.equal(get('complete').divisionStats,undefined);
+ assert.deepEqual(get('complete').capital,draft.capital);
+ assert.deepEqual(get('terrain').notes,{terrain:'依据'});
+ assert.deepEqual(get('terrain').terrainShares,[1]);
+ assert.equal(get('terrain').rivers,undefined);
+ assert.equal(get('water').script.rivers,undefined);
+ assert.deepEqual(get('water').rivers,draft.script.rivers);
+ assert.deepEqual(get('divisions').divisionStats,{areaTop:[2]});
+ assert.deepEqual(get('population').divisionStats,{top:[1],year:2025});
+ assert.deepEqual(get('economy').divisionStats,{economy:{top:[3]},year:2025});
+ assert.deepEqual(get('diplomacy').neighbors,[1]);
+ assert.equal(get('ethnicity').neighbors,undefined);
+ assert.deepEqual(draft,saved);
+ assert.ok(filmTool.description.length<400);
+});
 test('NOMOS-MAP-ENGINE-002 modes never depend on the retired Core host directory',async()=>{
  const cwd=join(import.meta.dirname,'..');
  const patterns=[

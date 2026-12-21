@@ -17,7 +17,7 @@ export interface FilmScript {
 }
 // The reference frames keep the surrounding countries and their labels visible.
 export const roundHelp:Record<Round,string>={
- complete:'左上角常驻简介概括国家形成与版图演变，交代立国由来、政体气质与今日核心格局。每次可按该国特点与设定自由调整切入角度和写法（不拘泥固定编年公式），聚焦一两条真正定义该国的主线，不要在简介框里硬塞一串杂乱的时间节点；现实国家边界长期稳定时讲清其沿革，不硬编变动，避免罗列年代、地理位置和邻国。定稿后仍可随时单独 fill 修改 complete 重写简介，不影响九层正文、标注与旗帜。另填 nativeName 和 flag，真实国旗用 ISO 两字母代码，低地联邦用 lowlands-lion 金狮双波旗，波旁联合王国用 bourbon 白底金百合旗，其他自拟旗用横纹或竖纹色值。',
+ complete:'左上角常驻简介写国家形成与版图演变。选择一两条主线，讲清立国由来与今日格局，边界稳定时讲沿革。可单独重填 complete 修订。',
  terrain:'先说哪类地形面积占比最高、约占多少。只用 terrainShares（按最终疆界从高度场估算，percent 已是百分数，按面积降序），显示并列就说并列，缺数据时只讲地势。饼图自动绘制，正文无需罗列四项。再沿地图讲清最大平原的名称与位置、最高峰的名称与海拔（米），以及一处有名字的特色地貌（如盆地）和它的成因或影响。按正文顺序优先标注这些地点。按最终国界核对地名、排名和峰高，在 notes 记录依据。只有确属本国独有才能称“特有”。没有平原或山峰时改讲主要地形或最高点，无法核实排名时不要写“最大”“最高”。',
  water:'点名国内著名河流和流经本国的世界名河，讲清流向、沿岸城市或汇流地点。指出境内多年平均流量最大的河流，讲清有“母亲河”之称的河流及文化或历史缘由；现实国家无公认称谓时不硬套。正文对比全国多雨、少雨地区，分别给出同一气候期的代表性年降水量（毫米）。标注与讲解对应的河段。无常年河流时讲季节性水系或淡水来源。缺依据就省略相应断言。',
  landscape:'开头交代主要气候带（如热带、亚热带、温带、寒带），跨带时简述地域差异。再讲一两种主要景观及分布。面积比例只用 landscapeShares（2024 年卫星分类估算，按面积降序，percent 已是百分数），用“约”，无需罗列整个饼图。没有数据就省略比例。选一处具名特色景观，讲清它有何不同。结合当地自然保护区或国家公园说明保护对象，再介绍有代表性的世界自然遗产、世界文化遗产或自然与文化双遗产。优先标注上述地点。按最终疆界查证气候带、保护地名称和范围，按联合国教科文组织名录核实遗产类别，跨境项目只讲境内部分，依据记入 notes。缺少相应项目时改讲可核实的当地景观，不得编造名录身份或凭图色推断气候。',
@@ -29,8 +29,8 @@ export const roundHelp:Record<Round,string>={
  divisions:'正文先点名面积最大的一级行政区，说明方位和范围。用当地的省、州、大区等称谓。再挑两三个有代表性的一级行政区，分别讲清特色产业、具体产品及一处当地独特的自然或人文特点，说明两者的联系。'
 };
 const fictionalHelp:Record<Round,string>={
- complete:'以用户的 setting 和最终疆界为准，每次可按设定自由调整简介切入角度与写法——用凝练的片头导语讲清真正定义该国的立国主线、政体气质与疆域格局（如王室统绪、宪章联合或霸业兴衰），避免在简介框里堆砌一串碎年代和流水账式时间节点。保留指定的建国背景、本地国名与旗色，未设定部分结合地缘格局严谨自洽地补全，在 notes 区分史实、设定和推演，绝不照搬原国家建国史。',
- terrain:'改界后按最终疆界重核最大平原与最高峰归属，不照搬原国排名。左下角正文用 1 句锚定主体地形或最高峰数据后，主体改为讲山河的军事与边疆史——点明最高峰与核心平原在何年因何场战役、条约或勘界归入本国，历代在此修筑过何种关隘、炮台、矿区或以平原为大后方决战。地图事件标注标题按“年代/战事/史称+地标”拟定，detail 写出夺取或勘界年份、守御史实及其对今日国界或地名的影响，赋予地标扎实的架空历史故事。',
+ complete:'按 setting 和最终疆界写，保留指定背景、国名与旗色。notes 区分史实、设定和推演，不照搬原国历史。',
+ terrain:'按最终疆界重核平原与峰顶归属。用一句地形数据引出一段架空历史故事，如关隘守御或条约勘界。标注点明地名及其历史影响。',
  water:'按最终疆界重新分段、合计河长并判定跨境属性，不照搬原国排名，按改界后地域核对降水分布。左下角正文简明交代流量与多雨/少雨降水锚点后，主体写大河的兴衰史——明确将境内一条核心大河定义为本国的“母亲河”，写出它在何代定都、开凿漕运、筑坝分洪、水战抵御或条约划界中的历史地位。地图事件标题点出河段与历史称号，detail 写入该河段关联的建闸年代、渡河战役、界河和约或水旱治理史实。',
  landscape:'改界后重核气候带和保护地范围，严禁将原国的现实名录头衔转给架空国家。左下角正文简要交代气候带与景观占比后，主体转向生态与遗迹背后的人类史——讲清森林、草原或海岸曾如何因海军造林、军马牧场、战火荒废或圣地巡礼而变迁，并交代政权在何年通过何种诏令/法案封护为皇家猎苑、国家公园或战功纪念林。地图事件标题突出历史身份，detail 写出封护或建园年代、历史典故及其留存至今的文化仪式或遗风。',
  divisions:'改界后的统计按最终辖境内的原一级区划分片积分，只计留在境内的部分。沿用用户设定，说明与旧地名的对应关系，不得照搬原国家整省面积和排名。左下角正文以最大省区与特色产业作简明锚点后，重点展开省制与地方史渊源——写明现行区划源自何时何代的行省改制、军区改土、总督辖区并入或王室特许状，以及地方传统如何塑造今日产业。区划事件标注按历史档案笔法写出各省围绕自治权、税赋、语言或主权归属的百年风波与结局。',
@@ -42,10 +42,10 @@ const fictionalHelp:Record<Round,string>={
 };
 export function writingContext(edited:boolean,parent?:string){
  const voice=edited
-  ?'面向历史爱好者，以架空历史地理纪录片旁白口吻、第三人称介绍这个国家。优先遵守 setting 和已定国名、首都、历史、文化；每轮保持面积、高程、河长、人口、GDP 等统计口径绝对准确，但绝不写成枯燥地理教材或统计年鉴。左下角正文采取“以史带地”写法：数据仅用 1 至 2 行精准作锚，其余篇幅全部写成历史脉络——写出具体纪年、王朝/政体转折、战役和约、筑城治水、迁徙改制等因果演变；每个图层只留能凸显历史厚重感的事实，把设定依据与推演脉络记在 notes，成片直接叙述，不提创作过程，也不每段重复国名。'
+  ?'架空历史纪录片，第三人称，遵守 setting。以史带地，用准确数据引出具体事件及影响。notes 区分史实、设定和推演。'
   :parent?`本片介绍单独取景的地区，所属国代码为 ${parent}。“国家”指本选区，讲清地区沿革与归属，按实际情况介绍行政中心。勿虚构建国、首都或独立地位，旗帜优先用经核实的地方旗，缺失时用所属国旗。只统计区内数据。`
   :'用第三人称介绍现实国家。只写可核实的地理、历史、文化和制度，勿虚构。';
- return voice+'地图以 2000 年为底，统计另注明年份。按最终疆界看图，境外仍有地名。cityLabels 是境内标注样本（经纬度为度），不代表完整名单、首都或人口排名。每轮读图并对照 script.lines 和 notes，保持地名译法和设定一致。修订时核对受影响的后文。九个图层的讲解用具体地方讲清事件和影响。删掉换个国名也成立的句子，例如“资源丰富、区位优越”。直接用自然语言撰写完整段落（可传整段文字或分段数组），画面将按栏宽与中文标点自动换行，无需手动按固定行宽断行。整段正文须在 minChars 至 maxChars 字之间（标点计入，空白不计）。';
+ return voice+'按最终疆界和 2000 年底图读图，统计注明年份。cityLabels 只是境内标注样本。保持译名和史实一致，修订时用 verbose 核对后文。';
 }
 const titleMin=4,titleMax=18,detailMin=10,detailLimit=120;
 export const divisionMarkerTopic=(edited:boolean)=>edited?'省份分离主义相关事件':'省份介绍';
@@ -57,12 +57,12 @@ function divisionMarkerHelp(edited:boolean){
   :`现实国家的每个标注都做${topic}。标题点出省名和代表特色，小字用省会、地貌、物产、产业或历史文化解释该省的独特之处。联网核实省名、地点和事实，在 notes 留资料出处。没有省级划分时按当地实际区划选两个代表地点，不虚构省份或政治情节。`);
 }
 export function writingHelp(key:Round,edited:boolean,usa=false){
- const parts=[`本轮正文合计 ${minChars(key)} 至 ${maxChars(key)} 字（标点计入，空白不计）；可直接传整段文字（或分段数组），画面将按栏宽与中文标点自动换行，无需一行一行手动折行。`,roundHelp[key]];
+ const parts=[`必填 lines 合计 ${minChars(key)} 至 ${maxChars(key)} 字（含标点、去空白），整段或分段，自动换行。`,roundHelp[key]];
  if(key!=='complete'){
-  const subject=key==='divisions'?'，detail 补充本轮指定的省份事件与来龙去脉':edited?'的历史冠名地点（推荐“年代/史称/历史角色 + 地标”），detail 按历史档案三要素展开：1) 具体纪年与条约/战事/敕令，2) 转折博弈过程，3) 留存至今的格局或地名印记':'的地名或地标，detail 用一句话点明这里与本层有关的特征、成因或作用';
-  parts.push(`结合本轮参考图和正文，按讲解顺序在 markers 填至少两个不同地点。每项含标题 name、小字解释 detail、经度 lon 和纬度 lat（度），可参考 cityLabels，也可选山口、河湾等。标题用 ${titleMin} 至 ${titleMax} 字${subject}，避免重复标题。小字解释至少 ${detailMin} 字，最多 ${detailLimit} 字（支持卡片自动换行）。标题和解释均计标点、忽略空白，不计入正文。每个标注共 ${markerSeconds} 秒，标注先显示，0.25 秒后镜头移向目标。目标可以位于初始画面外。总时长包含移动、阅读和淡出。`);
+  parts.push(`必填 markers 至少两个不同地点，按讲解顺序填 name（${titleMin} 至 ${titleMax} 字）、小字解释 detail（${detailMin} 至 ${detailLimit} 字）、lon 和 lat（经纬度，以度计）。每个标注共 ${markerSeconds} 秒，标注先显示，0.25 秒后镜头移向目标。建议小字只写一句，长依据留 notes。`);
  }
- if(edited)parts.push(fictionalHelp[key]);
+ if(key==='complete')parts.push('首轮需本地国名 nativeName（start 已填可省略）和 flag。真实旗用两字母代码如 "de"，预设旗用 lowlands-lion 或 bourbon，自拟旗用 {"stripes":["#003366","#ffffff"],"vertical":true}。不传 markers。');
+ if(edited)parts.push('架空创作建议，按设定择要写，避免堆砌。'+fictionalHelp[key]);
  if(key==='terrain')parts.push('大字卡自动显示 nationalArea 的领土面积 areaKm2（平方公里）、世界排名 rank 和面积最接近的现实国家 comparison。按最终选区与同版地图样本估算，正文不必复述。不要当成官方面积排名，不加回分出的海外领土。收到 areaWarning 时省略面积和排名。');
  if(key==='complete'&&!edited)parts.push('联网核实关键年代、事件和疆界沿革，在 notes 留下出处链接。对照参考图，若 2000 年底图与现状有别，明确区分时间和范围。争议地区区分实际管辖与主张，不凭图色断定归属。');
  if(key==='ethnicity'&&usa&&!edited){
@@ -132,7 +132,7 @@ export function roundKey(value:unknown):Round{
  if(!rounds.includes(value as Round))throw Error('请使用返回的 stage');
  return value as Round;
 }
-function checkText(value:unknown,max:number,label='每行'){
+export function checkText(value:unknown,max:number,label='每行'){
  if(typeof value!=='string'||!value.trim()||Array.from(value.trim()).length>max||/[\u0000-\u001f\u007f]/.test(value))throw Error(label+'须为 1 至 '+max+' 个可见字符');
  return value.trim();
 }
@@ -216,7 +216,7 @@ export function fillRound(script:FilmScript,args:Record<string,unknown>):FilmScr
   }
  }else{
   if(args.markers!==undefined)throw Error('国家简介无需标注，请为九个讲解图层选点');
-  next.nativeName=checkText(args.nativeName??script.nativeName,48);
+  next.nativeName=checkText(args.nativeName??script.nativeName,48,'本地国名 nativeName');
   const flag=(args.flag??script.flag) as Flag;
   if(typeof flag==='string'&&(flag==='lowlands-lion'||flag==='bourbon'||/^[a-z]{2}$/i.test(flag)))next.flag=flag.toLowerCase();
   else if(flag&&typeof flag==='object'&&Array.isArray(flag.stripes)&&flag.stripes.length>0&&flag.stripes.length<=8&&
@@ -235,9 +235,13 @@ export function makeProfile(name:string,script:FilmScript,flagImage?:string):Cou
 
 export const filmTool={
  name:'nomos_country_video',
- description:'生成国家地图视频。左上角常驻简介讲述国家形成与版图演变，随后依次讲解地形、水文、景观、区划、人口、民族、经济、城市和外交。地形轮 nationalArea 自动展示最终疆界面积和世界估算排名。外交轮传 diplomacy、标注和 notes，全球友好与不友好各四国，地图只染邻国，现实按政府、权威调查、第三国资料顺序核实。民族轮按 ethnicTable、ethnicAreas 填 ethnicity，美国普查小区自动出图并省略 ethnicity，其他现实国家先查联合国，缺项以政府官方资料补齐，架空由 AI 设定。各层至少两个 markers，视频随点数延长。区划轮展示一级行政区面积前八 divisionStats.areaTop，标注按 markerTopic 分流，架空国家讲省份分离主义相关事件，现实国家做省份介绍。人口轮展示 nationalPopulation 的全国总人口、人口密度和两项世界排名，以及人口密度图和一级行政区人口前八 divisionStats.top，均按最终选区积分。经济轮 nationalGdp 大字展示名义 GDP、人均 GDP、两项世界估算排名和现实对标国，按 divisionStats.economy 展示省级经济场积分占比前八，查证经济质量及各省产业。城市轮按 cityStats.top 展示 2025 年连续城区估算 GDP 前八（缺少人均基准时回退人口）和前三座的 worldRank 世界排名，介绍首都与著名城市。水文河长和最高可用境内流量由本地 NomosData 按最终选区自动估算，可通过 rivers 与 riverSource 手动更正。数据不可用时返回 cityWarning、divisionWarning、regionalEconomyWarning 或 riverWarning。可单独 fill 指定轮的 markers 修改选点。start 传 country 三字码或拍照页 selection，架空国家 start 用 setting 保留用户设定，已定首都时另传 capital 经纬度。按返回的 session 用 status 取图。遵照 context 和 help 看一张图再 fill 一段，notes 保存设定与数据依据，十轮后用 nomos_music 试听，select_music 选 clipId，export 自动生成 16:9 和 4:3 封面，轮询 status 获取成片及封面路径 coverPath、coverPath4x3。read 可回看，fill 可修订。',
+ description:'国家形成与版图演变简介和九层地图视频。start 传 country 或 selection，改界时预填 nativeName 可免首轮重绘，fill 可省略已填项。read 传 session、waitSeconds:25 等待并取当轮图文。fill 传 session、stage、lines、notes，complete 另需 nativeName 和 flag（如 "de" 或 {"stripes":["#124890","#ffffff"]}），其余轮传 markers 并按 help 补字段。fill 成功直接读下一轮回执。status 查进度，完成十轮后 select_music 再 export。',
  inputSchema:{type:'object',additionalProperties:false,required:['action'],properties:{
   action:{enum:['start','status','read','fill','select_music','export','cancel']},
+  verbose:{type:'boolean',description:'返回完整草稿及底稿，默认仅当前轮。status 默认只查进度。'},
+  image:{enum:['preview','full','none'],description:'read/fill 默认预览，full 取原图，none 只读文字。旧稿无预览时用原图。'},
+  waitSeconds:{type:'integer',minimum:0,maximum:25,description:'read/status 等待后台任务的最长秒数，超时仍返回进度。'},
+  name:{type:'string',maxLength:48,description:'start 指定改界或自建国家的中文名，不修改选区。'},
   country:{type:'string',description:'拍照基准地图三字代码，例如 DEU'},
   selection:{type:'string',description:'拍照页交给 AI 的选区编号，包含改界和自建国家'},
   diplomacy:{type:'object',additionalProperties:false,required:['basis','metric','ratings'],properties:{

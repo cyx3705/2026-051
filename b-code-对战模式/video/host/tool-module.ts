@@ -4,7 +4,7 @@ import {interactionMethods} from './interaction-tools.js';
 import type {NomosDirector} from './director.js';
 import {BATTLE_MAP_MARKER_KINDS} from '../contracts/battle-script.js';
 import {battleCommandHints,battleCommandTools,battleMcpCommands,battleMcpTool} from '../contracts/command-bindings.js';
-import {DIRECTOR_ROUND_SECONDS,MIN_AI_CITY_TARGETS,MIN_AI_ROUND_EVENTS,MIN_CITY_FRONT_DISTANCE_RATIO} from '../contracts/director.js';
+import {MIN_AI_CITY_TARGETS,MIN_AI_ROUND_EVENTS} from '../contracts/director.js';
 import {battleToolCatalog} from '../contracts/tool-catalog.js';
 import {battleToolGroups} from '../contracts/tool-groups.js';
 import {battleDiplomacyTools,battleDirectingTools,isolatedBattleNote,validScriptExample} from './tool-schemas.js';
@@ -19,7 +19,7 @@ function notesFor(names:readonly string[]){
  const notes:string[]=[];
  if(names.some(name=>markerTools.has(name)))notes.push(markerNote);
  if(names.some(name=>name==='nomos_start_battle'||name==='nomos_resume_battle'))notes.push(isolatedBattleNote);
- if(names.includes(orders))notes.push(`attacks 至少含 ${MIN_AI_CITY_TARGETS} 座不同城市，每轮至少 ${MIN_AI_ROUND_EVENTS} 条战报（可填 title/text）；delaySeconds 省略时自动排期。城市进攻及普通时间推进每轮 ${DIRECTOR_ROUND_SECONDS} 秒。同一时刻最多显示 1 条事件且相邻事件至少间隔 1 秒。两侧城市按距战线公里数排序，且已过滤低于当前战线尺幅 ${MIN_CITY_FRONT_DISTANCE_RATIO*100}% 阈值（过近）的城市。`);
+ if(names.includes(orders))notes.push(`建议选 ${MIN_AI_CITY_TARGETS} 座不同城市，其中至少 ${MIN_AI_ROUND_EVENTS} 项加 title 和 text，省略 side、delaySeconds 自动选方排期。`);
  if(names.includes(battleMcpCommands.finish))notes.push('可处理全局停战、带割地的改盟、单独媾和及投降草案。确认时可附图上标识，终局和约可用 continueAfter 转为阶段条约。');
  if(names.some(name=>name===battleMcpCommands.provinces||name===battleMcpCommands.counties||name===battleMcpCommands.cut))notes.push('预览只给实际绘制的标签发回对应坐标。临时代号仅与图像回执的 view 和当前草案版本配合使用。');
  if(names.includes('nomos_split_country'))notes.push('regions 可传 {point, level}（EPSG:3857 米）、区划名称或 country:ISO3。');
@@ -52,9 +52,10 @@ const aiActions:Record<string,[keyof typeof groups,string]>={
 const compactTools=new Set<string>([orders,battleMcpCommands.provinces,battleMcpCommands.faction,battleMcpCommands.finish,
  'nomos_direct_annex','nomos_split_country','nomos_set_capital','nomos_rename_city','nomos_merge_countries','nomos_write_chronicle','nomos_set_country_color',
  'nomos_list_countries','nomos_list_bgm','nomos_listen_bgm','nomos_get_script','nomos_settlement_status']);
-const telemetry:ToolSchema={type:'object',properties:{t:{type:'number',description:'当前战局秒数'},red:{type:'number'},blue:{type:'number'},cities:{type:'array',description:'按距前线分级返回的城市与距离(km)'}}};
+const telemetry:ToolSchema={type:'object',properties:{t:{type:'number',description:'当前战局秒数'},red:{type:'number'},blue:{type:'number'},cities:{type:'array',description:'对象含 city、side、km、tier，和平期省略阵营和距离'}}};
 const frontCities={type:'array',items:{type:'object',additionalProperties:false,required:['city','km'],properties:{city:{type:'string'},km:{type:'integer',minimum:0,description:'到最近战线的公里数'}}}};
-const roundReceipt:ToolSchema={type:'object',additionalProperties:false,required:['red','blue'],properties:{red:frontCities,blue:frontCities}};
+const roundReceipt:ToolSchema={type:'object',additionalProperties:false,required:['red','blue'],properties:{red:frontCities,blue:frontCities,
+ t:{type:'number'},shares:{type:'object'},orders:{type:'integer'},situations:{type:'integer'},captured:{type:'array'},live:{type:'object'}}};
 const settlement:ToolSchema={type:'object',description:'当前草案、选择或确认结果，内容随操作和仲裁阶段变化。'};
 const receipt:ToolSchema={type:'object',properties:{ok:{type:'boolean'},id:{type:'string'},t:{type:'number'},rev:{type:'integer'}}};
 const political:ToolSchema={type:'object',properties:{...receipt.properties as object,dur:{type:'number'},factions:{type:'object'},transition:{type:['object','null']}}};
@@ -91,7 +92,7 @@ for(const {name,description} of schemas){
  const action=aiActions[name];
  if(!action)continue; // The remaining bindings are already represented by the map operations above.
  const [group,label]=action;
- methods.push({id:name,group,label,description,version:name===orders||name===timeline?'5.0.0':compactTools.has(name)?'3.0.0':version,ai:[name],outputSchema:outputs[name]??telemetry,
+ methods.push({id:name,group,label,description,version:name===orders||name===timeline?'5.1.0':compactTools.has(name)?'3.0.0':version,ai:[name],outputSchema:outputs[name]??telemetry,
   notes:notesFor([name]),...(name==='nomos_validate_script'?{examples:[
    {id:'valid',label:'有完整字幕的五秒剧本',args:{script:validScriptExample},expect:{ok:true,frames:120,warnings:[]}},
    {id:'invalid',label:'第三行的字幕坐标有误',args:{script:validScriptExample+' point=Vienna'},expect:{ok:false,errors:[{line:3}]}},

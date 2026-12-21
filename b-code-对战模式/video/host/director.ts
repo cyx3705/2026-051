@@ -1298,6 +1298,10 @@ function rosterCountryId(country:string){
  private defaultView:ViewSettings={};
  private auditionLedger=new BgmAuditionLedger();
  private busy=Promise.resolve();
+ onLivePoll?:()=>'send'|'skip'|'stop';
+ get roundCounts(){
+  return {orders:this.script?.orders.length??0,situations:this.script?.situations.length??0};
+ }
  onLiveFrame?: (time:number,camera:BattleTelemetry['camera'],map:SharedMapFrame)=>boolean|Promise<boolean>;
  get currentTelemetry(){return this.telemetry;}
  get currentDisplayTime(){
@@ -1785,6 +1789,7 @@ function rosterCountryId(country:string){
    :['--enable-webgl','--ignore-gpu-blocklist'];
   this.browser=await launchRenderBrowser(browserArgs);
   const page=await this.browser.newPage({viewport:{width:this.previewWidth,height:this.previewHeight},deviceScaleFactor:1});
+  if(this.onLivePoll)await page.exposeFunction('nomosLivePoll',()=>this.onLivePoll!());
   if(this.onLiveFrame)await page.exposeFunction('nomosLiveFrame',(t:number,c:BattleTelemetry['camera'],map:SharedMapFrame)=>this.onLiveFrame!(t,c,map));
   page.on('pageerror',e=>process.stderr.write('[nomos-pageerror] '+e.message+'\n'));
   await page.goto(this.url+'/?render=1&mode=battle&director=1'+(this.onLiveFrame?'&liveHistory=1':''),{waitUntil:'domcontentloaded'});
@@ -2378,11 +2383,20 @@ function rosterCountryId(country:string){
    // Resolve names against the same ranked, deduplicated candidates used in
    // both reports. Minor cities may have left the viewer's label window.
    const candidates=[...selectFrontCities(baseTel,true),...selectFrontCities(baseTel,false)];
-   for(const [index,{atk,hasEvent}] of scheduled.entries()){
+   const targets=scheduled.map(({atk})=>{
     const city=atk.city.trim();
     const reported=atk.pickedWorld?undefined:candidates.find(c=>c.name.trim().toLowerCase()===city.toLowerCase());
-    const plan=await page.evaluate(arg=>(window as unknown as {nomosRender:RenderAPI}).nomosRender.battle!.planCityAttack(arg),
-     {city:reported?.name??city,side:atk.side,pickedWorld:atk.pickedWorld??reported?.world});
+    return {reported,input:{city:reported?.name??city,side:atk.side,pickedWorld:atk.pickedWorld??reported?.world}};
+   });
+   const plans=await page.evaluate(async inputs=>{
+    const api=(window as unknown as {nomosRender:RenderAPI}).nomosRender.battle!;
+    if(api.planCityAttacks)return api.planCityAttacks(inputs);
+    const result=[];
+    for(const input of inputs)result.push(await api.planCityAttack(input));
+    return result;
+   },targets.map(target=>target.input));
+   for(const [index,{atk,hasEvent}] of scheduled.entries()){
+    const {reported}=targets[index],plan=plans[index];
     if(reported?.zhName)plan.city.zhName??=reported.zhName;
     targetCities.add(plan.city.world.join(','));
     const cmdTime=startTimes[index];

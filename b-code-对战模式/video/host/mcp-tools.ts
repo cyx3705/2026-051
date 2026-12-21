@@ -1,3 +1,4 @@
+import {ISO_COUNTRY_META} from '../../host/src/country-names.js';
 import {inSettlementTheater} from '../contracts/settlement.js';
 import {countryColorChronicle} from '../contracts/director.js';
 import {battleMcpCommands} from '../contracts/command-bindings.js';
@@ -286,7 +287,8 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
   if(args?.filters!==undefined&&(!Array.isArray(args.filters)||args.filters.some((term:unknown)=>typeof term!=='string')))throw Error('filters 须为字符串数组');
   const filters=[args?.filter??args?.query??'',...(args?.filters??[])]
    .flatMap(term=>String(term).split('|')).map(term=>term.trim().toLowerCase()).filter(Boolean);
-  if(filters.length)list=list.filter(c=>filters.some(term=>[c.id,c.name,c.zhName].some(name=>name.toLowerCase().includes(term))));
+  const queries=filters.map(term=>({term,id:/^[a-z]{3}$/.test(term)?ISO_COUNTRY_META[term.toUpperCase()]?.[0]:undefined}));
+  if(queries.length)list=list.filter(c=>queries.some(({term,id})=>id?c.id===id:[c.id,c.name,c.zhName].some(name=>name.toLowerCase().includes(term))));
   const {rows,...page}=pageOf(list,args,35,300);
   return{content:[{type:'text',text:JSON.stringify({...page,countries:rows.map(c=>({id:c.id,zh:c.zhName,nb:c.neighbors}))})}]};
  },

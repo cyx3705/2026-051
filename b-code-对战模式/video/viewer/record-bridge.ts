@@ -830,7 +830,7 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
     }
   }
 
-  let directorMinorCache: { key: string; cities: any[] } | null = null;
+  let directorMinorCache: { key: string; cities: any[]; labels:any[] } | null = null;
   async function ensureDirectorMinorCities() {
     const b = frontline.modelData?.bounds ?? frontline.scene?.bounds;
     if (!b || b.length < 4) return;
@@ -861,19 +861,21 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
     const payload = await res.json().catch(() => null);
     if (cities.historicalYear !== histYear) return;
     const rows = Array.isArray(payload?.cities) ? payload.cities.map((c: any) => ({ ...c, minor: true })) : [];
-    directorMinorCache = { key, cities: rows };
+    directorMinorCache = { key, cities: rows, labels:[...(cities.minorData || [])] };
   }
 
-  const baseCityRows = () => [
+  const baseCityRows = (labels=cities.minorData) => [
     ...(cities.data?.cities || []),
-    ...(cities.minorData || []),
+    ...(labels || []),
     ...(directorMinorCache?.cities || []),
   ];
   function namedCities(rows:any[]){
     const names=battleCityNameOverrides(frontline.chronicles,frontline.time);
     return names.length?rows.map(city=>applyCityNameOverride(city,names)):rows;
   }
-  const telemetryCities=()=>namedCities(baseCityRows());
+  // A restore redraws the camera and may asynchronously replace visible minor labels.
+  // Keep the candidate set tied to the same theater query, while lookup accepts new labels.
+  const telemetryCities=()=>namedCities(baseCityRows(directorMinorCache?.labels));
   async function lookupCity(name:string){
     if(!exportLoaded||!frontline.modelData)throw Error('请先开始推演');
     await ensureDirectorMinorCities();
@@ -980,16 +982,20 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
     return true;
   }
 
-  async function planCityAttackAt(target:ResolvedTargetCity,side?:'red'|'blue') {
-    const scene=frontline.scene;
+  // One immutable solver snapshot per grid in a single command batch. Expansion replaces the model.
+  type PlanSnapshot={model:typeof frontline.modelData;field:Awaited<ReturnType<typeof frontline.readSolverField>>};
+  async function planCityAttackAt(target:ResolvedTargetCity,side?:'red'|'blue',batch?:{snapshot?:PlanSnapshot}) {
     let allowCoastalSnap=false;
     await maybeExpandActiveGrid([target.x,target.y,target.x,target.y]);
+    let scene=frontline.scene;
     const readPlan=async()=>{
       if(!scene||scene!==frontline.scene)throw Error('交战场景已改变');
       const model=frontline.modelData;
-      const field=await frontline.readSolverField();
+      const snapshot=batch?.snapshot;
+      const field=snapshot&&snapshot.model===model?snapshot.field:await frontline.readSolverField();
       if(scene!==frontline.scene||model!==frontline.modelData||field.length!==model.domain.length)throw Error('交战场景已改变');
       const factions=frontline.activeFactions();
+      if(batch)batch.snapshot={model,field};
       try{return planCityAttack(model,index=>field[index],target,factions,side,allowCoastalSnap);}
       catch(error){
         if(!(error instanceof CityTargetOffLand)||allowCoastalSnap)throw error;
@@ -1003,7 +1009,10 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
     };
     const plan=await readPlan();
     if(computeGeographicDistanceMetres(plan.point,plan.city.world)>=CITY_ATTACK_FULL_FRONT_METRES&&
-      await maybeExpandActiveGrid(scene?.political?.overviewBounds))return readPlan();
+      await maybeExpandActiveGrid(scene?.political?.overviewBounds)){
+      scene=frontline.scene;
+      return readPlan();
+    }
     return plan;
   }
 
@@ -1182,10 +1191,17 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
      return false;
     };
     if(step.live && emit && target>frontline.time){
+      const poll=(window as Window & {nomosLivePoll?:()=>Promise<'stop'|'send'|'skip'>}).nomosLivePoll;
+      let streaming=!poll;
       const start=frontline.time;
       const checkCities=step.stopOnCityCapture && target-start>5;
         const owners=checkCities?new Map((await directorTelemetry(c)).cities.map(city=>[city.name,city.owner])):null;
-        for(let tick=1;;tick++){
+        // A headless order batch needs fewer display samples. Keep solver time steps,
+        // expansion checks on cropped grids and capture/epoch boundaries unchanged.
+        const canBatch=step.orders?.length&&!checkCities&&!untilTargets&&!deferred.length&&
+          frontline.clockAt(target).epochIndex===frontline.activeEpochIndex&&
+          !isCombatGridCropped(frontline.modelData?.bounds,frontline.scene?.political?.overviewBounds);
+        for(let tick=1;;){
           time=Math.min(target,start+tick*.5);
           nextCam=await seekDirector(time,c);
           await maybeExpandActiveGrid();
@@ -1193,10 +1209,16 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
           const needCities=owners&&tick%10===0;
           const citiesAtTick=needCities?(await directorTelemetry(c,nextCam)).cities:undefined;
           const frame=battleTelemetryCamera(nextCam,c.width,c.height,deps.isGlobeActive());
-          // Political edits are serialized between rounds. Only the first tick needs their history.
-          if(await emit(time,frame,sharedMap(tick===1)))break;
+          // Keep the same solver ticks and edit boundary without serializing unseen map frames.
+          const demand=streaming?'send':await poll!();
+          if(demand==='stop')break;
+          if(demand==='send'){
+            if(await emit(time,frame,sharedMap(!streaming||tick===1)))break;
+            streaming=true;
+          }
           if(owners&&citiesAtTick?.some(city=>owners.has(city.name)&&owners.get(city.name)!==city.owner))break;
           if(untilTargets&&tick%4===0&&await anyTargetCaptured())break;
+          tick+=canBatch&&!streaming?4:1;
         }
       }else if((untilTargets||step.stopOnCityCapture||isCombatGridCropped(frontline.modelData?.bounds,frontline.scene?.political?.overviewBounds))&&target-frontline.time>2){
         const initialOwners=step.stopOnCityCapture&&target-frontline.time>5
@@ -1827,6 +1849,15 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
         return advanceDirector({to:frontline.time,orders},c);
       },
       lookupCity,
+      async planCityAttacks(inputs){
+        if(!exportLoaded||!frontline.modelData)throw Error('Start battle first');
+        const plans=[],batch={};
+        for(const input of inputs){
+          const target=input.pickedWorld?{name:input.city,x:input.pickedWorld[0],y:input.pickedWorld[1]}:await lookupCity(input.city);
+          plans.push(await planCityAttackAt(target,input.side,batch));
+        }
+        return plans;
+      },
       async planCityAttack(input){
         if(!exportLoaded||!frontline.modelData)throw Error('Start battle first');
         const target=input.pickedWorld?{name:input.city,x:input.pickedWorld[0],y:input.pickedWorld[1]}:await lookupCity(input.city);

@@ -618,6 +618,16 @@ function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<t
  ctx.restore();
 }
 
+function referenceJpeg(source:HTMLCanvasElement,preview=false){
+  if(!preview)return source.toDataURL('image/jpeg',.95).split(',')[1];
+  const small=document.createElement('canvas');
+  small.width=1280;small.height=720;
+  const context=small.getContext('2d')!;
+  context.imageSmoothingQuality='high';
+  context.drawImage(source,0,0,small.width,small.height);
+  return small.toDataURL('image/jpeg',.86).split(',')[1];
+}
+
 async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only?:'diplomacy'){
  const {rings,displayQuality,profile}=scene;
  const {gpu,cities,state,globe}=map.renderer;
@@ -789,7 +799,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   const target=surface();
   await diplomaticFrame(target,{...settled,camera:regional,bearing:diplomaticBearing});
   return {cityLabels:[] as FilmCity[],renderAt:async()=>{throw Error('当前只载入了外交参考图');},
-   reference:()=>target.canvas.toDataURL('image/jpeg',.95).split(',')[1]};
+   reference:(_stage:Stage,preview=false)=>referenceJpeg(target.canvas,preview)};
  }
 
  // The two passes share the same pose and the edited outline. A transparent
@@ -1096,9 +1106,9 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   drawMapHud(ctx,hudCamera,w,frame.hudTime,0,ground,profile.name,logo,photoHudPanel);
   prefetchWindows(time);
  }
- return {renderAt,cityLabels,reference(stage:Stage){
+ return {renderAt,cityLabels,reference(stage:Stage,preview=false){
   if(!stages.includes(stage)||stage==='blank')throw Error('无效的参考图层');
-  return layers[stage].toDataURL('image/jpeg',.95).split(',')[1];
+  return referenceJpeg(layers[stage],preview);
  }};
 }
 
@@ -1113,9 +1123,9 @@ export function photoFilmRenderer(map:NomosMap,signal:AbortSignal,apiBase:string
    if(!draw)throw Error('请先加载国家视频');
    return draw.renderAt(time);
   },
-  reference(stage:Stage){
+  reference(stage:Stage,preview=false){
    if(!draw)throw Error('请先加载国家地图');
-   return draw.reference(stage);
+   return draw.reference(stage,preview);
   },
  };
 }

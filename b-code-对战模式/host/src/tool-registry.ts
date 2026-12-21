@@ -8,6 +8,7 @@ const nonempty=(value:unknown)=>typeof value==='string'&&Boolean(value.trim());
 const argumentObject=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value);
 const moduleInputSchema={type:'object',required:['action'],additionalProperties:false,properties:{
  action:{enum:['list','describe','call']},
+ verbose:{type:'boolean',description:'list 时附完整操作说明'},
  group:{type:'string',description:'list 可按组 ID 筛选'},
  operation:{type:'string',description:'describe 或 call 使用 list 返回的操作名'},
  arguments:{type:'object',description:'call 的操作参数，按 describe 返回的契约填写'},
@@ -98,7 +99,7 @@ export function createToolRegistry(modules:readonly ToolModule[]){
      const {group}=args;
      if(group!==undefined&&(typeof group!=='string'||!Object.hasOwn(module.groups,group)))throw Error('未知工具分类');
      const items=[...operations].filter(([,method])=>group===undefined||method.group===group).map(([operation,method])=>({
-      operation,group:method.group,label:method.label,description:toolSchemas.get(operation)!.description,
+      operation,group:method.group,label:method.label,description:args.verbose===true?toolSchemas.get(operation)!.description:undefined,
      }));
      return {content:[{type:'text',text:JSON.stringify({module:module.id,groups:module.groups,operations:items})}]};
     }

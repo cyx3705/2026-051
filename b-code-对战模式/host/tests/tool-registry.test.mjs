@@ -54,6 +54,8 @@ test('MCP-011 lists one battle module entry and expands and routes its operation
  assert.ok(tools.every(tool=>!module.bindings.some(binding=>binding.name===tool.name)));
  const listed=body(await battle({action:'list'}));
  assert.equal(listed.module,'battle');
+ assert.ok(listed.operations.every(item=>!('description' in item)));
+ assert.ok(body(await battle({action:'list',verbose:true})).operations.every(item=>item.description));
  assert.deepEqual(listed.groups,module.groups);
  assert.deepEqual(listed.operations.map(item=>item.operation).sort(),operations.map(item=>item.name).sort());
  assert.ok(listed.operations.every(item=>!('inputSchema' in item)));
@@ -69,6 +71,8 @@ test('MCP-011 lists one battle module entry and expands and routes its operation
   assert.deepEqual(detail.inputSchema,inputSchema);
  }
  const atkDetail=body(await battle({action:'describe',operation:'nomos_attack_city'}));
+ assert.ok(atkDetail.outputSchema.properties.live);
+ assert.ok(atkDetail.outputSchema.properties.captured);
  assert.match(atkDetail.description,/10 座不同城市/);
  assert.match(atkDetail.description,/同一时刻最多显示 1 个事件/);
  assert.ok(atkDetail.notes.some(n=>n.includes('10 座不同城市')&&!n.includes('3座不同')));
@@ -93,6 +97,29 @@ test('MCP-011 lists one battle module entry and expands and routes its operation
   return receipt;
  };
  assert.deepEqual((await battle({action:'call',operation:'nomos_attack_city',arguments:{expectedRevision:7,attacks:[{city:'Graz',title:'进攻格拉茨'}]}})).result,receipt);
+});
+
+test('NOMOS-VIDEO-AI-001 ISO3 filters take priority over name substrings',async t=>{
+ const countries=['Italy','Mauritania','Spain'].map(id=>({id,name:id,zhName:id,neighbors:[]}));
+ const director={listCountries:async()=>countries,close:async()=>{}};
+ const surface=new UnifiedNomosMcp({hostUrl:'http://127.0.0.1:1',tasks:{},director});
+ t.after(()=>surface.close());
+ const reply=await surface.live.tool('nomos_list_countries',{filter:'ESP|ita'});
+ assert.deepEqual(JSON.parse(reply.content[0].text).countries.map(c=>c.id),['Italy','Spain']);
+});
+
+test('NOMOS-VIDEO-AI-001 a headless round returns the committed revision, shares, counts and captures',async t=>{
+ const tel={time:20,camera:{},cities:[],shares:{red:70,blue:30},capturedCities:[{name:'Vigo',from:'Spain',to:'Portugal'}]};
+ const director={close:async()=>{},currentMap:async()=>({field:'{}'}),roundCounts:{orders:10,situations:4},
+  currentTelemetry:tel,attackCities:async()=>({telemetry:tel})};
+ const surface=new UnifiedNomosMcp({hostUrl:'http://127.0.0.1:1',tasks:{},director});
+ t.after(()=>surface.close());
+ surface.live.session='test';
+ assert.equal(director.onLivePoll(),'skip');
+ const reply=await surface.live.tool('nomos_attack_city',{expectedRevision:0,autoRebase:false});
+ assert.deepEqual(JSON.parse(reply.content[0].text),{red:[],blue:[],t:20,live:{revision:1},shares:tel.shares,
+  orders:10,situations:4,captured:[{city:'Vigo',from:'Spain',to:'Portugal'}]});
+ await assert.rejects(surface.live.tool('nomos_attack_city',{expectedRevision:0,autoRebase:false}),/state_changed/);
 });
 
 test('NOMOS-MODULE-003 interaction tools share live receipts, draft locks and request cancellation',async t=>{

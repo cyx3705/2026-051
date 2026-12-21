@@ -11,23 +11,24 @@ description: 在 Nomos 对战模式中导演架空对战视频。用于开局或
 
 ## 找到当前战局
 
-使用 052 NomosCore 当前挂载的 MCP（默认 `http://127.0.0.1:8047/mcp`）。先查工具目录，缺少入口时用 `nomos_modules` 的 `list` 检查 `battle`，不要另起服务。用顶层 `nomos_system_status` 查活动战局、已存草稿和任务，避免开新局覆盖用户进度。
+使用 052 NomosCore 当前挂载的 MCP（默认 `http://127.0.0.1:8047/mcp`）。已知入口可直接调用，缺少入口时用 `nomos_modules` 的 `list` 检查 `battle`，不要另起服务。用顶层 `nomos_system_status` 查活动战局、已存草稿和任务，避免开新局覆盖用户进度。
 
-战局操作统一走 `nomos_battle`，先 `{"action":"list"}`，再按需 `{"action":"describe","operation":"nomos_attack_city"}`。执行时外层固定为 `call`，业务参数放在 `arguments`。以下示例只查国家。
+战局操作统一走 `nomos_battle`，未知操作用 `{"action":"list"}` 查名称，可按 `group` 筛选或用 `verbose:true` 附说明。已知操作可直接调用，需查参数时用 `{"action":"describe","operation":"nomos_attack_city"}`。执行时外层固定为 `call`，业务参数放在 `arguments`。以下示例只查国家。
 
 ```json
-{"action":"call","operation":"nomos_list_countries","arguments":{"filter":"ITA"}}
+{"action":"call","operation":"nomos_list_countries","arguments":{"filter":"西班牙|葡萄牙"}}
 ```
 
+- `filter` 可用 `|` 合并查询。ISO 三字码如 `ESP` 精确匹配，其他按中英文名称或 ID 子串匹配。开局取结果里的英文 `id`，如 `red:["Spain"]`、`blue:["Portugal"]`。`nb` 只作邻近候选，陆地接壤另核。
 - 续做时优先沿用目标战局，需要恢复才用 `nomos_resume_battle` 指定已核对的 `folder` 或当前草稿。回看用 `nomos_step_or_seek` 的 `seekTo`，`rewindTo` 会截断后续，不能用于普通预览。
 - 新局用 `nomos_start_battle`，默认 2560 × 1440、60 fps。按目录 ID 给 `red`、`blue`。需要战前叙事可用 `scenario: "peacetime"`，记录外交、分裂或合并，等 `t > 0` 后用 `nomos_switch_faction` 的 `assign` 指定双方及 `declaration`。使用引擎的 `auto` 跟踪镜头，不锁定坐标。
 - 配乐经 `nomos_list_bgm` 查找、`nomos_listen_bgm` 试听目标区间，再放入开局 `music` 或用 `nomos_set_bgm` 设置。
 
 ## 每次只推一轮
 
-1. 开局和推进返回文字遥测，不等截图。比较两侧 `red`、`blue` 中的 `city`、`km` 和控制变化。候选已过滤距战线不足尺幅 2% 的城市。结合地形、双方态势和外交变化设计拉锯，在同一轮安排推进与反扑，允许关键城市反复易手。目标可持续推进至易手，不能把进攻指令写成已占领的结果。
+1. 开局 `red`、`blue` 是控制百分比，候选看 `cities` 各对象的 `city`、`side`、`km`、`tier`。推进后 `red`、`blue` 才是按距离排列的城市数组，控制百分比在 `shares`。候选已过滤距战线不足尺幅 2% 的城市。结合地形、双方态势和外交变化设计拉锯，在同一轮安排推进与反扑，允许关键城市反复易手。目标可持续推进至易手，不能把进攻指令写成已占领的结果。
 2. 单次 `nomos_attack_city` 的 `attacks` 至少覆盖 10 座不同城市，每项填 `city`，可指定进攻方 `side`。本轮固定 20 秒，至少 4 条战报在轮内开始显示。战报用 `title`、`text` 写明具体国家、政权或联军和事件，禁止使用“蓝方”“红方”“蓝军”“红军”作代称。事件不叠加，间隔至少 1 秒。优先让引擎排期，手填 `delaySeconds` 时推进启动间隔最多 3 秒，含轮尾及跨轮。
-3. 读取本轮结果再决定下一步。只要求一轮就汇报本轮并停止。遇到版本冲突、超时或目标不足，先查当前进度与实际回执，不盲重发、不补造城市。
+3. 推进传 `expectedRevision` 为上次 `live.revision`，需要严格版本匹配时加 `autoRebase:false`。回执 `t` 是当前秒数，`orders`、`situations` 是剧本累计指令和战报数，`captured` 是观测到的易手城市。候选消失本身不能证明易手。回执完整时直接决定下一轮，省去系统诊断。旧版只有候选时用 `nomos_system_status` 查版本。只要求一轮就汇报本轮并停止。遇到版本冲突、超时或目标不足，先查当前进度与实际回执，不盲重发、不补造城市。
 
 ## 外交与转折
 

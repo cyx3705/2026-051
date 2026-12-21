@@ -294,11 +294,11 @@ export const validScriptExample='battle Austria vs Hungary duration=5 intro=0 fp
 export const battleDirectingTools=[
  {
   name:'nomos_list_countries',
-  description:'列国家ID、中文名及邻国。',
+  description:'返回英文 id、中文 zh 和相邻候选 nb，需另核陆地接壤。',
   inputSchema:{
    type:'object',
    properties:{
-    filter:{type:'string',description:'ID或名称，|分隔任选'},filters:{type:'array',items:{type:'string'}},
+    filter:{type:'string',description:'ISO3 精确查，其余按 ID 或名称子串查。多国用 | 分隔，如 西班牙|葡萄牙'},filters:{type:'array',items:{type:'string'}},
     limit:{type:'integer',minimum:0,maximum:300,default:35,description:'0返全部'},
     offset:{type:'integer',minimum:0,default:0,description:'续页nextOffset'}
    }
@@ -315,7 +315,7 @@ export const battleDirectingTools=[
  },
   {
   name:'nomos_start_battle',
-  description:'建剧本存current.nomos，red/blue或peacetime开局（返回纯文本遥测与分级城市列表）。',
+  description:'用英文 id 数组 red、blue 或 scenario=peacetime 建局并覆盖 current.nomos。返回控制百分比 red/blue、cities 对象数组、live.revision。',
   inputSchema:{
    type:'object',
    properties:{
@@ -355,18 +355,18 @@ export const battleDirectingTools=[
  },
  {
   name:battleMcpCommands.orders,
-  description:`每轮固定 ${DIRECTOR_ROUND_SECONDS} 秒，至少推进 ${MIN_AI_CITY_TARGETS} 座不同城市，且至少有 ${MIN_AI_ROUND_EVENTS} 条地图事件在轮内开始显示。两次城市推进的启动间隔最多 ${MAX_CITY_ADVANCE_GAP_SECONDS} 秒，含跨轮和轮尾空档。可省略部分城市的战报。目标与陆上战线的距离须达到战线尺幅的 ${MIN_CITY_FRONT_DISTANCE_RATIO*100}%（城市列表已提前过滤低于阈值的城市）。同一时刻最多显示 1 个事件，且相邻事件至少间隔 1 秒，超出的自动顺延。返回红蓝两侧城市和距战线公里数。`,
+  description:`每轮固定 ${DIRECTOR_ROUND_SECONDS} 秒，至少推进 ${MIN_AI_CITY_TARGETS} 座不同城市，且至少有 ${MIN_AI_ROUND_EVENTS} 条地图事件在轮内开始显示。两次城市推进的启动间隔最多 ${MAX_CITY_ADVANCE_GAP_SECONDS} 秒，含跨轮和轮尾空档。可省略部分城市的战报。目标与陆上战线的距离须达到战线尺幅的 ${MIN_CITY_FRONT_DISTANCE_RATIO*100}%（城市列表已提前过滤低于阈值的城市）。同一时刻最多显示 1 个事件，且相邻事件至少间隔 1 秒，超出的自动顺延。回执 red/blue 为按公里排序的候选，shares 为控制百分比，captured 为易手，live.revision 用于下轮。`,
   inputSchema:{
    type:'object',
    required:['attacks'],
    additionalProperties:false,
    properties:{
     verbose:{type:'boolean'},
-    expectedRevision:{type:'integer',description:'可传共享战局当前修订号，失效时提示 state_changed'},
+    expectedRevision:{type:'integer',description:'传上轮 live.revision，autoRebase:false 时拒绝过期版本'},
     attacks:{
      type:'array',
      minItems:MIN_AI_CITY_TARGETS,
-     description:`至少 ${MIN_AI_CITY_TARGETS} 座不同城市，可由双方分别下令。省略战报标题和说明时，该城市只推进。`,
+     description:'双方可同时下令。无标题和说明的目标只推进。',
      items:{
       type:'object',
       required:['city'],

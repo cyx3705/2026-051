@@ -99,7 +99,7 @@ export function summarizeTelemetry(t:BattleTelemetry,opts?:{compactStep?:boolean
  const limit=opts?.compactStep?3:MAX_CAPTURED_SUMMARY;
  const captured=allCaptured?.slice(0,limit);
  const capturedMore=allCaptured&&allCaptured.length>limit?allCaptured.length-limit:undefined;
- const warn=t.concurrency.status==='zero_gap'
+ const warn=t.time>0&&t.concurrency.status==='zero_gap'
   ?'需>=1活跃事件'
   :t.concurrency.status==='over_crowded'
    ?`活跃事件偏多(${t.concurrency.activeCount})`

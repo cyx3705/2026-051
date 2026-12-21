@@ -6,14 +6,20 @@ import {ethnicMapCredit} from './film-package.js';
 import {encodeVideo,withVideoPage} from '../../b-code-共享组件/media/host/encode-video.js';
 import type {MapAppearance} from '../../b-code-共享组件/media/contracts/map-appearance.js';
 
-type Player=Window & {nomosRender:{load(scene:PhotoFilmScene,only?:'diplomacy'):Promise<FilmCity[]>;reference(stage:string):string}};
+type Player=Window & {nomosRender:{load(scene:PhotoFilmScene,only?:'diplomacy'):Promise<FilmCity[]>;reference(stage:string,preview?:boolean):string}};
 const view={...photoFilm,photoGraphics:true,path:'/?render=1&mode=country-photo&video=1'};
 export function renderReferences(scene:PhotoFilmScene,dir:string,signal:AbortSignal,appearance:MapAppearance,only?:'diplomacy'){
  return withVideoPage({...view,appearance},signal,async page=>{
   const cityLabels=await page.evaluate(({scene,only})=>(window as unknown as Player).nomosRender.load(scene,only),{scene,only});
   for(const key of only?[only]:rounds){
-   const jpeg=await page.evaluate(layer=>(window as unknown as Player).nomosRender.reference(layer),key);
-   await writeFile(join(dir,key+'.jpg'),Buffer.from(jpeg,'base64'));
+   const [jpeg,preview]=await page.evaluate(layer=>{
+    const renderer=(window as unknown as Player).nomosRender;
+    return [renderer.reference(layer),renderer.reference(layer,true)];
+   },key);
+   await Promise.all([
+    writeFile(join(dir,key+'.jpg'),Buffer.from(jpeg,'base64')),
+    writeFile(join(dir,key+'.preview.jpg'),Buffer.from(preview,'base64'))
+   ]);
   }
   return cityLabels;
  });

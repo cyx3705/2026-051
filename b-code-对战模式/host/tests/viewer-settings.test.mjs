@@ -297,11 +297,13 @@ test('NOMOS-BATTLE-CITY-001 an opening minor city stays targetable after the cam
  }});
  const attacks=Array.from({length:10},(_,i)=>({city:i?'Fixture'+i:'Saint-Avold'}));
  await assert.rejects(director.attackCities({attacks}),err=>err===stop);
- assert.deepEqual(planned[0].pickedWorld,world);
+ assert.equal(planned.length,1);
+ assert.equal(planned[0].length,10);
+ assert.deepEqual(planned[0][0].pickedWorld,world);
  await assert.rejects(director.attackCities({attacks:[{city:'Saint-Avold',pickedWorld:[1,2]}]},1),err=>err===stop);
- assert.deepEqual(planned[1].pickedWorld,[1,2]);
+ assert.deepEqual(planned[1][0].pickedWorld,[1,2]);
  await assert.rejects(director.attackCities({attacks:[{city:'Unknown'}]},1),err=>err===stop);
- assert.equal(planned[2].pickedWorld,undefined);
+ assert.equal(planned[2][0].pickedWorld,undefined);
 });
 
 test('GATE: director and MCP always use frontend viewer settings for frontFieldStrength and temperature (no custom initial values)', async t => {
@@ -351,10 +353,10 @@ test('GATE: director and MCP always use frontend viewer settings for frontFieldS
   async evaluate(fn,arg){
    const src=String(fn);
    if(src.includes('sharedMap'))return {field:'{}'};
-   if(src.includes('planCityAttack'))return {
+   if(src.includes('planCityAttack'))return arg.map(arg=>({
     city:{name:arg.city,world:[{Berlin:1500000,Guben:1635903,Poznan:1880000}[arg.city]??1700000+Number(arg.city.slice(7))*1000,6870000]},
     side:'red',actor:'Germany',point:[1650000,6850000]
-   };
+   }));
    if(arg?.step){
     director.telemetry={...(director.telemetry||baseTel),time:arg.step.to};
     return {telemetry:director.telemetry,resolvedCount:arg.step.orders.length};

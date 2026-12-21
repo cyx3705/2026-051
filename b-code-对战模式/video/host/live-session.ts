@@ -78,6 +78,10 @@ export class LiveSession {
  }
 
  constructor(private url:string,private director:NomosDirector,private call:Call,private summarize:(t:BattleTelemetry)=>object){
+  director.onLivePoll=()=>{
+   if(this.pending.length){this.interrupted=true;return 'stop';}
+   return this.paceRound||Array.from(this.viewers.values()).some(v=>v.frames)?'send':'skip';
+  };
   director.onLiveFrame=async(time,camera,map)=>{
    if(this.phase!=='advancing')return false;
    await this.waitForTime(time);
@@ -225,7 +229,12 @@ export class LiveSession {
     if(round){
      this.edits=[];this.invalidated=false;
      if(stale)throw Error('state_changed：共享战局版本已变化，请重新读取当前状态');
-     if((edited||this.interrupted)&&tel)item.text=JSON.stringify(roundFrontCities(tel));
+     if(tel){
+      const cities=edited||this.interrupted?roundFrontCities(tel):original;
+      item.text=JSON.stringify({...cities,t:tel.time,shares:tel.shares,...this.director.roundCounts,
+       captured:tel.capturedCities?.map(({name,from,to})=>({city:name,from,to}))??[],
+       live:{revision:this.revision,...(reason==='decision_point'?{}:{stopReason:reason})}});
+     }
      return result;
     }
     let summary=original;

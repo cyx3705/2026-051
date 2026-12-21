@@ -43,6 +43,7 @@ export function countryColorChronicle(input:CountryColorInput){
 }
 
 export interface SharedMapFrame { geometry?:string; history?:string; field:string }
+export type CityAttackInput={city:string;pickedWorld?:Point;side?:'red'|'blue'};
 export interface DirectorController {
  saveRound():Promise<void>;
  restoreRound(config:FrameConfig):Promise<void>;
@@ -68,7 +69,8 @@ export interface DirectorController {
  trimCurrentReplay?(time:number,config:FrameConfig):Promise<BattleTelemetry|null>;
  issueOrders(orders:BattleOrderEntry[],config:FrameConfig):Promise<{telemetry:BattleTelemetry;resolvedCount:number}>;
  lookupCity(name:string):Promise<{name:string;originalName?:string;x:number;y:number}>;
- planCityAttack(input:{city:string;pickedWorld?:Point;side?:'red'|'blue'}):Promise<CityAttackPlan>;
+ planCityAttack(input:CityAttackInput):Promise<CityAttackPlan>;
+ planCityAttacks?(inputs:CityAttackInput[]):Promise<CityAttackPlan[]>;
  planPincer?(input:{point:Point;side?:'red'|'blue';pressure?:number;duration?:number}):Promise<{side:'red'|'blue';actor:string;target:Point;pressure:number;duration:number;items:Array<{point:Point;target:Point;startOffset:number;duration:number;pressure:number}>}>;
  applyDynamics(dynamics:NonNullable<DirectorAdvance['dynamics']>):Promise<BattleTelemetry>;
  writeSituation(entry:BattleSituationEntry|BattleSituationEntry[],config?:FrameConfig):Promise<BattleTelemetry>;
