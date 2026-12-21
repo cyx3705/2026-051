@@ -32,12 +32,14 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
    await cp(join(from,folder),join(to,folder),{recursive:true,filter:file=>{
     const key=relative(from,file).replaceAll('\\','/');
     if(key==='b-code-内核/build')return true;
-    if(key.startsWith('b-code-内核/build/'))return /^b-code-内核\/build\/(geos(\/.*)?|Nomos(Compute|Host)\.exe|field-module\.ts|[^/]+\.dll)$/.test(key);
+    if(key.startsWith('b-code-内核/build/'))return /^b-code-内核\/build\/(geos(\/.*)?|Nomos(Compute|Host)\.exe|Nomos(Operators|Ipc)\.node|field-module\.ts|[^/]+\.dll)$/.test(key);
     if(folder.startsWith('z-')||folder==='node_modules')return true;
     return !/^(dist|runtime|exports|build|z-.*|__pycache__|node_modules|b-Data|b-Backup)$/.test(basename(file));
    }});
   }
  }
+ const zig=join(core,'b-code-内核/build/tools/ziglang',process.platform==='win32'?'zig.exe':'zig');
+ if(!process.env.NOMOS_ZIG&&await stat(zig).catch(()=>null))process.env.NOMOS_ZIG=zig;
  Object.assign(process.env,{NOMOS_DATA_DIR:dataDir,NOMOS_CORE_DIR:engine,NOMOS_FRONT_SOLVER:'cpu',NOMOS_MODES:'',NOMOS_MODULE_AUTOBUILD:'1'});
  execFileSync(process.execPath,['b-Code/build.mjs'],{cwd:modules,stdio:'inherit'});
  host=await ensureHostHandle('http://127.0.0.1:1',{root:engine,dataDir});
@@ -67,11 +69,20 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
  page.on('console',msg=>{if(msg.type()==='error')console.error(msg.text().slice(0,250));});
  t.after(()=>{if(errors.length)t.diagnostic(errors.join(' | '));});
+ const directories=[];
+ page.on('request',request=>{
+  const url=new URL(request.url());
+  if(url.pathname==='/modes'&&request.frame()===page.mainFrame())directories.push(url.search);
+ });
  await page.goto(host.url+'/?panel=tools&mode=country-photo',{waitUntil:'domcontentloaded'});
  const frame=page.frameLocator('#panelContent iframe');
  const tools=frame.locator('#page-tools');
  await tools.locator('.mt-sync').filter({hasText:'已同步'}).waitFor();
  await page.evaluate(()=>{window.testMap=window.nomosMap;});
+ assert.ok(directories.includes('?events'));
+ const before=directories.length;
+ await delay(3200);
+ assert.deepEqual(directories.slice(before),[],'idle viewer must not poll the module directory');
  for(const [i,file] of files.entries()){
   const raw=JSON.parse(original[i]);
   await put(file,JSON.stringify({...raw,label:'changed-'+raw.id}));
@@ -268,9 +279,11 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
    await map.renderer.refresh(true);
   });
   photo.off('request',watch);
-  assert.ok(far.some(q=>Number(q.get('scale'))>=2400));
-  assert.ok(far.every(q=>!q.has('editWest')&&!q.has('editCells')));
-  t.diagnostic('BORDER-008 settled overview omits exact edit masks');
+  // BORDER-008 retains the edited perimeter at every overview scale.
+  const overview=far.filter(q=>Number(q.get('scale'))>=2400);
+  assert.ok(overview.some(q=>q.has('editWest')||q.has('editCells')));
+  assert.ok(overview.every(q=>!(q.has('editWest')&&q.has('editCells'))));
+  t.diagnostic('BORDER-008 settled overview retains the restored edit perimeter');
  }
  await undo.click();
  assert.ok(await undo.isDisabled());
