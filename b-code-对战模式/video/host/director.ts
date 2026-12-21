@@ -11,6 +11,7 @@ import type {BattleGuidance,Bounds,Point,FrameConfig,RenderAPI,SharedMapFrame,Vi
 import type {CountryDirectoryEntry} from '../../../../2026-052-NomosCore/b-code-图引擎/contracts/country-directory.js';
 import {useKnownFrozenBorders} from '../contracts/territory-replay.js';
 import {withFrozenDraft} from './arbitration.js';
+import {selectFrontCities} from './telemetry-summary.js';
 import {
  allianceMarkerSpec,confirmedDraftMarker,countryMarkerPlacement,
  BATTLE_MAP_MARKER_KINDS,
@@ -2374,9 +2375,15 @@ function rosterCountryId(country:string){
    const targetCities=new Set<string>();
    const nextEventId=()=>'sit-'+(++localSeq);
 
+   // Resolve names against the same ranked, deduplicated candidates used in
+   // both reports. Minor cities may have left the viewer's label window.
+   const candidates=[...selectFrontCities(baseTel,true),...selectFrontCities(baseTel,false)];
    for(const [index,{atk,hasEvent}] of scheduled.entries()){
+    const city=atk.city.trim();
+    const reported=atk.pickedWorld?undefined:candidates.find(c=>c.name.trim().toLowerCase()===city.toLowerCase());
     const plan=await page.evaluate(arg=>(window as unknown as {nomosRender:RenderAPI}).nomosRender.battle!.planCityAttack(arg),
-     {city:atk.city.trim(),side:atk.side,pickedWorld:atk.pickedWorld});
+     {city:reported?.name??city,side:atk.side,pickedWorld:atk.pickedWorld??reported?.world});
+    if(reported?.zhName)plan.city.zhName??=reported.zhName;
     targetCities.add(plan.city.world.join(','));
     const cmdTime=startTimes[index];
     const entry:BattleOrderEntry={...cityAttackOrder(plan),id:'ord-'+(++localSeq),time:cmdTime};

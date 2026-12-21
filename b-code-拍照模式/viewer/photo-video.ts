@@ -5,7 +5,7 @@ import {settlementName} from '../../../2026-052-NomosCore/b-code-图引擎/src/s
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/nomos-map.js';
 import type {CityStamp} from '../../../2026-052-NomosCore/b-code-图引擎/src/city-surface.js';
 import {chapterBlend,filmOwnerNames} from '../contracts/photo-video.js';
-import {DEG,GlobeCamera,lonLatToUnit,mercatorToLonLat,projectUnit,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
+import {appendGlobeFill,DEG,GlobeCamera,lonLatToUnit,mercatorToLonLat,projectUnit,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import {maskRenderer,paintMask} from './photo-mask.js';
 import {drawMapHud,hudGroundScale} from '../../b-code-共享组件/map/index.js';
 import {nomosFont} from '../../../2026-052-NomosCore/b-code-图引擎/src/dom.js';
@@ -20,7 +20,7 @@ const {width:w,height:h}=photoFilm;
 // Restore colour separation after the print preset, before any names or cards.
 // Keep the treatment local to the final boundary, including transferred land.
 const subjectFilters:Partial<Record<Stage,string>>={
- terrain:'contrast(1.12)',water:'saturate(.68) contrast(1.06)',
+ terrain:'contrast(1.12)',
  landscape:'saturate(1.5)',divisions:'contrast(1.28) saturate(.78)',
  population:'saturate(1.75) contrast(1.13)',ethnicity:'saturate(1.6) contrast(1.08)',
  economy:'saturate(1.38) contrast(1.14)',
@@ -429,14 +429,22 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
  const chapterHeight=(stage:Stage,lines:string[])=>lines.length*lineHeight(stage,lines.length)+68+(chapterChart(p,stage)?.height??0);
  paper.width=width+2*pad;
  paper.height=Math.max(introHeight,...chapters.map(stage=>chapterHeight(stage,wrapped[stage])))+2*pad;
+ // The introduction only moves and fades. Keep it separate so the lower
+ // card can retain its last settled chapter across all camera positions.
+ const intro=document.createElement('canvas');
+ intro.width=paper.width;
+ intro.height=introHeight+2*pad;
+ const header=intro.getContext('2d')!;
+ header.translate(pad,pad);
+ drawCountryIntro(header,p,flag);
+ let settledCard:{stage:Stage;height:number}|undefined;
  function begin(){
   ctx.clearRect(0,0,paper.width,paper.height);
   ctx.save();ctx.translate(pad,pad);
  }
- function place(out:CanvasRenderingContext2D,y:number,alpha:number){
-  ctx.restore();
+ function place(out:CanvasRenderingContext2D,image:HTMLCanvasElement,y:number,alpha:number){
   out.save();out.globalAlpha=alpha;
-  out.drawImage(paper,margin-pad,y-pad);
+  out.drawImage(image,margin-pad,y-pad);
   out.restore();
  }
  function title(stage:Exclude<Stage,'complete'>,y:number,alpha:number){
@@ -471,11 +479,14 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
   ctx.restore();
  }
  return (out:CanvasRenderingContext2D,f:ReturnType<typeof filmFrame>)=>{
-  if(f.card){
-   begin();drawCountryIntro(ctx,p,flag);
-   place(out,145-20*(1-f.card),f.card);
-  }
+  if(f.card)place(out,intro,145-20*(1-f.card),f.card);
   if(!f.noteOpacity)return;
+  const settled=f.mode==='explain'&&f.resize===1&&f.previousOpacity===0&&f.textOpacity===1;
+  if(settled&&settledCard?.stage===f.stage){
+   place(out,paper,h-margin-settledCard.height+16*(1-f.noteOpacity),f.noteOpacity);
+   return;
+  }
+  settledCard=undefined;
   begin();
   let height=110;
   if(f.mode==='peel'&&f.stage!=='complete'){
@@ -498,7 +509,9 @@ function noteRenderer(p:CountryProfile,flag?:HTMLImageElement){
    else title('blank',57-14*(1-f.previousOpacity),f.previousOpacity);
    if(after)paragraph(f.stage,after,f.textOpacity,14*(1-f.textOpacity));
   }
-  place(out,h-margin-height+16*(1-f.noteOpacity),f.noteOpacity);
+  ctx.restore();
+  if(settled)settledCard={stage:f.stage,height};
+  place(out,paper,h-margin-height+16*(1-f.noteOpacity),f.noteOpacity);
  };
 }
 
@@ -608,23 +621,21 @@ function drawMarker(ctx:CanvasRenderingContext2D,marker:NonNullable<ReturnType<t
 async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only?:'diplomacy'){
  const {rings,displayQuality,profile}=scene;
  const {gpu,cities,state,globe}=map.renderer;
- const ink=surface();
+ let ink:CanvasRenderingContext2D|undefined;
  let lineFrame:typeof state|undefined;
  // Re-use the exact frame's line coverage. Isolate administrative strokes
  // from water before applying border ink to the subject.
- function lineInk(stage:Stage){
-  if(!lineFrame||(stage!=='water'&&stage!=='divisions'))return;
+ function borderInk(){
+  if(!lineFrame?.borders)return;
   const lines=map.renderer.getRecordLines();
-  if(stage==='divisions'){
-   if(!lineFrame.borders)return;
-   lines.draw(map.renderer.camera,{...lineFrame,waterOverlay:false},[w,h]);
-  }
+  lines.draw(map.renderer.camera,{...lineFrame,waterOverlay:false},[w,h]);
   const source=lines.canvas;
+  ink??=surface();
   ink.save();
   ink.clearRect(0,0,w,h);
   ink.drawImage(source,0,0,w,h);
   ink.globalCompositeOperation='source-in';
-  ink.fillStyle=stage==='water'?'#005582':'#48200f';
+  ink.fillStyle='#48200f';
   ink.fillRect(0,0,w,h);
   ink.restore();
   return ink.canvas;
@@ -682,16 +693,17 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
   const overview=frame===layout;
   const outline=new Path2D();
   function project(vectors:Float64Array,path:Path2D,required:boolean){
+   if(!overview)return appendGlobeFill(path,vectors,frame);
    for(let i=0;i<vectors.length;i+=3){
     const p=projectUnit([vectors[i],vectors[i+1],vectors[i+2]],frame);
-    if(!p.visible&&required&&overview)throw Error('国土超出球面镜头');
+    if(!p.visible&&required)throw Error('国土超出球面镜头');
     const offset=p.x+p.y*sweepSlope;
-    if(required&&overview){from=Math.min(from,offset);to=Math.max(to,offset);}
+    if(required){from=Math.min(from,offset);to=Math.max(to,offset);}
     if(i)path.lineTo(p.x,p.y);else path.moveTo(p.x,p.y);
    }
    // Canvas fill and clip close each subpath implicitly. Keep an explicit
    // closure for the overview, which also supplies the sweep geometry.
-   if(overview)path.closePath();
+   path.closePath();
   }
   for(const ring of baseUnits)project(ring,outline,true);
   // Resolve overlapping edits in order, including regions given away by the subject.
@@ -756,7 +768,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
    // visible tier from this pass's actual camera, layers and date.
    frame.administrativeLabels=layers.regionFill||layers.borders;
    if(frame.blend)frame.blend=chapterBlend(frame.blend,stage);
-   lineFrame=stage==='divisions'||stage==='water'?frame:undefined;
+   lineFrame=stage==='divisions'?frame:undefined;
    if(diplomatic)Object.assign(frame,{countryOverrides:palette});
   });
   // Bearing lives on the globe itself, outside renderFrame's view settings.
@@ -823,7 +835,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
  function snapshot(source:CanvasImageSource,stage:Stage){
   const ctx=surface();
   ctx.drawImage(base.canvas,0,0);
-  drawSubject(ctx,outline,source,stage,lineInk(stage));
+  drawSubject(ctx,outline,source,stage,borderInk());
   if(stage==='cities'&&highlighted)cities.drawStamps(ctx,highlighted,camera,pose);
   else ctx.drawImage(filmLayers(stage).cities?allLabels.canvas:foreignLabels.canvas,0,0);
   return ctx.canvas;
@@ -996,7 +1008,7 @@ async function prepare(map:NomosMap,scene:PhotoFilmScene,signal:AbortSignal,only
     // Overlap the next window with subject rendering and frame readback.
     prefetchWindows(time);
     const source=await render({...flags,cities:false},shot,frame.stage,local);
-    const strokes=lineInk(frame.stage);
+    const strokes=borderInk();
     if(mask){
      const image=await maskTask;
      if(image){

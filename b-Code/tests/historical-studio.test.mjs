@@ -580,7 +580,9 @@ test('NOMOS-STUDIO-PHOTO-063 magnifies stops and limits layer emphasis to the cu
  const saved=Object.freeze({height:1,water:1,landscape:1,borders:.5,population:1,ethnicity:1,economy:1,cities:.5,regionFill:1});
  for(const stage of chapters){
   const layer=({terrain:'height',divisions:'borders',diplomacy:'regionFill'})[stage]??stage;
-  assert.ok(chapterBlend(saved,stage)[layer]>saved[layer]);
+  if(stage==='water'){
+   assert.equal(chapterBlend({...saved,water:.72},stage).water,.72);
+  }else assert.ok(chapterBlend(saved,stage)[layer]>saved[layer]);
   assert.equal(chapterBlend({...saved,[layer]:0},stage)[layer],0);
  }
  assert.equal(chapterBlend(saved,'complete'),saved);

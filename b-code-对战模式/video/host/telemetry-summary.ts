@@ -25,7 +25,7 @@ function summarizeCitiesByFrontDistance(t:BattleTelemetry){
  }));
 }
 
-function selectFrontCities(t:BattleTelemetry,nearOnly:boolean){
+export function selectFrontCities(t:BattleTelemetry,nearOnly:boolean){
  const raw=t.cities??[];
  if(!raw.length||t.participants.length<2)return [];
  const b=t.sceneBounds;

@@ -280,6 +280,30 @@ test('MAP-SETTINGS-001 GATE: frontline preferences survive browser and host rest
  assert.deepEqual(await read(),{...expected,grid:true});
 });
 
+test('NOMOS-BATTLE-CITY-001 an opening minor city stays targetable after the camera leaves its window',async()=>{
+ const {NomosDirector}=await loadModule('../src/director.ts');
+ const director=new NomosDirector();
+ const world=[747000,6310000];
+ director.telemetry={time:0,participants:['France','Germany'],sceneBounds:[0,0,1000000,7000000],cities:[
+  {name:'Saint-Avold',minor:true,owner:'France',world:[0,0],frontDistanceKm:120},
+  {name:'Saint-Avold',minor:true,owner:'France',world,frontDistanceKm:7}
+ ]};
+ director.script={orders:[]};
+ const planned=[];
+ const stop=new Error('stop before advancing');
+ director.ensureSession=async()=>({evaluate:async(_,arg)=>{
+  planned.push(arg);
+  throw stop;
+ }});
+ const attacks=Array.from({length:10},(_,i)=>({city:i?'Fixture'+i:'Saint-Avold'}));
+ await assert.rejects(director.attackCities({attacks}),err=>err===stop);
+ assert.deepEqual(planned[0].pickedWorld,world);
+ await assert.rejects(director.attackCities({attacks:[{city:'Saint-Avold',pickedWorld:[1,2]}]},1),err=>err===stop);
+ assert.deepEqual(planned[1].pickedWorld,[1,2]);
+ await assert.rejects(director.attackCities({attacks:[{city:'Unknown'}]},1),err=>err===stop);
+ assert.equal(planned[2].pickedWorld,undefined);
+});
+
 test('GATE: director and MCP always use frontend viewer settings for frontFieldStrength and temperature (no custom initial values)', async t => {
  const directorSrc=await readFile(new URL('../../video/host/director.ts',import.meta.url),'utf8');
  assert.equal(/DEFAULT_DIRECTOR_FIELD_STRENGTH/.test(directorSrc),false,'director.ts must not hardcode DEFAULT_DIRECTOR_FIELD_STRENGTH');

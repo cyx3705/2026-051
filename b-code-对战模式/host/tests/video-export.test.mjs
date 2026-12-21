@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
-import {glob,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {glob,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -55,6 +55,7 @@ test('NOMOS-HOST-VIDEO-001 segmented render, intro, outro, validation and resume
    const final=join(folder,'clip-'+Number(disableWebCodecs)+'.mp4');
    const record={clips:[]};
    let launches=0;
+   const lifecycle=[];
    const opts={
     start:0,duration:1,fps:10,width:320,height:192,includeIntro:true,includeOutro:true,workers:1,
     exportStarted:performance.now(),modeId:'test',identity:'ab'.repeat(32),title:'unit',
@@ -62,6 +63,26 @@ test('NOMOS-HOST-VIDEO-001 segmented render, intro, outro, validation and resume
     runtime:folder,folder,final,targetCover:join(folder,'test.jpg'),record,save:async()=>{},
     hashFile:async path=>createHash('sha256').update(await readFile(path)).digest('hex'),
     coverPathFor4x3:path=>path+'.4x3.jpg',
+    // NOMOS-BATTLE-COVER-002: the last scene reset for the cover still
+    // needs the original lane's private simulation channel.
+    openLane:()=>({
+     configure(params,url){params.set('probe',url+'/probe');},
+     dispatch(path,req,res){
+      if(path!=='/probe')return false;
+      lifecycle.push('probe');res.writeHead(204);res.end();return true;
+     },
+     isError:()=>false,
+     close(){lifecycle.push('close');}
+    }),
+    async prepareCover(first,dir,target,page){
+     const status=await page.evaluate(async()=>(
+      await fetch(new URL(location.href).searchParams.get('probe'),{method:'POST'})
+     ).status);
+     lifecycle.push(status);
+     await writeFile(target,'cover');
+     return {};
+    },
+    async afterVideo(){},
     async launchRenderBrowser(args){
      launches++;
      const browser=await chromium.launch({headless:true,args});
@@ -71,6 +92,7 @@ test('NOMOS-HOST-VIDEO-001 segmented render, intro, outro, validation and resume
    const messages=[];
    const job=()=>exportSegmentedVideo(opts,AbortSignal.timeout(60000),(_,msg)=>messages.push(msg));
    await job();
+   assert.deepEqual(lifecycle,['probe',204,'close']);
    const before=launches;
    assert.deepEqual(record.clips.map(c=>c.frames),[2,10,3]);
    assert.equal(record.completedFrames,15);
@@ -83,6 +105,7 @@ test('NOMOS-HOST-VIDEO-001 segmented render, intro, outro, validation and resume
    t.diagnostic(method);
    await job();
    assert.equal(launches,before);
+   assert.deepEqual(lifecycle,['probe',204,'close']);
   }
  }finally{
   server.close();server.closeAllConnections();

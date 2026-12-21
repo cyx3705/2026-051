@@ -43,7 +43,7 @@ export function filmBackdropLayers(){
 // Adjust the current subject pass only. Respect disabled layers and leave
 // the saved preset, the surrounding countries and the next chapter intact.
 const emphasis:Partial<Record<Stage,Partial<FieldBlend>>>={
- terrain:{height:1.9},water:{water:2,height:.55},landscape:{landscape:2,water:.45,height:.65},
+ terrain:{height:1.9},water:{height:.55},landscape:{landscape:2,water:.45,height:.65},
  divisions:{borders:2,water:.3,landscape:.44,height:.42},
  population:{population:2,borders:.23,water:.48,height:.45,landscape:.22},
  ethnicity:{ethnicity:2,borders:.36,water:.4,height:.42,landscape:.26},

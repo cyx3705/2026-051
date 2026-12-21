@@ -133,10 +133,14 @@ export async function generateExportCover(
  try{
   const page=renderPage??await browser!.newPage({viewport:{width:1920,height:1080},deviceScaleFactor:1});
   if(renderPage)await page.setViewportSize({width:1920,height:1080});
-  // The render lane's private solver endpoint is closed by the time the cover starts.
-  const origin=renderPage?new URL(renderPage.url()).origin:host!.url;
-  await page.goto(origin+'/?render=1&batch=1&mode=battle',{waitUntil:'domcontentloaded',timeout:30000});
-  await page.waitForFunction(()=>!!(window as unknown as {nomosRender?:RenderAPI}).nomosRender,undefined,{timeout:120000});
+  // loadVideoProject resets the solver, camera and gaze while retaining the
+  // map assets and compiled shaders. Standalone covers still need a page.
+  const loadPage=async()=>{
+   const origin=renderPage?new URL(renderPage.url()).origin:host!.url;
+   await page.goto(origin+'/?render=1&batch=1&mode=battle',{waitUntil:'domcontentloaded',timeout:30000});
+   await page.waitForFunction(()=>!!(window as unknown as {nomosRender?:RenderAPI}).nomosRender,undefined,{timeout:120000});
+  };
+  if(!renderPage)await loadPage();
   const persistedPath=join(RUNTIME,'viewer-settings.json');
   let persistedRaw:Record<string,unknown>|null=null;
   if(existsSync(persistedPath)){try{persistedRaw=JSON.parse(await readFile(persistedPath,'utf8'));}catch{}}
@@ -156,7 +160,13 @@ export async function generateExportCover(
     trafficOverlay:false,economyOverlay:false,boundaryOverlay:false,frontfieldOverlay:false},
   };
   try{
-   const cover=await renderBronzeFrontlineCover(page,script,times,battleFrame,typography);
+   const render=()=>renderBronzeFrontlineCover(page,script,times,battleFrame,typography);
+   const cover=await render().catch(async error=>{
+    signal.throwIfAborted();
+    if(!renderPage)throw error;
+    await loadPage();
+    return render();
+   });
    if(cover)return {...await savePair(cover),modeUsed:'bronze-frontline',coverTime:cover.coverTime};
   }catch(error){
    signal.throwIfAborted();

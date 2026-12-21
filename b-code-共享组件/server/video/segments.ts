@@ -156,6 +156,11 @@ export async function exportSegmentedVideo<Page extends LanePage,Music>(options:
  const laneBrowsers:Promise<LaneBrowser<Page>>[]=[];
  const closeLaneBrowsers=()=>Promise.allSettled(laneBrowsers.map(async launch=>(await launch).close()));
  let coverPage:Page|undefined;
+ let releaseCoverLane:(()=>void)|undefined;
+ function closeCoverLane(){
+  releaseCoverLane?.();
+  releaseCoverLane=undefined;
+ }
  let preparingCover:Promise<{coverPath4x3?:string}|undefined>|undefined;
  const stopBrowser=()=>{void closeLaneBrowsers();};
  signal.addEventListener('abort',stopBrowser,{once:true});
@@ -508,15 +513,19 @@ export async function exportSegmentedVideo<Page extends LanePage,Music>(options:
     (reports[key]??={...diagnostic.metadata,pages:[]}).pages.push(diagnostic.page);
    }
    browser.off('disconnected',disconnected);
-   if(workerIndex===0&&afterVideo)coverPage=page;
+   if(workerIndex===0&&afterVideo){
+    coverPage=page;
+    // The cover reloads the project in the warm renderer. Keep its private
+    // simulation channel available until the page is done with the scene.
+    releaseCoverLane=()=>{stream.close();service?.close();};
+   }
    else await browser.close();
   }finally{
    signal.removeEventListener('abort',abort);
    onChunkBatch=null;
-   stream.close();
+   if(workerIndex!==0||!releaseCoverLane){stream.close();service?.close();}
    await Promise.allSettled([...sinks].map(s=>s.close()));
    await Promise.allSettled(validating);
-   service?.close();
   }
  }
   let attemptFailed=false;
@@ -538,6 +547,7 @@ export async function exportSegmentedVideo<Page extends LanePage,Music>(options:
      for(const gate of checkpointGates.values())gate.publish(false);
     await closeLaneBrowsers();await Promise.allSettled(jobs);check(signal);
     laneBrowsers.length=0;
+    closeCoverLane();
     coverPage=undefined;
     // Some drivers advertise a supported format but reject it on the first
     // encode. Before the first validated clip we can safely switch encoders.
@@ -601,5 +611,6 @@ export async function exportSegmentedVideo<Page extends LanePage,Music>(options:
   audioController.abort();
   signal.removeEventListener('abort',stopBrowser);
   await Promise.all([closeLaneBrowsers(),soundtrack?.catch(()=>{}),preparingCover]);
+  closeCoverLane();
  }
 }
