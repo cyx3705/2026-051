@@ -599,8 +599,8 @@ def modern_polity_points(root, codes):
         raise ValueError('政权归属点数量不符')
     day = meta['coverage'][1] - 1
     live = points[(points['start'] <= day) & (day < points['end'])]
-    iso_names = json.loads((root/'政权属性场/index.json').read_bytes())['codes']
-    ids = {name:i for i,name in enumerate(meta['owners']) if i and name}
+    iso_names = meta['codes']
+    ids = {p['id']:p['pointId'] for p in meta['polities']}
     result = {}
     for owner, code in codes.items():
         name = iso_names.get(code, owner)

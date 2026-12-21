@@ -1,11 +1,10 @@
 import {compileProvinceHistory,type ProvinceHistory} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
-import {provinces} from '../map/province-index.js';
 import {compilePolityField,claimed,admitted,controlled,controlLegend,landStyle,type FieldSource} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
 
 // NOMOS-MAP-BLEND-010. Every mode inherits the atlas. Only historical
 // province replacement and the legend require an explicit useMapFields().
-export function bindMapFields(map:Pick<NomosMap,'prepareFrame'|'invalidate'>,render:boolean,mode:string|null,
+export function bindMapFields(map:Pick<NomosMap,'prepareFrame'|'invalidate'>&Partial<Pick<NomosMap,'pointLabels'>>,render:boolean,mode:string|null,
  mounted:()=>AbortSignal|undefined,status:(message:string)=>void,lifetime?:AbortSignal){
  let provinceOwner:AbortSignal|undefined;
  const polityPalette={claimed,controlled,admitted};
@@ -29,7 +28,7 @@ export function bindMapFields(map:Pick<NomosMap,'prepareFrame'|'invalidate'>,ren
  }
  function loadProvinces(){
   return provinceTask??=fieldPackage<ProvinceHistory>('province-history',
-   data=>{regional=compileProvinceHistory(data,provinces);});
+   data=>{regional=compileProvinceHistory(data,map.pointLabels?.provinces);});
  }
  const remove=map.prepareFrame(frame=>{
   const signal=mounted();

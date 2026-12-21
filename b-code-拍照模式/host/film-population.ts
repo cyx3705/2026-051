@@ -1,4 +1,5 @@
 import {open,readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
+import {createHash} from 'node:crypto';
 import {type FileHandle} from 'node:fs/promises';
 import {join} from 'node:path';
 import {DATA} from '../../b-code-共享组件/media/host/paths.js';
@@ -120,7 +121,11 @@ export async function divisionStats(scene:PhotoFilmScene,country:string,signal:A
  const meta=JSON.parse(await readFile(join(dir,'field.json'),{encoding:'utf8',signal}));
  if(meta.id!=='populationDensity'||meta.channels?.join()!=='populationDensity,admin1'||meta.units?.[0]!=='people/km^2'||meta.encoding!=='f32-le'||
     meta.width!==width||meta.height!==height||meta.tile!==tile||meta.sampleSpacing!==step||
-    !Number.isInteger(meta.year)||!Array.isArray(meta.divisions)||meta.divisions[0]!==null)throw Error('人口密度场格式不符');
+    !Number.isInteger(meta.year))throw Error('人口密度场格式不符');
+ const {admin1}=JSON.parse(await readFile(join(DATA,'省份归属场','points.json'),{encoding:'utf8',signal}));
+ if(admin1?.year!==meta.year||!Array.isArray(admin1.units)||admin1.units[0]!==null||
+    admin1.tiles!==createHash('sha256').update(JSON.stringify(meta.sha256)).digest('hex'))
+  throw Error('省份归属场名称与人口密度网格不匹配');
  const file=await open(join(dir,'tiles.bin'),'r');
  let economyFile:FileHandle|undefined;
  try{
@@ -133,6 +138,6 @@ export async function divisionStats(scene:PhotoFilmScene,country:string,signal:A
    ?selectionRows({...scene,baseRings:0}):undefined;
   try{economyFile=await openEconomyField(signal);}
   catch(error){signal.throwIfAborted();console.warn('省级经济场不可用',error);}
-  return await integrateDivisions(file,selectionRows(scene),meta.divisions,meta.year,signal,bases,additions,economyFile);
+  return await integrateDivisions(file,selectionRows(scene),admin1.units,meta.year,signal,bases,additions,economyFile);
  }finally{await Promise.all([file.close(),economyFile?.close()]);}
 }

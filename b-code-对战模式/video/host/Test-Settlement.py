@@ -154,10 +154,9 @@ class SettlementTest(unittest.TestCase):
             root = Path(tmp)
             points = root/'政权归属场'
             points.mkdir()
-            (root/'政权属性场').mkdir()
-            (root/'政权属性场/index.json').write_text(json.dumps({'codes': {'AAA':'Alpha','BBB':'Beta'}}))
             meta = dict(encoding='f64x2-u32-i32x2-le', crs='EPSG:3857', interval='[start,end)',
-                        owners=['','Alpha','Beta'], coverage=[0,20], count=4)
+                        codes={'AAA':'Alpha','BBB':'Beta'},
+                        polities=[dict(id='Alpha',pointId=1),dict(id='Beta',pointId=2)], coverage=[0,20], count=4)
             (points/'points.json').write_text(json.dumps(meta))
             records = [(2,2,2,0,19), (2,2,1,19,20), (5,1,1,0,20), (12,2,2,0,20)]
             (points/'points.bin').write_bytes(b''.join(struct.pack('<ddIii',*p) for p in records))

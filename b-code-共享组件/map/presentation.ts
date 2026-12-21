@@ -2,6 +2,7 @@ export {DEFAULT_CAMERA,DEFAULT_LAYERS,viewDefaults,resolveViewAction,type Viewer
 import {beginEventFrame} from './event-frame.js';
 import {buildEventSpecs} from './event-specs.js';
 import {NomosCities} from './cities.js';
+import {loadPointLabels} from './province-index.js';
 import {drawPolities,provinceGain} from './polity-labels.js';
 import {RiverProjection} from './river-projection.js';
 import {drawRiverNames} from './river-labels.js';
@@ -14,5 +15,5 @@ export const presentation=Object.freeze({
   createCities:(...args:ConstructorParameters<typeof NomosCities>)=>new NomosCities(...args),
   createRiverProjection:()=>new RiverProjection(),
   loadEventSurface:()=>import('./event-surface.js'),
-  beginEventFrame, buildEventSpecs, drawPolities, provinceGain, drawRiverNames,
+  loadPointLabels, beginEventFrame, buildEventSpecs, drawPolities, provinceGain, drawRiverNames,
 });

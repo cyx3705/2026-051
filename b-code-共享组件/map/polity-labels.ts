@@ -2,8 +2,8 @@ import {MERCATOR_WORLD_WIDTH, type GlobeFrame} from '../../../2026-052-NomosCore
 import type {MapState,Camera,Point,TerritoryOverrideMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {advanceLabel,fadeLabel,labelFadeMs,resetsLabelClock,type LabelOpacity,type VideoFrameTime} from './city-transitions.js';
 import type {LabelBox} from './river-labels.js';
-import {historicalNames,territoryNames} from './polity-names.js';
-import {provinces} from './province-index.js';
+import type {PolityNames} from './polity-names.js';
+import type {PointLabels,Province} from './province-index.js';
 import {HISTORICAL_ADMIN_FIRST_YEAR} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 
 type Shape={
@@ -155,17 +155,17 @@ function labelCountries(data:Snapshot,paint?:TerritoryOverrideMap){
   return countries;
 }
 
-export function polityName(c:Pick<Shape,'id'|'name'>,aliases?:Record<string,string>,language:'en'|'zh'='en'){
+export function polityName(c:Pick<Shape,'id'|'name'>,aliases?:Record<string,string>,language:'en'|'zh'='en',names?:PolityNames){
   const alias=aliases?.[c.id];
   if(language==='en'){
-    for(const name of [territoryNames[c.id],c.name,alias,c.id]){
+    for(const name of [names?.territoryNames[c.id],c.name,alias,c.id]){
       if(name&&/\p{Script=Latin}/u.test(name)&&!/\p{Script=Han}/u.test(name)){
         return name.replace(/^\(([^()]+)\)$/,'$1');
       }
     }
     return '';
   }
-  for(const name of [c.name,alias,c.id,historicalNames[c.name],historicalNames[c.id]]){
+  for(const name of [c.name,alias,c.id,names?.historicalNames[c.name],names?.historicalNames[c.id]]){
     if(name&&/\p{Script=Han}/u.test(name)){
       return name.replace(/^(\p{Script=Han})(\p{Script=Han})$/u,'$1 $2');
     }
@@ -317,7 +317,6 @@ const fonts={
   en:`600 ${em}px Georgia,"Times New Roman",serif`,
   zh:`600 ${em}px "Noto Serif SC","Songti SC","SimSun","Microsoft YaHei",serif`,
 };
-type Province=(typeof provinces)[number];
 const footprints=new WeakMap<Province,Shape>();
 
 // Decode only visible provinces. The generator stores each ring separately,
@@ -500,7 +499,7 @@ type NameTimeline={tracks:Map<string,NameTrack>;previous?:VideoFrameTime};
 const timelines=new WeakMap<CanvasRenderingContext2D,NameTimeline>();
 
 export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapState,frame:GlobeFrame|null,
-  data:Snapshot|undefined,gain:number,redraw?:()=>void,boxes?:LabelBox[],videoFrame?:VideoFrameTime):boolean|void{
+  data:Snapshot|undefined,gain:number,redraw?:()=>void,boxes?:LabelBox[],videoFrame?:VideoFrameTime,labels?:PointLabels):boolean|void{
   // Lay out the full view for every export strip, then crop at draw time.
   const strip=state.stillFieldView;
   frame=strip?.frame??frame;
@@ -573,8 +572,8 @@ export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapSt
       const best=new Map<string,{text:string;layout:Layout;box:Box;area:number}>();
       const beforePending=pending;
       for(const c of countries){
-        const text=c.customName?polityName({id:'',name:c.customName},undefined,language)||c.customName:
-          polityName(c,data.aliases,language);
+        const text=c.customName?polityName({id:'',name:c.customName},undefined,language,labels)||c.customName:
+          polityName(c,data.aliases,language,labels);
         if(!text)continue;
         const layout=measureLabel(text,language);
         const box=fitLabel(c,layout.width/layout.height);
@@ -599,7 +598,7 @@ export function drawPolities(ctx:CanvasRenderingContext2D,cam:Camera,state:MapSt
     }
   }
   if(local){
-    const source=state.provinceAtlas?.labels??provinces;
+    const source=state.provinceAtlas?.labels??labels?.provinces??[];
     const motion=live&&timeline&&!videoFrame&&!strip;
     const last=motion&&state.regionInteracting&&state.zoomMotion?motionRows.get(ctx):undefined;
     const reuse=last&&last.source===source&&last.language===language&&last.width===width&&
