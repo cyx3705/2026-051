@@ -13,6 +13,7 @@ const {outputFiles}=await build({stdin:{contents:`
  export {DensityTexture} from './demographic-fields'
  export {GlobalFieldWindows} from './global-field-windows'
  export {CountryFillGPU} from './country-fill-gpu'
+ export {photoMap} from '../../../2026-051-NomosModules/b-code-拍照模式/viewer/photo-map'
  export {NomosLineFields} from './line-fields'
  export {GlobeCamera} from './globe'
  export {createArcticWater,arcticRegion} from '../../../2026-051-NomosModules/b-code-历史地图/viewer/render-layers'
@@ -126,6 +127,59 @@ try{
    if(!fill.referenceSurface.getImageData(63,64,1,1).data[3])throw Error('missing owner edge on blank reference')
    fill.init([block('A',-9000,9000)])
    borders.push(draw([grade]))
+   // Expand A across B, then transfer part of C. The vector reference
+   // still contains A/B and only fragments of B/C. Check the final ink.
+   for(const spatial of [false,true]){
+    const scale=spatial?2048:128
+    const strip=(id,l,r)=>{
+     const x=l*scale,y=r*scale,h=80*scale
+     return {id,bounds:[x,-h,y,h],rings:[[[x,-h],[y,-h],[y,h],[x,h]]]}
+    }
+    const countries=[strip('A',-4000,-32),strip('B',-32,0),strip('C',0,48)]
+    fill.init(countries)
+    const fragments=document.createElement('canvas')
+    fragments.width=fragments.height=128
+    const pen=fragments.getContext('2d')
+    pen.fillStyle='#ff00ff'
+    pen.fillRect(30,0,4,128)
+    pen.fillRect(62,0,4,24)
+    pen.fillRect(62,104,4,24)
+    const regionReferenceFrame={canvas:fragments,nationalFade:true,styled:true,spatial}
+    const merge={level:0,source:'B',destination:'A'}
+    const merged=testGPU.photoMap([merge])
+    const expanded=testGPU.photoMap([merge,{level:1,destination:'A',geometry:[strip('A',0,20).rings]}])
+    for(const [countryPaintMap,edge] of [[merged,64],[expanded,84],[merged,64]]){
+     fill.render({x:0,y:0,scale},128,128,1,{regionFill:true,regionBorderOverlay:true,
+      liveComposite:true,paintCountries:countries,countryPaintMap,regionReferenceFrame},'','',false)
+     const pixels=fill.referenceSurface.getImageData(0,0,128,128).data
+     const peak=(x,y)=>Math.max(...[-2,-1,0,1].map(dx=>pixels[(y*128+x+dx)*4+3]))
+     let gaps=0,stale=0
+     for(let y=4;y<124;y++){
+      if(peak(edge,y)<90)gaps++
+      if(peak(32,y)||peak(112,y)||peak(edge===64?84:64,y))stale++
+     }
+     const error=fill.gl.getError()
+     if(gaps||stale||error)throw Error(JSON.stringify({spatial,edge,gaps,stale,error}))
+    }
+   }
+   // The same edited border must survive zooming past the paint-tile
+   // threshold even with the independent administrative layer muted.
+   const x=1450000,y=6400000
+   const region=(id,l,r)=>({id,bounds:[l,y-500000,r,y+500000],
+    rings:[[[l,y-500000],[r,y-500000],[r,y+500000],[l,y+500000],[l,y-500000]]]})
+   const countries=[region('A',-7500000,x-250000),region('B',x-250000,x-120000),region('C',x-120000,x+450000)]
+   fill.init(countries)
+   const countryPaintMap=testGPU.photoMap([{level:0,source:'B',destination:'A'},
+    {level:2,destination:'A',geometry:[region('A',x-120000,x).rings]}])
+   for(const scale of [3072,2048,1500,1024,1023,900,600,300,150,1024,2400]){
+    fill.render({x,y,scale},128,128,1,{regionFill:true,regionBorderOverlay:true,liveComposite:true,
+     blend:{borders:0,regionFill:1},polityInkGain:1,paintCountries:countries,countryPaintMap,
+     regionReferenceFrame:{canvas:blank,nationalFade:true,styled:true,spatial:scale>=1024}},'','',false)
+    const rgba=fill.referenceSurface.getImageData(62,4,4,120).data
+    for(let i=0;i<rgba.length;i+=16){
+     if(Math.max(rgba[i+3],rgba[i+7],rgba[i+11],rgba[i+15])<90)throw Error('edited border lost at scale '+scale+' row '+i/16)
+    }
+   }
   }finally{fill.dispose()}
   return {borders,colors,polePixels,corner,raw,density,building,control,cleared}
  })
