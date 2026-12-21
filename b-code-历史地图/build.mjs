@@ -1,4 +1,4 @@
-import {historyAssetPath} from '../b-code-共享组件/media/host/paths.ts';
+import {historyAssetPath,readFrontiers} from '../b-code-共享组件/media/host/paths.ts';
 import {readFile,fieldNames} from '../../2026-052-NomosCore/b-code-图引擎/server/field-store.ts';
 import {mkdir,rm,writeFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
@@ -43,7 +43,7 @@ try{
    for(const feature of features)if(['treaty','treaty_site','aggregate'].includes(feature.kind)&&feature.until==='1901-01-01')delete feature.until;
    features.push(...data.features);
   }
-  const borders=JSON.parse(await readFile(historyAssetPath('westward-frontiers.json'),'utf8'));
+  const borders=await readFrontiers(readFile);
   if(borders.version!==1||!borders.features.length)throw Error('北部争界资料版本不匹配');
   // DATA-042 replaces two coarse DATA-028 sketches in this film only.
   const replaced=new Set(['Maine–New Brunswick Boundary Dispute','Alaska–Canada Provisional Boundary, Lynn Canal']);

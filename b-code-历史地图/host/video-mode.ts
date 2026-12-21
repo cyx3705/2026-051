@@ -35,8 +35,8 @@ export const historicalVideoMode:VideoHostMode={
     return file;
    },
    fingerprint:{files:[
-    ...(timeline.regionCountry?[historyAssetPath('history-regions.json')]:[]),
-    ...(isWestward(timeline)?['polity-subdivision.json','province-history.json','north-america-history.json','westward-frontiers.json','history-state-changes.json','westward-parcels.json'].map(file=>historyAssetPath(file)):[]),
+    ...(timeline.regionCountry?[historyAssetPath('composition.json')]:[]),
+    ...(isWestward(timeline)?['polity-subdivision.json','province-history.json','north-america-history.json','westward-frontiers.json','westward-disputes.json','history-state-changes.json','westward-parcels.json'].map(file=>historyAssetPath(file)):[]),
     ...(timeline.terrainPrediction?westwardTerrainInputs:[]),
     ...(timeline.direction&&existsSync(footprintFile)?[footprintFile]:[]),
     ...(timeline.direction?.series||isWestward(timeline)?[join(DATA,historicalEventsPath)]:[]),

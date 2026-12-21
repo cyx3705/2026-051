@@ -1873,7 +1873,7 @@ test('MODE-HISTORY-001 stages the westward production timeline and rejects inval
  const legacy=await historicalVideoMode.prepare({...payload,terrainPrediction:'westward-240m'},null);
  assert.equal(legacy.identity.terrainPrediction,'westward-120m');
  assert.ok(prepared.fingerprint.files.some(path=>path.endsWith('Terrain-Prediction.py')));
- assert.ok(prepared.fingerprint.files.some(path=>path.endsWith('history-regions.json')));
+ assert.ok(prepared.fingerprint.files.some(path=>path.endsWith('composition.json')));
  assert.equal(prepared.fingerprint.viewerEntry,'historical-map.js');
  const file=await prepared.stage(dir);
  assert.deepEqual(JSON.parse(await readFile(join(dir,file),'utf8')),prepared.identity);
@@ -3263,8 +3263,8 @@ test('MAP-RELIEF-013 plans worldwide terrain and preserves nonblocking viewport 
 
 test('MODE-HISTORY-042 keeps US claims, negotiating lines, occupation and awards on independent dates',async()=>{
  const {activeBorders}=await loadTs('../../b-code-历史地图/viewer/northern-borders.ts');
- const {historyAssetPath}=await loadTs('../../b-code-共享组件/media/host/paths.ts');
- const {version,features}=JSON.parse(await fields.readFile(historyAssetPath('westward-frontiers.json'),'utf8'));
+ const {readFrontiers}=await loadTs('../../b-code-共享组件/media/host/paths.ts');
+ const {version,features}=await readFrontiers(fields.readFile);
  assert.equal(version,1);
  const names=(day,mode='changes')=>activeBorders(features,day,mode).map(r=>r.id.slice('us-border-'.length));
  const has=(day,id,mode)=>names(day,mode).includes(id);
@@ -3502,10 +3502,10 @@ test('MODE-HISTORY-046 local images override one event, fit without cropping and
 });
 
 test('MODE-HISTORY-043 northern claims belong to the host polity without extra main-map fills',async()=>{
- const {historyAssetPath}=await loadTs('../../b-code-共享组件/media/host/paths.ts');
+ const {historyAssetPath,readFrontiers}=await loadTs('../../b-code-共享组件/media/host/paths.ts');
  const {drawBorders}=await loadTs('../../b-code-历史地图/viewer/northern-borders.ts');
  const read=async name=>JSON.parse(await fields.readFile(historyAssetPath(name+'.json'),'utf8'));
- const {features}=await read('westward-frontiers');
+ const {features}=await readFrontiers(fields.readFile);
  const {owner,spans}=await read('polity-subdivision');
  assert.equal(owner,'United States of America');
  assert.equal(spans.filter(s=>s.id).length,388);
