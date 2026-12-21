@@ -2,16 +2,15 @@ import {interactions} from '../contracts/interaction-tools.js';
 import {callInteraction} from './interaction-tools.js';
 import {resolveCoastalCityCapital,resolveSplitTemporaryCapital} from './combat-builder.js';
 import {battleToolGroups} from '../contracts/tool-groups.js';
-import {allianceChanges,applyAllianceChanges,closedDraft,finishedFactionTransition,finishedTreaty,directAnnexSequence,mergeCountriesSequence,settlementEnd,settlementSubject} from '../contracts/settlement.js';
+import {pointHistory,allianceChanges,applyAllianceChanges,closedDraft,finishedFactionTransition,finishedTreaty,directAnnexSequence,mergeCountriesSequence,settlementEnd,settlementSubject} from '../contracts/settlement.js';
 import type {AreaSelection,ArbitrationCandidate,ArbitrationCommand,ArbitrationState,FactionSide,FactionTransition,MergeEntitySpec,Settlement,SplitEntitySpec,WarFactions} from '../contracts/settlement.js';
 import type {Bounds,Point} from '../contracts/battle-types.js';
 import {BoundsIndex} from '../../../../2026-052-NomosCore/b-code-图引擎/src/spatial-index.js';
 import {freezeOccupation,occupationExtent} from '../contracts/frozen-control.js';
 import type {NomosFrontline} from './frontline.js';
-import {loadLiveTerritoryAtlas} from './territory-atlas.js';
 import {ArbitrationParcelLayer,loadParcels} from './arbitration-parcels.js';
 import type {Camera,MapState} from '../contracts/battle-types.js';
-import {LiveTerritorySnapshots,useKnownFrozenBorders} from '../contracts/territory-replay.js';
+import {useKnownFrozenBorders} from '../contracts/territory-replay.js';
 
 import {EVENT_DISPLAY_SECONDS,allianceMarkerSpec,confirmedDraftMarker,countryMarkerPlacement,arbitrationScript,COUNTRY_ZH_NAMES,resolveMapMarkerOption,type BattleChronicleEvent,type BattleChronicleKind,type BattleMapMarkerKind,type BattleScript,type MapMarkerOption} from '../contracts/battle-script.js';
 type Front = InstanceType<typeof NomosFrontline>;
@@ -55,7 +54,6 @@ export class Arbitration {
  private scene?:Front['scene'];
  private busy=false;
  private wasPlaying=false;
- private territorySnapshots=new WeakMap<NonNullable<Front['scene']>,LiveTerritorySnapshots>();
  remote?:(action:string,args:any)=>Promise<any>;
  mirror(s?:ArbitrationState){this.scene=this.front.scene;this.state=s;this.changed?.();}
  changed?:()=>void;
@@ -390,41 +388,35 @@ export class Arbitration {
   return this.run({action:'hit',selection,session,revision}) as unknown as Promise<Partial<ArbitrationCandidate>>;
  }
 
- private snapshots(){
-  const scene=this.front.scene!;
-  let snapshots=this.territorySnapshots.get(scene);
-  if(!snapshots)this.territorySnapshots.set(scene,snapshots=new LiveTerritorySnapshots());
-  return snapshots;
- }
- private async materialize(tr:FactionTransition){
-  const clock=this.front.clockAt(tr.time);
-  await this.snapshots().materialize(this.front.scene?.transitions??[],tr,id=>this.resolveCode(id,clock),loadLiveTerritoryAtlas,
-   ()=>this.baseBordersAt?.(tr.time));
- }
- async directAnnex(cmd:{from:string;to:string;title?:string;summary?:string;mapMarker?:MapMarkerOption}){
+ async directAnnex(cmd:{from:string;sources?:string[];to:string;title?:string;summary?:string;mapMarker?:MapMarkerOption}){
   if(this.front.remote&&this.remote)return this.remote('annex',cmd);
   if(this.busy)throw Error('正在处理仲裁');
   const f=this.front;
   if((!f.active&&!f.scene?.peacetime)||!f.scene||f.scene.showcase||f.scene.settlement)throw Error('请先开始一场尚未终局的交战或战前录制');
   if(this.current?.phase==='draft')throw Error('请先完成或取消当前草案');
-  const {from,to}=cmd;
+  const {from,to}=cmd,sources=cmd.sources??[from];
+  if(!Array.isArray(sources)||sources[0]!==from||new Set(sources).size!==sources.length||
+     sources.some(id=>typeof id!=='string'||!id.trim()||id===to))throw Error('请提供不重复的来源国和独立的接收国');
   if(!from||!to||from===to)throw Error('直接吞并须指定不同的被吞并国 from 与吞并方 to');
   const tNow=nextPoliticalTime(f,f.scene.transitions);
   const clock=f.clockAt(tNow);
-  if(clock.annexed.includes(from))throw Error(`${from} 已被吞并`);
+  for(const from of [...sources,to])if(clock.annexed.includes(from))throw Error(`${from} 已被吞并`);
   const cur=clock.activeFactions;
   this.busy=true;
   try{
    const fromSide:FactionSide=cur.red.includes(from)?'red':cur.blue.includes(from)?'blue':'neutral';
    const toSide:FactionSide=cur.red.includes(to)?'red':cur.blue.includes(to)?'blue':'neutral';
+   for(const id of [...sources,to]){
+    if(!clock.cumulativeBorders[id]?.length&&!this.resolveCode(id,clock))throw Error('缺少归属点来源 '+id);
+   }
    const settlement:Settlement={
     time:tNow,
     pair:[from,to],
     factions:cur,
     claims:[],
-    topology:'adm-v1',affectedIds:[from,to],borders:[[],[]],
-    annex:{from,to},
-    sequence:directAnnexSequence(from,to)
+    pointTransfer:{sources,to,create:false},affectedIds:[...sources,to],borders:[[],[]],
+    annex:{from,to,...(sources.length>1?{sources}:{})},
+    sequence:directAnnexSequence(from,to,sources)
    };
    const tr:FactionTransition={
     id:`tr-annex-${from}-${Date.now().toString(36)}`,
@@ -439,7 +431,9 @@ export class Arbitration {
     ...(cmd.summary?{summary:cmd.summary}:{}),
     settlement
    };
-   await this.materialize(tr);
+   // Keep the transition semantic. The renderer binds marks to the
+   // existing point projection when the epoch is first requested.
+   for(const step of settlement.sequence!.steps)for(const mark of step.marks)settlement.sequence!.shapes[mark.shape]=[];
    this.scene=f.scene;
    f.scene.transitions=[...(f.scene.transitions??[]),tr];
    finishTransitionClock(f,f.scene,tr);
@@ -451,7 +445,7 @@ export class Arbitration {
     title:cmd.title||`${COUNTRY_ZH_NAMES[to]||to}吞并${COUNTRY_ZH_NAMES[from]||from}`,
     point:this.resolveAnchor(from,settlement.countryBorders),
     side:toSide!=='neutral'?toSide:fromSide,
-    countries:[to,from],
+    countries:[to,...sources],
     option:cmd.mapMarker
    });
    await this.transitionConfirmed?.(tr);
@@ -488,10 +482,8 @@ export class Arbitration {
     throw Error('留存政权编号 remainId 须为未使用的新政权编号');
    }
    const direction=cmd.direction??'east';
-   const frozen=this.baseBordersAt?.(tNow)?.[country];
-   const geometry:Pick<Settlement,'borders'|'countryBorders'|'sequence'>=await callInteraction(interactions.political,{
-    action:'split_country',country,code,newId,newName,direction,regions:cmd.regions,
-    ...(frozen?{baseBorders:{[country]:frozen}}:{})
+   const geometry:Pick<Settlement,'borders'|'countryBorders'|'sequence'|'pointOwners'>=await callInteraction(interactions.political,{
+    action:'split_country',country,code,newId,newName,direction,compactProjection:true,regions:cmd.regions,pointHistory:pointHistory(f.scene.transitions,tNow)
    },this.signal);
    const citiesList=this.citiesResolver?.()??(this.front.scene as any)?.cities??[];
    const splitCapital=cmd.capital
@@ -502,7 +494,10 @@ export class Arbitration {
    const countryBorders={...(geometry.countryBorders??{})};
    const affectedIds=[country,newId];
    if(remId&&remName){
-    if(countryBorders[country])countryBorders[remId]=countryBorders[country];
+    if(countryBorders[country]){
+     countryBorders[remId]=countryBorders[country];
+     countryBorders[country]=[];
+    }
     affectedIds.push(remId);
     const remCap=cmd.remainCapital
      ?await resolveCoastalCityCapital(countryBorders[remId],citiesList,cmd.remainCapital)
@@ -646,7 +641,7 @@ export class Arbitration {
     pair:[countries[0],newId],
     factions:cur,
     claims:[],
-    topology:'adm-v1',
+    pointTransfer:{sources:countries,to:newId,create:true},
     affectedIds:[...countries,newId],
     borders:[[],[]],
     sequence:mergeCountriesSequence(countries,newId,newName)
@@ -664,7 +659,9 @@ export class Arbitration {
     ...(cmd.summary?{summary:cmd.summary}:{}),
     settlement
    };
-   await this.materialize(tr);
+   // Keep the transition semantic. The renderer binds marks to the
+   // existing point projection when the epoch is first requested.
+   for(const step of settlement.sequence!.steps)for(const mark of step.marks)settlement.sequence!.shapes[mark.shape]=[];
    this.scene=f.scene;
    f.scene.transitions=[...(f.scene.transitions??[]),tr];
    finishTransitionClock(f,f.scene,tr);
@@ -909,12 +906,12 @@ export function arbitrationPanel(panel:HTMLElement,arb:Arbitration,pick:(cb:(p:P
   selected=undefined;close();parcels.set();
   const s=arb.current;if(!s)return;
   const label=value===1?'省':'县';
-  say('右键地图上的'+label+'选择割让。');
+  say('右键查看附近的'+label+'点，核对后选择割让。');
   const pending=layers.get(value)??arb.parcels(s,value);
   layers.set(value,pending);
   void pending.then(items=>{
    if(s.session!==session||value!==level)return;
-   parcels.set(items);say(items.length?'右键地图上的'+label+'选择割让。':'当前割让方没有这一级行政区。');redraw();
+   parcels.set(items);say(items.length?'右键查看附近的'+label+'点，核对后选择割让。':'当前割让方没有这一级行政区。');redraw();
   },e=>{
    if(layers.get(value)===pending)layers.delete(value);
    if(s.session===session&&value===level)say(e.message);
@@ -935,7 +932,15 @@ export function arbitrationPanel(panel:HTMLElement,arb:Arbitration,pick:(cb:(p:P
    });
   };step();
  },'split');
- button(tools,'吞并飞地',()=>arb.run({action:'fill_enclaves',to:selected?.to}),'enclaves');
+ button(tools,'划入飞地',()=>{
+  const s=arb.current,item=selected;
+  if(!s||!item)throw Error('请先右键选取飞地的省县点');
+  const opposite=s.factions?.red.includes(item.from)?s.factions.blue:s.factions?.red;
+  const to=item.to??(opposite?.length===1?opposite[0]:undefined);
+  if(!to)throw Error('请在右键菜单指定接收国');
+  return arb.run({action:'preview',session:s.session,revision:s.revision,
+   editParcel:{point:item.point,level:item.level,to}});
+ },'enclaves');
  button(tools,'预览整国吞并',()=>{
   const s=arb.current!,from=s.subject||selected?.from;
   if(!from)throw Error('请先右键选择割让方的地区');
@@ -983,6 +988,8 @@ export function arbitrationPanel(panel:HTMLElement,arb:Arbitration,pick:(cb:(p:P
     const hit=await arb.pickArea(selection,live.session,live.revision);
     if(menuRequest!==serial||arb.current?.session!==live.session||arb.current.revision!==live.revision)return;
     if(!hit.from){say('此处没有可割让的'+(level===1?'省':'县'));return;}
+    // A click requests a suggestion. Only the returned field key is editable.
+    if(hit.point)selection.point=hit.point;
     const {from,to:existing,cut}=hit;
     const recipients=[...(live.factions?.red||[live.pair[0]]),...(live.factions?.blue||[live.pair[1]])].filter(id=>id!==from);
     const label=hit.name||(level===1?'省':'县');
@@ -1000,8 +1007,10 @@ export function arbitrationPanel(panel:HTMLElement,arb:Arbitration,pick:(cb:(p:P
      selected={...selection,from,to};return edits;
     };
     selected={...selection,from,to:existing};
-    if(!existing&&recipients.length===1){await assign(recipients[0]);return;}
-    const title=document.createElement('strong');title.textContent=label+(existing?' → '+name(existing):'');
+    if(!existing&&recipients.length===1&&selection.point[0]===point[0]&&selection.point[1]===point[1]){
+     await assign(recipients[0]);return;
+    }
+    const title=document.createElement('strong');title.textContent=label+' · '+name(from)+' ['+selection.point.map(Math.round).join(', ')+']'+(existing?' → '+name(existing):'');
     menu.replaceChildren(title);
     for(const id of recipients)button(menu,(existing?'改割让给':'割让给')+name(id),()=>assign(id));
     if(existing)button(menu,'取消割让',()=>assign());

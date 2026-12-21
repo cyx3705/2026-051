@@ -511,6 +511,7 @@ async function mountBattle(host:VideoHost){
   return module.declarationOutline(combatLayer.data,id,clock?.cumulativeBorders,scene?.political.countries);
  });
  frontline??=new module.NomosFrontline(draw,renderMode);
+ frontline.pointProjection=()=>combatLayer.data;
  frontline.sharedFractalModel=state.fractalModel;
  arrows=new module.CombatArrows(frontline,draw,message=>{combatLayer.error=message;combatLayer.update();});
  combatLayer.onModeReset=()=>arrows.cancel();

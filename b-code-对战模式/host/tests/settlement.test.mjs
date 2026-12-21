@@ -32,6 +32,38 @@ test('NOMOS-MAP-FOOTPRINT-001 keeps source order and crossing segments in cached
  }
 });
 
+for(const operation of ['nomos_separate_peace','nomos_redraw_provinces','nomos_redraw_counties','nomos_cut_county']){
+test('settlement polling remains available during '+operation+' and after failure',async()=>{
+ const {LiveSession}=await moduleFrom('../../video/host/live-session.ts');
+ const started=Promise.withResolvers(),worker=Promise.withResolvers();
+ const live=new LiveSession('',{},async name=>{
+  if(name===operation){started.resolve();return worker.promise;}
+  return {content:[{type:'text',text:'{"phase":"no_draft"}'}]};
+ });
+ const status=async()=>JSON.parse((await live.tool('nomos_settlement_status')).content[0].text);
+ const pending=live.tool(operation,{});
+ await started.promise;
+ try{
+  assert.equal((await Promise.race([status(),new Promise(resolve=>setTimeout(()=>resolve({}),500))])).phase,'preparing');
+ }finally{
+  worker.reject(Error('timeout'));
+  await assert.rejects(pending,/timeout/);
+ }
+ assert.equal((await status()).phase,'no_draft');
+});
+}
+
+test('a separate peace without transfers inherits the edited map on replay',async()=>{
+ const {accumulateSettlementBorders}=await moduleFrom('../../video/contracts/battle-script.ts');
+ const {readSettlement}=await moduleFrom('../../video/contracts/settlement.ts');
+ const borders={Germany:[[[[0,0],[1,0],[1,1],[0,0]]]]};
+ const map=structuredClone(borders);
+ const peace=readSettlement({time:49,pair:['Germany','Russia'],subject:'Russia',exitReason:'peace',
+  factions:{red:['Germany'],blue:['Russia','XKG']},claims:[],countryBorders:{},borders:[[],[]]});
+ accumulateSettlementBorders(map,peace);
+ assert.deepEqual(map,borders);
+});
+
 test('treaty focus uses the subject or the affected country',async()=>{
  const {readSettlement,settlementSubject}=await moduleFrom('../../video/contracts/settlement.ts');
  const treaty={time:1,pair:['A','B'],topology:'adm-v1',affectedIds:['A','B'],
@@ -545,6 +577,15 @@ test('former border intersections spanning multiple latitude bands match a scan 
  }
 });
 
+test('two adjacent point parts draw one internal stroke and no false national seam',async()=>{
+ const {SettlementMap}=await moduleFrom('../../video/viewer/settlement-map.ts');
+ const left=[[0,0],[1,0],[1,1],[0,1],[0,0]],right=[[1,0],[2,0],[2,1],[1,1],[1,0]];
+ const map=new SettlementMap(['A','B'],[[[left],[right]],[]],[{left:'A',right:'B',points:[[1,0],[1,1]]}]);
+ assert.equal(map.provinceBorders.length,1);
+ assert.equal(map.boundaries.length,6);
+ assert.equal(map.ownerAt(1.5,.5,''),'A');
+});
+
 test('old border becomes ADM1 only along intervals now inside one country',async()=>{
  const {settlementFrame}=await moduleFrom('../../video/viewer/settlement-map.ts');
  const {borderRows}=await moduleFrom('../../../../2026-052-NomosCore/b-code-图引擎/src/region-window.ts');
@@ -684,4 +725,30 @@ test('BATTLE-EVENT-001 unique runtime cues retain source time, gaps, reverse see
  assert.equal(reads,1);assert.equal(layouts,1);
  const {viewerSettingsToView}=await moduleFrom('../contracts/viewer-settings.ts');
  assert.equal(viewerSettingsToView({eventsOverlay:false}).layers.events,false);
+});
+
+test('background annex survives duplicate submission and has a pollable terminal receipt',async()=>{
+ const {LiveSession}=await moduleFrom('../../video/host/live-session.ts');
+ const gate=Promise.withResolvers();
+ const reply=data=>({content:[{type:'text',text:JSON.stringify(data)}]});
+ let calls=0;
+ const live=new LiveSession('',{},async name=>{
+  if(name==='nomos_system_status')return reply({ready:true});
+  calls++;await gate.promise;
+  return reply({ok:true});
+ });
+ const read=async(name,args)=>JSON.parse((await live.tool(name,args)).content[0].text);
+ const args={taskId:'batch',background:true,from:['A','B'],to:'C'};
+ assert.equal((await read('nomos_direct_annex',args)).taskId,'batch');
+ assert.equal((await read('nomos_system_status',{})).busy,true);
+ assert.equal((await read('nomos_direct_annex',args)).stage,'running');
+ await assert.rejects(live.tool('nomos_direct_annex',{...args,to:'D'}),/taskId/);
+ assert.equal((await read('nomos_settlement_status',{})).phase,'preparing');
+ gate.resolve();
+ await new Promise(resolve=>setImmediate(resolve));
+ const task=await read('nomos_settlement_status',{taskId:'batch'});
+ assert.equal(task.stage,'completed');
+ assert.equal(task.result.rev,1);
+ assert.equal((await read('nomos_direct_annex',args)).stage,'completed');
+ assert.equal(calls,1);
 });

@@ -8,11 +8,12 @@ import {build} from 'esbuild';
 
 const bundled=await build({stdin:{contents:`
  export * from '../video/contracts/battle-script.ts';
+ export {pointHistory,directAnnexSequence} from '../video/contracts/settlement.ts';
  export * from '../video/host/director-territories.ts';
  export * from '../video/contracts/territory-replay.ts';
  export * from '../video/contracts/territory-topology.ts';`,resolveDir:fileURLToPath(new URL('..',import.meta.url))},
  bundle:true,format:'esm',platform:'node',write:false});
-const {DirectorTerritories,LiveTerritorySnapshots,TerritoryTopology,TerritoryOwners,replayTerritories,hydrateFrozenSettlement,arbitrationScript,formatBattleScriptWithAssets,parseBattleScript}=await import(
+const {applyFactionTransition,pointHistory,directAnnexSequence,projectPointHistory,DirectorTerritories,TerritoryTopology,TerritoryOwners,replayTerritories,hydrateFrozenSettlement,arbitrationScript,formatBattleScriptWithAssets,parseBattleScript}=await import(
  'data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
 
 function grid(w,h,members){
@@ -114,6 +115,34 @@ test('MAP-COMBAT-017: retries of the same union retain Nordic members and add ea
  }
 });
 
+test('point transfers compose from the latest partition without embedding any coordinates',()=>{
+ const box=x=>[[[[x,0],[x+1,0],[x+1,1],[x,1],[x,0]]]];
+ const frozen={A:box(0),B:box(1),Other:box(7)};
+ const claims=Array.from({length:96},(_,i)=>({from:'Other',to:'B',level:2,point:[i,2]}));
+ const history=[{id:'peace',time:1,duration:2,country:'Other',settlement:{claims,countryBorders:frozen}}];
+ const data={countries:[{id:'C',rings:box(2).flat(),components:[{first:0,count:1}]}]};
+ const move=(time,sources,to,create)=>({time,id:'p'+time,settlement:{claims:[],borders:[[],[]],
+  pointTransfer:{sources,to,create},sequence:{steps:[],shapes:Object.fromEntries([...sources,...(create?[to]:[])].map(k=>[k,[]]))}}});
+ history.push(move(5,['A','C'],'B',false),move(7,['B','Other'],'Union',true));
+ const before=JSON.stringify(history);
+ projectPointHistory(history,data);
+ const s=history[1].settlement,m=history[2].settlement;
+ assert.deepEqual(s.countryBorders,Object.assign(Object.create(null),{A:[],C:[],B:[...box(1),...box(0),...box(2)]}));
+ assert.equal(s.countryBorders.B[0],frozen.B[0]);
+ assert.equal(m.countryBorders.Union[1],frozen.A[0]);
+ assert.deepEqual(m.sequence.shapes.Union,m.countryBorders.Union.flat());
+ assert.equal(frozen.B.length,1);
+ assert.equal(before,JSON.stringify(history));
+ const old=m.countryBorders;
+ projectPointHistory(history,data);
+ assert.equal(m.countryBorders,old);
+ const restored=JSON.parse(before);
+ restored.unshift({id:'opening',time:0,settlement:{topology:'adm-v1',pair:['A','B'],claims:[],annex:{from:'A',to:'B'}}});
+ projectPointHistory(restored,data);
+ assert.deepEqual(restored.at(-1).settlement.countryBorders,old);
+ assert.throws(()=>projectPointHistory([...history,move(9,['A'],'Union',false)],data),/归属点/);
+});
+
 test('an unavailable county fails the replay atomically',async()=>{
  const t=grid(1,1,{'country:AAA':[0]});
  const settlement={topology:'adm-v1',affectedIds:['A','B'],time:2,pair:['A','B'],budget:[0,0],spent:[0,0],
@@ -150,6 +179,15 @@ test('MAP-COMBAT-014 restores a verified political prefix and replays only outst
  // A fresh atlas can start a closed ring at a different vertex. Compare every directed edge by side.
  const edges=borders=>borders.map(polys=>polys.flatMap(poly=>poly.flatMap(r=>r.slice(1).map((p,i)=>JSON.stringify([r[i],p])))).sort());
  assert.deepEqual(edges(extended.transitions[2].settlement.borders),edges(reference.transitions[1].settlement.borders));
+ // Append a changed tail to an already compressed prefix, then restore it in
+ // a new instance. This also verifies concatenated gzip member compatibility.
+ cold.transitions.push(extended.transitions[2]);
+ await store.save(cold);
+ const appended=make(first,tail);
+ await new DirectorTerritories(dir).restore(appended,async()=>assert.fail('lost incremental geometry'));
+ assert.deepEqual(edges(appended.transitions[1].settlement.borders),edges(reference.transitions[1].settlement.borders));
+ cold.transitions.pop();
+ await store.save(cold);
  const branch=make(first);
  branch.transitions[0].settlement.claims[0].region='AAA-1-9';
  await assert.rejects(new DirectorTerritories(dir).restore(branch,atlas(initial)),/AAA-1-9/);
@@ -180,46 +218,46 @@ test('annexing overlapping source footprints keeps one exterior and allows later
  assert.equal(owners.size('B'),4);
 });
 
-test('live ownership survives atlas refinement and restores a country without loading the unrelated EU atlas',async()=>{
- const snapshots=new LiveTerritorySnapshots(),history=[],specs=[];
- const codes={Russia:'RUS',Ukraine:'UKR',France:'FRA',Poland:'POL'};
- const cells={RUS:[0,1],UKR:[2],FRA:[3],POL:[4]};
- const load=async spec=>{
-  specs.push(spec);
-  assert.equal(spec.overrides,undefined);
-  const members=Object.fromEntries(spec.codes.map(code=>['country:'+code,cells[code]]));
-  const topology=grid(5,1,members);
-  if(!spec.layers.length)return topology;
-  const {atlas}=topology;
-  return new TerritoryTopology({...atlas,faces:[...atlas.faces].reverse(),samples:[...atlas.samples].reverse(),
-   members:{...Object.fromEntries(Object.entries(members).map(([id,faces])=>[id,faces.map(f=>4-f)])),
-    'RUS-1-1':[4],'RUS-1-2':[3]},
-   regions:{'RUS-1-1':{point:[0.5,0.5],name:'West',area:1},'RUS-1-2':{point:[1.5,0.5],name:'East',area:1}}});
- };
- const append=async(time,pair,extra,operation)=>{
-  const tr={id:'t'+time,time,duration:2,country:pair[0],fromSide:'red',toSide:'neutral',...extra,
-   settlement:{time,pair,topology:'adm-v1',affectedIds:pair,claims:[],borders:[[],[]],...operation}};
-  await snapshots.materialize(history,tr,id=>codes[id],load,()=>assert.fail('hydrated polygons were sent back to the atlas'));
-  history.push({...tr});
-  return tr.settlement;
- };
- const annex=await append(300,['Ukraine','Russia'],{kind:'annex',targetCountry:'Russia'},{annex:{from:'Ukraine',to:'Russia'}});
- const annexGeometry=annex.countryBorders.Russia;
- await append(380,['France','Union'],{kind:'merge',merge:{id:'Union',countries:['France','Poland'],name:'Union',side:'blue'}},
-  {affectedIds:['France','Poland','Union']});
- const candidates=await snapshots.regions(history,515,'Russia','RUS',id=>codes[id],load);
- assert.deepEqual(candidates.map(c=>c.name),['West','East']);
- const split=await append(516,['Russia','IndependentUkraine'],{kind:'split',split:{id:'IndependentUkraine',parentCountry:'Russia',
-  side:'neutral',regions:['country:UKR']}});
- const extent=(s,id)=>{
-  const x=s.countryBorders[id].flat(1).flat(1).map(point=>point[0]);
-  return [Math.min(...x),Math.max(...x)];
- };
- assert.deepEqual(extent(split,'Russia'),[0,2]);
- assert.deepEqual(extent(split,'IndependentUkraine'),[2,3]);
- assert.deepEqual(extent(annex,'Russia'),[0,3]);
- assert.equal(annex.countryBorders.Russia,annexGeometry);
- assert.deepEqual(specs.map(spec=>[spec.codes,spec.layers]),[
-  [['RUS','UKR'],[]],[['FRA','POL'],[]],[['RUS','UKR'],['RUS-1']]
- ]);
+test('point history preserves breakaways, prior annexations and unrelated polities',()=>{
+ const owners=[[[1,2],'IndependentUkraine']];
+ const history=[
+  {time:300,duration:2,settlement:{annex:{from:'Ukraine',to:'Russia'}}},
+  {time:380,duration:2,merge:{id:'Union',countries:['France','Poland']}},
+  {time:516,duration:2,settlement:{pointOwners:owners}}
+ ];
+ const before=pointHistory(history,515);
+ assert.equal(before.length,2);
+ assert.equal(before[0].rename.Ukraine,'Russia');
+ assert.deepEqual({...before[1].rename},{France:'Union',Poland:'Union'});
+ assert.deepEqual(pointHistory(history,518)[2].owners,owners);
+});
+
+test('one multi-country annex preserves each owner, highlight and withdrawal after a cold script replay',async()=>{
+ const script=parseBattleScript('battle "A" vs "B" duration=40');
+ const sources=['A','C'];
+ script.transitions=[{id:'batch',time:1,duration:2,kind:'annex',country:'A',targetCountry:'B',fromSide:'red',toSide:'blue',
+  settlement:{topology:'adm-v1',time:1,affectedIds:['A','C','B'],pair:['A','B'],claims:[],borders:[[],[]],
+   annex:{from:'A',to:'B',sources},sequence:directAnnexSequence('A','B',sources)}}];
+ const restored=parseBattleScript(formatBattleScriptWithAssets(script).code);
+ const t=grid(3,1,{'country:AAA':[0],'country:BBB':[1],'country:CCC':[2]});
+ await replayTerritories(restored.transitions,undefined,id=>id.repeat(3),async()=>t);
+ const [tr]=restored.transitions;
+ const {countryBorders,sequence}=tr.settlement;
+ // Ring starts may rotate after the second transfer. Compare all directed edges.
+ const edges=polys=>polys.map(poly=>poly.map(ring=>{
+  assert.deepEqual(ring[0],ring.at(-1));
+  return ring.slice(1).map((p,i)=>JSON.stringify([ring[i],p])).sort();
+ }));
+ assert.deepEqual(edges(countryBorders.B),edges(t.paths(t.boundary([0,1,2]))));
+ assert.deepEqual(sequence.steps[0].marks.map(m=>m.shape),sources);
+ const factions={red:['A','C','D'],blue:['B']},annexed=new Set();
+ applyFactionTransition(factions,annexed,{},tr);
+ assert.deepEqual([...annexed],sources);
+ assert.deepEqual(factions,{red:['D'],blue:['B']});
+ const [{rename}]=pointHistory(restored.transitions,3);
+ for(const id of sources){
+  assert.deepEqual(countryBorders[id],[]);
+  assert.equal(rename[id],'B');
+  assert.ok(sequence.shapes[id].length);
+ }
 });

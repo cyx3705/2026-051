@@ -97,7 +97,7 @@ export function semanticSettlement(s:Settlement,packMarks=false){
   }
   return step;
  }):sequence?.steps;
- const annex=packMarks&&s.annex&&directAnnexSequence(s.annex.from,s.annex.to);
+ const annex=packMarks&&s.annex&&directAnnexSequence(s.annex.from,s.annex.to,s.annex.sources);
  const timing=annex&&sequence?.duration===annex.duration&&sequence.ratify===annex.ratify&&JSON.stringify(steps)===JSON.stringify(annex.steps)?
   {preset:'direct-annex'}:sequence&&{duration:sequence.duration,ratify:sequence.ratify,steps};
  return {...rest,topology:'adm-v1' as const,affectedIds,...(timing?{sequence:timing}:{})};
@@ -950,7 +950,7 @@ export function formatBattleScript(script:BattleScript,options?:{externalizeAsse
  (script.music||[]).forEach((m,i)=>timed.push({time:m.time,order:350+i,line:formatMusicStatement(m)}));
  (script.transitions||[]).forEach((tr,i)=>{
   const s=tr.settlement;
-  const outTr=s?.topology?{...tr,settlement:semanticSettlement(s,true)}:ext&&s?{...tr,settlement:externalizeSettlement(s,ext,options?.geometryCache)}:tr;
+  const outTr=s?.topology?{...tr,settlement:semanticSettlement(s,true)}:ext&&s&&!s.pointTransfer?{...tr,settlement:externalizeSettlement(s,ext,options?.geometryCache)}:tr;
   timed.push({time:tr.time,order:400+i,line:`@${fmtTime(tr.time)} transition ${JSON.stringify(outTr)}`});
  });
  timed.sort((a,b)=>a.time!==b.time?a.time-b.time:a.order-b.order);
@@ -1590,9 +1590,10 @@ export function applyFactionTransition(factions:WarFactions,annexed:Set<string>,
  }
  const annexedFrom=kind==='annex'?(tr.settlement?.annex?.from||tr.country):tr.settlement?.annex?.from;
  if(annexedFrom){
-  factions.red=factions.red.filter(c=>c!==annexedFrom);
-  factions.blue=factions.blue.filter(c=>c!==annexedFrom);
-  annexed.add(annexedFrom);
+  const sources=tr.settlement?.annex?.sources??[annexedFrom];
+  factions.red=factions.red.filter(c=>!sources.includes(c));
+  factions.blue=factions.blue.filter(c=>!sources.includes(c));
+  for(const id of sources)annexed.add(id);
   return;
  }
  if(kind==='split'&&tr.split){
@@ -1662,6 +1663,13 @@ export function accumulateSettlementBorders(acc:Record<string,Point[][][]>,s?:Se
  if(!s)return;
  if(s.countryBorders){
   for(const [id,polys] of Object.entries(s.countryBorders))acc[id]=polys;
+  return;
+ }
+ if(s.pointTransfer){
+  // On a headless host the base point projection may not be loaded. Never
+  // advertise an obsolete frozen target to the next arbitration session.
+  delete acc[s.pointTransfer.to];
+  for(const id of s.pointTransfer.sources)acc[id]=[];
   return;
  }
  if(s.annex||s.claims.length){
@@ -1743,7 +1751,7 @@ export function resolveTimelineClock(
   const settleRatify=settlement.time+(settlement.sequence?.ratify??0);
   if(t>=settleRatify-1e-6){
    accumulateSettlementBorders(cumulativeBorders,settlement);
-   if(settlement.annex)annexedSet.add(settlement.annex.from);
+   if(settlement.annex)for(const id of settlement.annex.sources??[settlement.annex.from])annexedSet.add(id);
   }
  }
  let simRaw=Math.max(0,t-frozenBeforeAt(t));
@@ -1825,16 +1833,18 @@ export function collectChronicleEvents(input:CollectChronicleInput):BattleChroni
   }else if(kind==='annex'){
    const targetId=tr.targetCountry||tr.settlement?.annex?.to||'';
    const tName=targetId?nameOf(targetId):sideText(tr.toSide);
+   const sources=tr.settlement?.annex?.sources??[tr.country];
+   const sourceNames=sources.length===1?cName:sources.map(id=>nameOf(id)).join('、');
    byId.set(`auto-tr-${tr.id}`,{
     id:`auto-tr-${tr.id}`,
     time:tr.time,
     duration:EVENT_DISPLAY_SECONDS,
     kind:'annex',
     badge:'直接吞并',
-    title:tr.title||`${tName} 直接吞并 ${cName}`,
-    text:tr.summary||`${cName} 全境并入 ${tName} 版图，原交界转为内部省界。`,
+    title:tr.title||`${tName} 直接吞并 ${sourceNames}`,
+    text:tr.summary||`${sourceNames} 全境并入 ${tName} 版图，原交界转为内部省界。`,
     side:tr.toSide!=='neutral'?tr.toSide:tr.fromSide,
-    countries:targetId?[targetId,tr.country]:[tr.country]
+    countries:targetId?[targetId,...sources]:sources
    });
   }else if(kind==='split'&&tr.split){
    const sp=tr.split;

@@ -9,6 +9,7 @@ import numpy as np
 import shapely as sh
 
 import Settlement as s
+from administrative_footprints import FrozenFootprintRaster
 from nomos_fields import cache
 import settlement_topology as topo
 from test_coast_fixture import coast_fixture
@@ -59,11 +60,11 @@ class SettlementTest(unittest.TestCase):
             inland = photo_areas_at((-1000, 0), source, 2, boundary_root=root)
             offshore = photo_areas_at((12_000, 0), source, 2, boundary_root=root)
         area, = inland['areas']
-        self.assertTrue(s.coords_to_geom(area['geometry']).equals(sh.box(-10_000, -10_000, 0, 10_000)))
+        self.assertTrue(topo.coords_to_geom(area['geometry']).equals(sh.box(-10_000, -10_000, 0, 10_000)))
         self.assertEqual(offshore, {'areas': [], 'water': True})
 
     def test_frozen_footprint_index_preserves_paint_order_and_pixel_centres(self):
-        frozen = s.FrozenFootprintRaster({
+        frozen = FrozenFootprintRaster({
             'bounds': [0, 0, 8, 4], 'width': 8, 'height': 4,
             'runs': [0, 2, 0, 2, 6, 8, 3, 2, 1, 2, 0, 0, 6, 8, 3, 1],
         })
@@ -87,8 +88,8 @@ class SettlementTest(unittest.TestCase):
         with patch.object(s, 'fetch_json', side_effect=AssertionError('unexpected source read')):
             at = photo_areas_at([10000, 20000], linework)
         self.assertEqual([row['level'] for row in at], [1, 2])
-        self.assertTrue(s.coords_to_geom(at[0]['geometry']).equals(sh.box(0, 0, 50000, 100000)))
-        self.assertTrue(s.coords_to_geom(at[1]['geometry']).equals(sh.box(0, 0, 50000, 35000)))
+        self.assertTrue(topo.coords_to_geom(at[0]['geometry']).equals(sh.box(0, 0, 50000, 100000)))
+        self.assertTrue(topo.coords_to_geom(at[1]['geometry']).equals(sh.box(0, 0, 50000, 35000)))
         linework['county'] = [20000, 35000, 30000, 35000]
         self.assertEqual([row['level'] for row in photo_areas_at([10000, 20000], linework)], [1])
 
@@ -115,7 +116,7 @@ class SettlementTest(unittest.TestCase):
                   'datedCounty': [4300, 0, 5100, 6000, 5100, 6000, 4200, 10000]}
         west, = photo_areas_at([1000, 5000], source, 2)
         east, = photo_areas_at([9000, 5000], source, 2)
-        first, second = (s.coords_to_geom(area['geometry']) for area in (west, east))
+        first, second = (topo.coords_to_geom(area['geometry']) for area in (west, east))
         self.assertEqual(first.intersection(second).area, 0)
         self.assertTrue(first.union(second).equals(sh.box(0, 0, 10000, 10000)))
         self.assertIn((5100, 6000), first.exterior.coords)
@@ -127,7 +128,7 @@ class SettlementTest(unittest.TestCase):
                   'county': [0, 5000, 10000, 5000]}
         province, = photo_areas_at([2000, 2000], source, 1)
         self.assertEqual(province['level'], 1)
-        self.assertTrue(s.coords_to_geom(province['geometry']).equals(sh.box(0, 0, 10000, 10000)))
+        self.assertTrue(topo.coords_to_geom(province['geometry']).equals(sh.box(0, 0, 10000, 10000)))
         source['province'][-1] = 300
         self.assertEqual(photo_areas_at([2000, 2000], source, 1), [])
 
@@ -139,7 +140,7 @@ class SettlementTest(unittest.TestCase):
                     'reference': self.photo_lines(outline),
                     'province': [10000, -600000, 10000, 600000],
                     'county': self.photo_lines(ring)}
-        chosen = {area['level']: s.coords_to_geom(area['geometry'])
+        chosen = {area['level']: topo.coords_to_geom(area['geometry'])
                   for area in photo_areas_at([200000, 0], linework)}
         self.assertEqual(chosen.keys(), {1, 2})
         self.assertTrue(chosen[1].equals(sh.box(10000, -600000, 600000, 600000)))
@@ -153,21 +154,64 @@ class SettlementTest(unittest.TestCase):
             meta = dict(encoding='f64x2-u32-i32x2-le', crs='EPSG:3857', interval='[start,end)',
                         codes={'AAA':'Alpha','BBB':'Beta'},
                         polities=[dict(id='Alpha',pointId=1),dict(id='Beta',pointId=2)], coverage=[0,20], count=4)
-            (points/'points.json').write_text(json.dumps(meta))
+            import hashlib
             records = [(2,2,2,0,19), (2,2,1,19,20), (5,1,1,0,20), (12,2,2,0,20)]
             (points/'points.bin').write_bytes(b''.join(struct.pack('<ddIii',*p) for p in records))
+            meta.update(boundary={},sha256=hashlib.sha256((points/'points.bin').read_bytes()).hexdigest())
+            (points/'points.json').write_text(json.dumps(meta))
+            counties = root/'省份归属场'
+            counties.mkdir()
+            # The membership test has no display records. Keep its empty index in memory.
+            read_bytes = s.FieldPath.read_bytes
+            def fixture_bytes(path):
+                return b'' if path.name == 'units.idx' else read_bytes(path)
+            raw = b''.join(struct.pack('<ddIii',*p) for p in [(2,2,9,0,20),(1,1,9,0,20)])
+            (counties/'points.bin').write_bytes(raw)
+            (counties/'points.json').write_text(json.dumps(dict(meta,count=2,sha256=hashlib.sha256(raw).hexdigest())))
             def get(_, path):
                 self.assertIn('/footprint/', path)
                 x = 0 if path.endswith('AAA') else 10
                 return {'rings': [list(sh.box(x,0,x+10,10).exterior.coords)],
                         'components':[{'first':0,'count':1}]}
-            with patch.dict(s.os.environ, NOMOS_DATA_DIR=tmp), patch.object(s.Arbitration, 'get', get), \
-                    patch.object(s, 'fit_to_country', side_effect=AssertionError('unexpected border fit')):
+            with patch.object(s.FieldPath, 'read_bytes', fixture_bytes), \
+                    patch.dict(s.os.environ, NOMOS_DATA_DIR=tmp), patch.object(s.Arbitration, 'get', get), \
+                    patch.object(topo, 'fit_to_country', side_effect=AssertionError('unexpected border fit')):
                 draft = s.Arbitration(dict(pair=['A','B'], codes={'A':'AAA','B':'BBB'}, time=5), None)
             self.assertEqual([(c['from'],c['point']) for c in draft.catalog],
                              [('A',[2,2]),('A',[5,1]),('B',[12,2])])
-            self.assertEqual(list(draft._owners_at(sh.Point(2,2))), ['A'])
-            self.assertEqual(draft.preview({'action':'preview'})['claims'], [])
+            self.assertEqual(draft.hit_region(dict(point=[2,2],level=1))['from'],'A')
+            self.assertEqual(len(draft.load_counties(dict(point=[2,2],level=1))['counties']),2)
+            with patch.object(s.Arbitration,'get',get):
+                self.assertEqual(draft.preview({'action':'preview'})['claims'], [])
+
+    def test_separate_peace_keeps_unrelated_edits_and_uses_only_subject_points(self):
+        terms = dict(time=49, mode='switch', subject='Russia', exitReason='peace',
+                     fromSide='blue', toSide='neutral',
+                     factions={'red':['Germany'], 'blue':['Russia', 'XKG']},
+                     codes={'Germany':'DEU', 'Russia':'RUS', 'XKG':'XKG'},
+                     baseBorders={'Germany':s.poly_to_coords(sh.box(-100, 0, 0, 100))})
+        def get(_, path):
+            self.assertEqual(path, '/_engine/regions/footprint/RUS')
+            return {'rings':[list(sh.box(0,0,100,100).exterior.coords)],
+                    'components':[{'first':0,'count':1}]}
+        fields = self.fields()
+        fields.sources = {(50,50):'Russia'}
+        fields.children = {(50,50):[(50,50)]}
+        with patch.object(s,'PointFields',return_value=fields), patch.object(s.Arbitration,'get',get), \
+                patch.object(topo,'_country_from_polys',side_effect=AssertionError('unexpected repair')):
+            draft = s.Arbitration(terms,None)
+            peace = draft.preview({'action':'preview'})
+            self.assertEqual([(r['from'],r['point']) for r in draft.catalog],[('Russia',[50,50])])
+            self.assertEqual(peace['countryBorders'],{})
+            self.assertEqual(peace['borders'],[[],[]])
+            self.assertTrue(peace['sequence']['shapes']['Russia'])
+            self.assertEqual(peace['sequence']['duration'],2)
+            self.assertEqual(peace['factions']['blue'],['Russia','XKG'])
+            terms['baseBorders']['Russia'] = s.poly_to_coords(sh.box(0,0,50,100))
+            terms['pointHistory'] = [dict(owners=[[[50,50],'XKG']],rename={})]
+            moved = s.Arbitration(terms,None)
+            self.assertEqual(moved.catalog,[])
+            self.assertTrue(moved.preview({'action':'preview'})['sequence']['shapes']['Russia'])
 
     def test_direct_status_quo_signature_needs_no_province_catalog(self):
         frozen = {'Russia': s.poly_to_coords(sh.box(0, 0, 100, 100)),
@@ -179,42 +223,39 @@ class SettlementTest(unittest.TestCase):
         peace = session.preview({'action': 'preview'})
         self.assertEqual(peace['claims'], [])
         self.assertNotIn('annex', peace)
-        self.assertTrue(s.coords_to_geom(peace['countryBorders']['Russia']).equals(sh.box(0, 0, 100, 100)))
+        self.assertTrue(topo.coords_to_geom(peace['countryBorders']['Russia']).equals(sh.box(0, 0, 100, 100)))
         self.assertEqual(peace['sequence']['steps'][-1]['marks'], [{'shape': 'Russia', 'kind': 'proposal'}])
         self.assertEqual(peace['sequence']['duration'], 3.8)
 
-    def test_frontline_window_builds_nearby_provinces_and_loads_explicit_distant_claims(self):
-        red = sh.box(0, 0, 6, 1)
-        blue = sh.box(6, 0, 7, 1)
-        features = {'AAA': [('Front', sh.box(5, 0, 6, 1)), ('Inland', sh.box(0, 0, 1, 1))],
-                    'BBB': [('Neighbour', blue)]}
-        def get(_, path):
-            iso = path.split('/')[-2]
-            return {'features': [
-                {'geometry': sh.geometry.mapping(g), 'properties': {'name': name}}
-                for name, g in features[iso]]}
-        project = lambda g: sh.transform(g, s.project, interleaved=False)
-        terms = dict(time=529.5, factions={'red': ['Red'], 'blue': ['Blue']},
-                     codes={'Red': 'AAA', 'Blue': 'BBB'},
-                     baseBorders={'Red': s.poly_to_coords(project(red)), 'Blue': s.poly_to_coords(project(blue))},
-                     frontline=[s.project(6, .5)])
-        with patch.object(s.Arbitration, 'get', get):
-            draft = s.Arbitration(terms, None)
-            self.assertEqual([c['name'] for c in draft.catalog], ['Front', 'Neighbour'])
-            point = list(s.project(.5, .5))
-            selection = {'point': point, 'level': 1}
-            self.assertEqual(draft.hit_region(selection)['name'], 'Inland')
-            peace = draft.preview({'action': 'preview', 'edits': [dict(selection, to='Blue')]})
-            self.assertEqual([(c['name'], c['from'], c['to']) for c in peace['claims']],
-                             [('Inland', 'Red', 'Blue')])
-            self.assertNotIn('region', peace['claims'][0])
-            inland = next(c for c in draft.province_review(peace) if c['name'] == 'Inland')
-            self.assertEqual(inland['awards'][0]['to'], 'Blue')
+    def test_distant_province_visible_by_field_without_fetching_boundaries(self):
+        draft = self.arbitration(12,self.west,self.east,frontline=[[0,0]],candidateCodes=[])
+        with patch.object(s.Arbitration,'get',side_effect=AssertionError('boundary query')):
+            self.assertEqual(len(draft.catalog),2)
+            self.assertEqual(draft.hit_region(dict(level=1,point=[14000,1200]))['from'],'B')
+
+    def test_terminal_draft_routes_split_and_annexed_provinces_to_point_owners(self):
+        changes = [dict(owners=[[[7500,5000],'Split']],rename={}),dict(rename={'B':'A'})]
+        draft = self.arbitration(12,self.west,self.east,pointHistory=changes,
+                                 factions=dict(red=['A'],blue=['Split']))
+        self.assertEqual(draft.hit_region(dict(level=2,point=[14000,1200]))['from'],'A')
+        self.assertEqual(draft.hit_region(dict(level=2,point=[7500,5000]))['from'],'Split')
+        self.assertEqual(len(draft.load_counties(dict(level=1,point=[2500,5000]))['counties']),1)
+        self.assertEqual(len(draft.load_counties(dict(level=1,point=[7500,5000]))['counties']),1)
+
+    def test_dense_survey_alignment_preserves_holes_and_clips_to_frozen_borders(self):
+        country = sh.segmentize(sh.box(0,0,10000,10000).difference(sh.box(4000,4000,6000,6000)),20)
+        unit = sh.segmentize(sh.box(-.25,-.25,9000,10000.25),20)
+        with patch.object(sh,'snap',side_effect=AssertionError('dense all-pairs snap')):
+            clipped = topo.fit_to_country(unit,country,None,topo._build_country_index(country),local=True)
+        self.assertTrue(clipped.is_valid)
+        self.assertTrue(country.covers(clipped))
+        self.assertFalse(clipped.covers(sh.Point(5000,5000)))
+        self.assertAlmostEqual(clipped.area,86000000.,places=3)
 
     def test_frontline_country_clip_skips_candidate_inside_a_hole(self):
         country = sh.box(0, 0, 10000, 10000).difference(sh.box(2000, 2000, 8000, 8000))
         lake = sh.box(3000, 3000, 5000, 5000)
-        self.assertTrue(s.fit_to_country(lake,country,country.boundary,s._build_country_index(country),local=True).is_empty)
+        self.assertTrue(topo.fit_to_country(lake,country,country.boundary,topo._build_country_index(country),local=True).is_empty)
 
     def test_shared_arc_seams_preserve_enclaves_sea_and_wide_gaps(self):
         sea = sh.box(10,30,20,40)
@@ -306,21 +347,37 @@ class SettlementTest(unittest.TestCase):
         self.assertLess(np.mean(abs(south+ideal)),250)
         np.testing.assert_array_equal(north[[0,-1]],[0,0])
 
-    def arbitration(self, time, west, east, provinces=None, counties=None):
-        borders = {'A': s.poly_to_coords(west), 'B': s.poly_to_coords(east)}
-        terms = dict(time=time, pair=['A', 'B'], baseBorders=borders, codes={'A': 'AAA'})
-        layers = {1: provinces or [('Province', west), ('Eastern province', east)],
-                  2: counties or [('County', sh.box(0,0,5000,10000)), ('Eastern county', east)]}
-        def get(_, path):
-            level = int(path.rsplit('/',1)[-1])
-            return {'features': [
-                {'properties':{'name':name},
-                 'geometry':sh.geometry.mapping(sh.transform(geom, geographic, interleaved=False))}
-                for name, geom in layers[level]]}
-        with patch.object(s.Arbitration, 'get', get):
-            a = s.Arbitration(terms, '')
-            a._fetch_region_features('AAA', 2)
-        return a
+    def fields(self):
+        from types import SimpleNamespace
+        a,b,c = (2500,5000),(7500,5000),(14000,1200)
+        art = {(1,a):self.west,(2,a):sh.box(0,0,5000,10000),(2,b):sh.box(5000,0,10000,10000),
+               (1,c):self.east,(2,c):self.east}
+        return SimpleNamespace(codes={'AAA':'A','BBB':'B'},sources={a:'A',c:'B'},
+                               children={a:[a,b],c:[c]},parent=lambda p:a if p==b else p,
+                               render=lambda k,_:art[k],parts=lambda k,_:s.poly_to_coords(art[k]),import_draft=lambda *_:{})
+
+    def arbitration(self,time,west,east,**kwargs):
+        borders={'A':s.poly_to_coords(west),'B':s.poly_to_coords(east)}
+        terms=dict(time=time,pair=['A','B'],baseBorders=borders,codes={'A':'AAA','B':'BBB'},**kwargs)
+        with patch.object(s,'PointFields',return_value=self.fields()):
+            return s.Arbitration(terms,'')
+
+    def test_edits_never_overlay_country_artwork(self):
+        with patch.object(sh,'union_all',side_effect=AssertionError('polygon dissolve')), \
+             patch.object(sh,'union',side_effect=AssertionError('polygon merge')), \
+             patch.object(sh,'difference',side_effect=AssertionError('polygon subtraction')):
+            a=self.arbitration(12,self.west,self.east)
+            scope=dict(level=1,point=[2500,5000])
+            start=a.preview(dict(action='preview',edits=[scope]))
+            changed=a.preview(dict(action='preview',province=scope,edits=[dict(level=2,point=[7500,5000])],
+                                   currentClaims=start['claims'],editMode='remove'))
+            self.assertEqual(changed['pointOwners'],[[[2500,5000],'B']])
+            self.assertEqual(len(changed['countryBorders']['B']),2)
+            self.assertEqual(len(a.preview({'action':'annex','from':'B','to':'A'})['countryBorders']['A']),2)
+            with patch.object(s,'PointFields',return_value=self.fields()):
+                split=s.handle_political_event(dict(action='split_country',country='A',code='AAA',
+                    newId='D',regions=[dict(level=2,point=[7500,5000])]),None)
+                self.assertEqual(split['pointOwners'],[[[7500,5000],'D']])
 
     def test_draft(self):
         a=self.arbitration(12,self.west,self.east)
@@ -333,6 +390,53 @@ class SettlementTest(unittest.TestCase):
         annex=a.preview({'action':'annex','from':'B','to':'A'})
         self.assertFalse(annex['borders'][1])
 
+    def test_county_removal_stays_with_the_selected_province_source(self):
+        a=self.arbitration(156.5,self.west,self.east)
+        scope=dict(level=1,point=[2500,5000])
+        county=dict(level=2,point=[7500,5000])
+        start=a.preview(dict(action='preview',edits=[scope]))
+        with patch.object(s.Arbitration,'get',side_effect=AssertionError('national layer requested')):
+            result=a.preview(dict(action='preview',province=scope,edits=[county],
+                                  editMode='remove',currentClaims=start['claims']))
+        self.assertEqual(result['claims'][0]['excludedPoints'],[county['point']])
+        self.assertNotIn('excludedPoints',start['claims'][0])
+        self.assertNotIn('to',a.hit_region(dict(county,currentClaims=result['claims'])))
+        self.assertEqual(a.hit_region(dict(county,currentClaims=start['claims']))['to'],'B')
+        self.assertEqual(result['pointOwners'],[[[2500,5000],'B']])
+        with self.assertRaisesRegex(ValueError,'已撤回'):
+            a.preview(dict(action='preview',province=scope,edits=[county],
+                           editMode='remove',currentClaims=result['claims']))
+
+    def test_scoped_county_add_keeps_existing_islets_without_attaching_more(self):
+        a=self.arbitration(12,self.west,self.east)
+        island={'from':'A','to':'B','point':[22,45],'name':'沿岸岛屿','level':2,
+                'legacyAttachment':True,'geometry':s.poly_to_coords(sh.box(10,10,30,55))}
+        result=a.preview(dict(action='preview',currentClaims=[island],province=dict(point=[2500,5000],level=1),
+                              edits=[dict(point=[7500,5000],level=2)]))
+        self.assertEqual(len(result['claims']),2)
+        self.assertEqual(result['claims'][0],island)
+        self.assertEqual(result['pointOwners'],[[[7500,5000],'B']])
+
+    def test_batched_edit_rejects_non_field_and_wrong_group_without_partial_commit(self):
+        a=self.arbitration(12,self.west,self.east)
+        rows=[]
+        for p in [[7400,5000],[14000,1200]]:
+            with self.assertRaises(ValueError):
+                a.preview(dict(action='preview',currentClaims=rows,province=dict(point=[2500,5000],level=1),
+                               edits=[dict(point=[7500,5000],level=2),dict(point=p,level=2)]))
+            self.assertEqual(rows,[])
+        self.assertEqual(a.hit_region(dict(point=[7400,5000],level=2))['point'],[7500,5000])
+
+    def test_all_invalid_points_reported_before_mutating_a_draft(self):
+        a=self.arbitration(12,self.west,self.east)
+        edits=[dict(point=[2400,5100],level=1),dict(point=[7400,5000],level=2)]
+        with self.assertRaisesRegex(ValueError,'最近候选') as error:
+            a.preview(dict(action='preview',edits=edits))
+        suggestions=json.loads(str(error.exception).split('为 ',1)[1])
+        self.assertEqual([p['index'] for p in suggestions],[0,1])
+        self.assertEqual(suggestions[1]['provincePoint'],[2500,5000])
+        self.assertEqual(a.ledger.suggestions(edits)[1]['point'],[7500,5000])
+
     def test_award_animation_uses_the_county_field_cut(self):
         a=self.arbitration(49,self.west,self.east)
         a.evidence=lambda bounds,x,y: 1+abs(y-2700)/500
@@ -344,127 +448,87 @@ class SettlementTest(unittest.TestCase):
         self.assertEqual((sequence['ratify'],sequence['duration']),(6,9.8))
         self.assertTrue(sequence['shapes']['cutlines'])
         self.assertLess(min(y for path in sequence['shapes']['cutlines'] for x,y in path),3500)
-        award=s.coords_to_geom(result['claims'][0]['geometry'])
+        award=topo.coords_to_geom(result['claims'][0]['geometry'])
         self.assertEqual(len(result['claims']),1)
         self.assertTrue(award.covers(sh.Point(14000,1200)))
-        self.assertTrue(s.coords_to_geom(result['countryBorders']['B']).covers(sh.Point(14000,8800)))
-        self.assertLess(award.symmetric_difference(s.coords_to_geom(result['borders'][0]).difference(self.west)).area,.01)
+        self.assertTrue(topo.coords_to_geom(result['countryBorders']['B']).covers(sh.Point(14000,8800)))
+        self.assertLess(award.symmetric_difference(topo.coords_to_geom(result['borders'][0]).difference(self.west)).area,.01)
         cleared=a.preview(dict(action='preview',currentClaims=result['claims'],
-                               editParcel=dict(point=[14000,8800],level=2,remove=True,removeCut=True)))
+                               editParcel=dict(point=[14000,1200],level=2,remove=True,removeCut=True)))
         self.assertEqual(cleared['claims'],[])
-        self.assertTrue(s.coords_to_geom(cleared['countryBorders']['B']).equals(self.east))
+        self.assertTrue(topo.coords_to_geom(cleared['countryBorders']['B']).equals(self.east))
 
-    def test_pick_county_by_frozen_owner_and_preserve_enclave(self):
-        # A source county crosses the frozen border, and encloses a separate county.
-        a = self.arbitration(0, self.west, self.east, counties=[
-            ('Outer',sh.box(2000,1000,16000,8000)),('Enclave',sh.box(12000,2000,13000,3000))])
-        outer = {'point':[14000,4000],'level':2}
-        inner = {'point':[12500,2500],'level':2}
-        self.assertEqual(a.hit_region(outer)['from'],'B')
-        self.assertEqual(a.hit_region(inner)['name'],'Enclave')
-        result = a.preview({'action':'preview','edits':[outer,inner]})
-        self.assertEqual([c['name'] for c in result['claims']], ['Outer','Enclave'])
-        g0,g1=[s.coords_to_geom(c['geometry']) for c in result['claims']]
-        self.assertEqual(g0.intersection(g1).area,0)
-        self.assertFalse(g0.covers(sh.Point(inner['point'])))
+    def test_pick_county_by_point_even_when_display_is_outside(self):
+        a=self.arbitration(12,self.west,self.east)
+        a.ledger.shapes[2,(2500,5000)]=s.poly_to_coords(sh.box(1,1,10,10))
+        with patch.object(topo,'fit_to_country',side_effect=AssertionError('boundary fit')):
+            item = dict(level=2,point=[2500,5000])
+            p=a.preview(dict(action='preview',edits=[item]))
+            self.assertEqual(a.hit_region(dict(item,currentClaims=p['claims']))['to'],'B')
+            self.assertNotIn('to',a.hit_region(dict(point=[7500,5000],level=2,currentClaims=p['claims'])))
 
-    def test_consecutive_map_edits_accept_siblings_with_overlapping_survey_edges(self):
-        for level in (1,2):
-            with self.subTest(level=level):
-                parts=[('West',sh.box(0,0,5001,10000)),('East',sh.box(5000,0,10000,10000))]
-                a=self.arbitration(12,self.west,self.east,
-                                   **{('provinces' if level==1 else 'counties'):parts})
-                def edit(draft,point,to=None):
-                    return a.preview(dict(action='preview',currentClaims=draft,
-                                          editParcel={'point':point,'level':level,'to':to,'remove':not to}))
-                left,right=[2500,5000],[7500,5000]
-                one=edit([],left,'B')
-                both=edit(one['claims'],right,'B')
-                self.assertEqual([c['name'] for c in both['claims']],['West','East'])
-                first,second=[s.coords_to_geom(c['geometry']) for c in both['claims']]
-                self.assertEqual(first.intersection(second).area,0)
-                self.assertFalse(first.covers(sh.Point(5000.5,5000)))
-                remaining=edit(both['claims'],right)
-                self.assertEqual([c['name'] for c in remaining['claims']],['West'])
-                self.assertTrue(s.coords_to_geom(remaining['countryBorders']['B']).covers(sh.Point(left)))
-                self.assertTrue(s.coords_to_geom(remaining['countryBorders']['A']).covers(sh.Point(right)))
-                again=edit(remaining['claims'],right,'B')
-                self.assertEqual([c['geometry'] for c in both['claims']],[c['geometry'] for c in again['claims']])
+    def test_consecutive_edits_do_not_move_siblings_with_overlapping_artwork(self):
+        a=self.arbitration(12,self.west,self.east)
+        a.ledger.shapes[2,(2500,5000)]=s.poly_to_coords(sh.box(0,0,5001,10000))
+        left,right = [dict(level=2,point=[x,5000]) for x in (2500,7500)]
+        one=a.preview(dict(action='preview',edits=[left]))
+        both=a.preview(dict(action='preview',currentClaims=one['claims'],edits=[right]))
+        result=a.preview(dict(action='preview',currentClaims=both['claims'],edits=[right],editMode='remove'))
+        self.assertEqual(result['claims'],one['claims'])
+        self.assertEqual(len(both['claims']),2)
 
     def test_province_supersedes_county_then_only_clicked_county_is_returned(self):
-        part=sh.box(3500,3500,6500,6500)
-        sibling=sh.box(7000,3000,9000,6000)
-        a=self.arbitration(12,self.west,self.east,counties=[('County',part),('Sibling',sibling)])
-        province,county={'point':[5000,5000],'level':1},{'point':[5000,5000],'level':2}
-        def edit(rows,selection,to=None):
-            return a.preview(dict(action='preview',currentClaims=rows,editParcel=dict(selection,to=to,remove=not to)))
-        c=edit([],county,'B')
-        p=edit(c['claims'],province,'B')
+        a=self.arbitration(12,self.west,self.east)
+        province,county=[dict(point=[2500,5000],level=level) for level in (1,2)]
+        c=a.preview(dict(action='preview',editParcel=county))
+        p=a.preview(dict(action='preview',editParcel=province,currentClaims=c['claims']))
         self.assertEqual([r['level'] for r in p['claims']],[1])
-        result=edit(p['claims'],county)
-        self.assertEqual([r['level'] for r in result['claims']],[1])
-        self.assertNotIn('excludedRegions',result['claims'][0])
-        reviewed = next(row for row in a.province_review(result) if row['from']=='A')
-        self.assertTrue(part.covers(sh.Point(reviewed['point'])))
-        self.assertAlmostEqual(reviewed['awards'][0]['area'], self.west.area-part.area)
-        self.assertEqual(reviewed['awards'][0]['to'],'B')
-        self.assertLess(s.coords_to_geom(result['countryBorders']['A']).symmetric_difference(part).area,.01)
-        self.assertTrue(s.coords_to_geom(result['countryBorders']['B']).covers(sibling.representative_point()))
+        result=a.preview(dict(action='preview',editParcel=dict(county,remove=True),currentClaims=p['claims']))
+        row=a.load_counties(province,result['claims'])['province']
+        self.assertEqual(row['awards'],[{'to':'B','points':1}])
+        self.assertNotIn('to',row)
+        self.assertTrue(topo.coords_to_geom(result['countryBorders']['A']).equals(sh.box(0,0,5000,10000)))
 
-    def test_frozen_draft_reuses_area_geometry_and_keeps_awards_revision_local(self):
-        draft = self.arbitration(12, self.west, self.east)
-        province = {'point': [2500, 5000], 'level': 1}
-        county = {'point': province['point'], 'level': 2}
-        original = draft.load_counties(province)
-        with patch.object(draft, '_fit_feature', side_effect=AssertionError('frozen geometry was already fitted')):
-            with patch.object(draft, '_candidate', side_effect=AssertionError('frozen candidate was already evaluated')):
-                peace = draft.preview({'action': 'preview', 'edits': [county]})
-                row = draft.hit_region({**county, 'currentClaims': peace['claims']})
-                self.assertEqual(row['to'], 'B')
-                self.assertEqual(row['awards'][0]['to'], 'B')
-                self.assertEqual(draft.hit_region(county), original['counties'][0])
-                self.assertEqual(draft.load_counties(province), original)
+    def test_replace_province_does_not_touch_another_group(self):
+        a=self.arbitration(12,self.west,self.east)
+        p,c=dict(level=1,point=[2500,5000]),dict(level=2,point=[14000,1200])
+        draft=a.preview(dict(action='preview',edits=[p,c]))
+        changed=a.preview(dict(action='preview',edits=[],editMode='replace_province',province=p,currentClaims=draft['claims']))
+        self.assertEqual(changed['claims'],draft['claims'][1:])
+        self.assertEqual(len(draft['claims']),2)
 
-    def test_coordinate_split_fits_only_nearby_faces_including_snapped_coast(self):
-        country = sh.Polygon([(0, 0), (10000, 0), (10000, 9000), (0, 9000), (0, 5000), (0, 0)])
-        coast = sh.box(.6, 0, 4600, 5000)
-        inland = [sh.box(x, 5500, x+200, 6500) for x in range(5500, 9500, 500)]
-        layer = {'features': [
-            {'geometry': sh.geometry.mapping(sh.transform(g, geographic, interleaved=False))}
-            for g in [coast, *inland]
-        ]}
-        selection = {'point': [.2, 2500], 'level': 2}
-        cmd = dict(action='split_country', country='A', code='AAA', newId='B',
-                   baseBorders={'A': s.poly_to_coords(country)}, regions=[selection])
-        with patch.object(s, 'fetch_json', return_value=layer):
-            baseline = s.load_country_regions(None, country, 'AAA', (2,))
-            expected = next(row['geom'] for row in baseline if row['geom'].covers(sh.Point(selection['point'])))
-            with patch.object(s, 'fit_to_country', wraps=s.fit_to_country) as fit:
-                result = s.handle_political_event(cmd, None)
-            self.assertEqual(fit.call_count, 1)
-        taken = s.coords_to_geom(result['countryBorders']['B'])
-        rest = s.coords_to_geom(result['countryBorders']['A'])
-        self.assertTrue(taken.equals_exact(expected, 0, normalize=True))
-        self.assertTrue(rest.union(taken).equals(country))
-        self.assertEqual(rest.intersection(taken).area, 0)
+    def test_split_country_replays_the_selected_official_points(self):
+        cmd=dict(action='split_country',country='A',code='AAA',newId='B',
+                 baseBorders={'A':s.poly_to_coords(self.west)},regions=[dict(level=2,point=[7500,5000])])
+        with patch.object(s,'PointFields',return_value=self.fields()):
+            result=s.handle_political_event(cmd,None)
+            self.assertEqual(result['pointOwners'],[[[7500,5000],'B']])
+            self.assertTrue(topo.coords_to_geom(result['countryBorders']['B']).equals(sh.box(5000,0,10000,10000)))
+            with self.assertRaises(ValueError):
+                s.handle_political_event(dict(cmd,regions=[dict(level=2,point=[6000,5000])]),None)
 
-    def test_two_border_provinces_join_the_recipient(self):
-        # The encoded left edge wobbles across the true border by less than a metre.
-        west=sh.Polygon([(10000,0),(15000,0),(15000,5000),(15000,10000),
-                         (10000,10000),(10000,5000)])
-        receiver=sh.box(0,0,10000,10000)
-        donor=west.union(sh.box(15000,0,20000,10000))
-        donor=sh.segmentize(donor,5000)
-        a=self.arbitration(49,receiver,donor,provinces=[
-            (name,sh.Polygon([(9999.6,low),(15000,low),(15000,high),(10000.5,high)]))
-            for name,low,high in [('South',0,5000),('North',5000,10000)]])
-        result=a.preview(dict(action='preview',edits=[dict(point=[12500,y],level=1) for y in [2500,7500]]))
+    def test_whole_transfer_preserves_hole_islet_and_overlap_without_admin_lookup(self):
+        country = self.west.difference(sh.box(1000,1000,2000,2000))
+        island = sh.box(21000,500,22000,1500)
+        other = sh.box(9000,0,20000,10000)
+        base = dict(A=s.poly_to_coords(country),B=s.poly_to_coords(other),C=s.poly_to_coords(island))
+        with patch.object(s,'fetch_json',side_effect=AssertionError('unexpected source lookup')):
+            annex = s.whole_transfer(dict(sources=['B'],to='A',baseBorders=base),None)
+            self.assertEqual(set(annex['highlights']),{'B'})
+            self.assertTrue(topo.coords_to_geom(annex['merged']).equals(country.union(other)))
+            merged = s.whole_transfer(dict(sources=['A','B','C'],to='D',merge=True,baseBorders=base),None)
+            self.assertEqual(set(merged['highlights']),set(base))
+            self.assertTrue(topo.coords_to_geom(merged['merged']).equals(country.union(other).union(island)))
+            for sources in [['B','B'],['B','D'],['B','C']]:
+                with self.assertRaises(ValueError):
+                    s.whole_transfer(dict(sources=sources,to='D',merge=True,baseBorders=dict(base,C=[])),None)
+
+    def test_two_counties_join_the_recipient(self):
+        a=self.arbitration(12,self.west,self.east)
+        result=a.preview(dict(action='preview',edits=[dict(point=[x,5000],level=2) for x in [2500,7500]]))
         self.assertEqual(len(result['claims']),2)
-        after=[s.coords_to_geom(side) for side in result['borders']]
-        self.assertLess(after[0].symmetric_difference(receiver.union(west)).area,.01)
-        self.assertEqual(after[0].geom_type,'Polygon')
-        self.assertLess(after[1].symmetric_difference(sh.box(15000,0,20000,10000)).area,.01)
-        self.assertEqual(after[0].intersection(after[1]).area,0)
+        self.assertEqual(result['countryBorders']['A'],[])
+        self.assertTrue(topo.coords_to_geom(result['countryBorders']['B']).equals(self.west.union(self.east)))
 
     def test_two_local_atlas_cuts_share_edges_with_the_untouched_neighbour(self):
         far = sh.box(30000,0,40000,10000)
@@ -510,7 +574,7 @@ class SettlementTest(unittest.TestCase):
         outer = sh.box(0, 0, 1000, 1000)
         inner1 = sh.box(100, 100, 300, 300)
         inner2 = sh.box(600, 600, 850, 850)
-        punched = s.punch_nested_enclaves([outer, inner1, inner2])
+        punched = topo.punch_nested_enclaves([outer, inner1, inner2])
         self.assertEqual(len(punched), 3)
         self.assertEqual(len(punched[0].interiors), 2)
         for i in range(3):

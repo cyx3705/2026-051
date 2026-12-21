@@ -533,7 +533,26 @@ test('NomosBattle host e2e: base runtime, battle solvers, engine routes, and MCP
   });
   assert.deepEqual(geometry.annex,{from:'x',to:'y'});
   assert.deepEqual(geometry.countryBorders.x,[]);
-  assert.equal(geometry.countryBorders.y.length,1);
+  assert.deepEqual(geometry.countryBorders.y,[...square(0),...square(1000)]);
+
+  // NOMOS-BATTLE-EPOCH-001: assign itself lands on the transition endpoint.
+  // Check the published grid before another seek can hide a stale peace frame.
+  await operation('nomos_start_battle',{scenario:'peacetime',daylight:false});
+  const war=await operation('nomos_switch_faction',{
+    action:'assign',red:['Poland'],blue:['XKG'],declaration:'blue',mapMarker:false
+  });
+  const end=war.t+war.dur;
+  const state=await (await fetch(core+'/modes/battle/api/live/state')).json();
+  assert.equal(state.time,end);
+  const map=await (await fetch(core+'/modes/battle/api/live/map')).json();
+  assert.ok(map.field.colors.frontBounds);
+  const atWar=await operation('nomos_step_or_seek',{seekTo:end});
+  assert.ok(atWar.shares.red>0&&atWar.shares.blue>0);
+  assert.ok(atWar.red.some(c=>c.city==='Olsztyn'));
+  assert.ok(atWar.blue.some(c=>c.city==='Kaliningrad'));
+  const next=await operation('nomos_step_or_seek',{seekTo:end+0.5});
+  assert.equal(next.t,end+0.5);
+  assert.ok(next.shares.red>0&&next.shares.blue>0);
 
   // Clean shutdown via /host/stop
   const exited = once(proc, 'exit');

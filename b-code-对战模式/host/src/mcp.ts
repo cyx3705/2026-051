@@ -21,7 +21,8 @@ rl.on('line',line=>{
    const {name,arguments:args}=req.params??{};
    const groupedValidation=name===battleMcpTool&&args?.action==='call'&&args.operation==='nomos_validate_script'&&
     (args.arguments===undefined||args.arguments&&typeof args.arguments==='object'&&!Array.isArray(args.arguments));
-   if(req.method==='tools/call'&&(name==='nomos_validate_script'||groupedValidation)){
+   const input=groupedValidation?args.arguments:args;
+   if(req.method==='tools/call'&&(name==='nomos_validate_script'||groupedValidation)&&(input?.script!==undefined||input?.scriptPath!==undefined)){
     const result=await validateScriptTool(groupedValidation?args.arguments:args);
     send({jsonrpc:'2.0',id:req.id,result});
     return;

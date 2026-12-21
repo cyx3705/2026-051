@@ -42,7 +42,7 @@ export const interactionMethods:ToolMethod[]=[
    action:{enum:arbitrationActions},session:string,revision:version,since:version,closeReceipt:bool,
    time:{type:'number',minimum:0},script:{type:'object',required:['meta'],properties:{meta:object}},
    pair:{...array(string),minItems:2,maxItems:2},factions:{type:'object',properties:{red:array(string),blue:array(string)}},
-   codes:{oneOf:[array(code),codeMap]},baseBorders,territoryCodes:codeMap,frozenRef:string,
+   codes:{oneOf:[array(code),codeMap]},baseBorders,territoryCodes:codeMap,frozenRef:string,previewRef:string,
    frontline:array(point),occupation:object,candidateCodes:array(code),localFrontline:bool,
    statusQuoOnly:bool,confirmOnBegin:bool,mode:{enum:['terminal','switch']},subject:string,
    fromSide:{enum:['red','blue']},toSide:{enum:['red','blue','neutral']},exitReason:{enum:['peace','surrender']},
@@ -57,12 +57,13 @@ export const interactionMethods:ToolMethod[]=[
  },
  {
   ...common,id:interactions.political,mcp:interactions.political,label:'政治事件版图计算',
-  description:'按国家及冻结边界列省、计算吞并或分裂版图，不写入战局。list_provinces 需 country，direct_annex 需 from/to，split_country 需 country/newId。',
+  description:'按省份、政权归属点与移交历史列省、投影吞并或分裂版图，不写入战局。list_provinces 需 country，direct_annex 需 from/to，split_country 需 country/newId。',
   inputSchema:{type:'object',required:['action'],properties:{
    action:{enum:politicalActions},country:string,code,codes:codeMap,baseBorders,from:string,to:string,fromCode:code,toCode:code,
+   sources:array(string),merge:bool,time:{type:'number'},compactProjection:bool,pointHistory:array(object),
    newId:string,newName:string,direction:{enum:['east','west','north','south']},regions:array(selection)
   }},
-  outputSchema:{type:'object',properties:{provinces:array(object),countryBorders:object,borders:array({}),sequence:object}},
+  outputSchema:{type:'object',properties:{provinces:array(object),pointOwners:array({}),countryBorders:object,borders:array({}),sequence:object}},
   run(input,context){
    checkAction(input,politicalActions);
    return (context as BattleToolContext).interactions.arbitration.executePoliticalEvent(input,{signal:context.signal});

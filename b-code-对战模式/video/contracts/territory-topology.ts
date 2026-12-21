@@ -85,44 +85,6 @@ export class TerritoryTopology {
   }
   return polys;
  }
- /** Map a refined atlas back onto this atlas using interior samples. The
-  * refined atlas retains the original masks, so an old face cannot be split
-  * across two different old owners. */
- sourceFaces(samples:TerritoryAtlas['samples'],occupied:ReadonlySet<number>){
-  const boxes=new Map<number,Bounds>();
-  let west=Infinity,east=-Infinity;
-  for(const face of occupied){
-   const bounds:Bounds=[Infinity,Infinity,-Infinity,-Infinity];
-   for(const arc of this.atlas.faces[face]){
-    const b=this.arcBounds[Math.abs(arc)-1];
-    bounds[0]=Math.min(bounds[0],b[0]);bounds[1]=Math.min(bounds[1],b[1]);
-    bounds[2]=Math.max(bounds[2],b[2]);bounds[3]=Math.max(bounds[3],b[3]);
-   }
-   boxes.set(face,bounds);
-   west=Math.min(west,bounds[0]);east=Math.max(east,bounds[2]);
-  }
-  const result=new Int32Array(samples.length).fill(-1);
-  if(!boxes.size)return result;
-  const count=Math.min(128,Math.ceil(Math.sqrt(boxes.size)));
-  const bands=Array.from({length:count},()=>[] as number[]);
-  const band=(x:number)=>Math.min(count-1,Math.floor((x-west)/(east-west)*count));
-  for(const [face,[x0,,x1]] of boxes)for(let i=band(x0);i<=band(x1);i++)bands[i].push(face);
-  for(const [id,[x,y]] of samples.entries()){
-   if(x<west||x>east)continue;
-   for(const face of bands[band(x)]){
-    const [x0,y0,x1,y1]=boxes.get(face)!;
-    if(x<x0||x>x1||y<y0||y>y1)continue;
-    const point:Point=[x,y];
-    let inside=false;
-    for(const signed of this.atlas.faces[face]){
-     const arc=Math.abs(signed)-1,bounds=this.arcBounds[arc];
-     if(y>=bounds[1]&&y<bounds[3]&&x<bounds[2]&&contains(this.atlas.arcs[arc],point))inside=!inside;
-    }
-    if(inside){result[id]=face;break;}
-   }
-  }
-  return result;
- }
  boundary(faces:Iterable<number>){
   const result:Boundary=new Set();
   for(const face of faces)for(const arc of this.atlas.faces[face])toggle(result,arc);
@@ -202,58 +164,12 @@ export class TerritoryOwners {
  private owners=new Map<string,Territory>();
  private sharedFaces=new Set<number>();
  constructor(readonly topology:TerritoryTopology,labels:Record<string,string>){
-  this.initialize(labels);
- }
- private initialize(labels:Record<string,string>,memberships?:ReadonlyMap<string,Set<number>>){
   const seen=new Set<number>();
-  for(const owner of this.owners.values())for(const parcel of owner.parcels)for(const face of parcel)seen.add(face);
   for(const [id,key] of Object.entries(labels)){
-   const previous=memberships?.get(id);
-   const faces=previous??new Set(this.topology.atlas.members[key]);
+   const faces=new Set(this.topology.atlas.members[key]);
    for(const f of faces){if(seen.has(f))this.sharedFaces.add(f);else seen.add(f);}
-   this.owners.set(id,{parcels:[faces],size:faces.size,
-    edges:previous?this.topology.boundary(faces):new Set(this.topology.mask(key)),
-    ...(!previous?{initialKey:key}:{})});
+   this.owners.set(id,{parcels:[faces],size:faces.size,edges:new Set(this.topology.mask(key)),initialKey:key});
   }
- }
- /** Reuse unchanged owners and clone just the owners the next event modifies. */
- fork(labels:Record<string,string>,changed:ReadonlySet<string>){
-  const copy=new TerritoryOwners(this.topology,{});
-  copy.owners=new Map(this.owners);
-  copy.sharedFaces=this.sharedFaces;
-  const added=Object.fromEntries(Object.entries(labels).filter(([id])=>!copy.owners.has(id)));
-  if(Object.keys(added).length){
-   copy.sharedFaces=new Set(this.sharedFaces);
-   copy.initialize(added);
-  }
-  for(const [id,owner] of copy.owners){
-   if(!changed.has(id))continue;
-   copy.owners.set(id,{...owner,parcels:owner.parcels.map(faces=>new Set(faces)),edges:new Set(owner.edges)});
-  }
-  return copy;
- }
- rebase(topology:TerritoryTopology,labels:Record<string,string>){
-  const copy=new TerritoryOwners(topology,{}),ownersByFace=new Map<number,Set<number>[]>(),memberships=new Map<string,Set<number>>();
-  for(const [id,owner] of this.owners){
-   const newFaces=new Set<number>();
-   memberships.set(id,newFaces);
-   for(const parcel of owner.parcels)for(const face of parcel){
-    let destinations=ownersByFace.get(face);
-    if(!destinations)ownersByFace.set(face,destinations=[]);
-    destinations.push(newFaces);
-   }
-  }
-  const oldFaces=this.topology.sourceFaces(topology.atlas.samples,new Set(ownersByFace.keys()));
-  for(const [face,source] of oldFaces.entries()){
-   const destinations=ownersByFace.get(source);
-   if(destinations)for(const faces of destinations)faces.add(face);
-  }
-  copy.initialize(labels,memberships);
-  for(const [id,owner] of this.owners){
-   const next=copy.owners.get(id);
-   if(next){next.polys=owner.polys;next.initialKey=owner.initialKey;}
-  }
-  return copy;
  }
  private country(id:string){
   let owner=this.owners.get(id);

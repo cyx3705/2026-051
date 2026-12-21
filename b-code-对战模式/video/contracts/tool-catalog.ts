@@ -50,7 +50,7 @@ export const battleToolCatalog: Record<keyof typeof battleToolGroups, {tab:strin
   ['county','按县','以县为单位选择割让地块。'],
   ['parcel','割让 / 改派 / 撤销','右键可割让地块，选择受让国或取消已有割让。',true],
   ['split','分县','先按县右键选中目标县，再指定两个边界点和划走一侧的内部点。',true],
-  ['enclaves','吞并飞地','预览将飞地并入受让方的结果。'],
+  ['enclaves','划入飞地','按手动选取的正式省县点预览移交，不自动推断飞地。'],
   ['annex','预览整国吞并','指定割让方和敌对阵营的接收国，预览国界。',true],
   ['clear','清空选地','清除草案里的地块选择。'],
   ['copy','复制草案链接','复制指向当前仲裁草案的链接。'],

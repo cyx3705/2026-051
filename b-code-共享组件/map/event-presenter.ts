@@ -57,7 +57,9 @@ export function presentEvent<T extends WorldCaption>(
  };
  if(cue.style==='symbol')return draw(origin.x,origin.y,cue.radius);
  const pose=solveEventWorldPose(cue.caption,cue.layout);
- if(!pose||!ctx)return;
+ if(!pose)return;
+ // Warm viewport-clamped pose cache even when ctx is null so parallel export lanes agree.
  const fit=keepEventCaptionInView(cue.caption,pose,cue.layout,viewport);
+ if(!ctx)return;
  drawEventCaption(ctx,fit,origin,camera,view,w,h,alpha,cue.side,accent,draw);
 }

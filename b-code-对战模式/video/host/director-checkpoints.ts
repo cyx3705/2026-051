@@ -1,9 +1,11 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {existsSync} from 'node:fs';
+import {createWriteStream,existsSync} from 'node:fs';
 import {mkdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
-import {gzip,gunzip} from 'node:zlib';
+import {pipeline} from 'node:stream/promises';
+import {createGzip,gzip,gunzip} from 'node:zlib';
+import {openTransfer} from '../../../b-code-共享组件/server/video/transfer.js';
 import type {BattleOrderEntry,BattleScript} from '../contracts/battle-script.js';
 import {accumulateSettlementBorders,eventDuration,semanticSettlement} from '../contracts/battle-script.js';
 import type {Settlement} from '../contracts/settlement.js';
@@ -33,10 +35,40 @@ interface CheckpointIndexFile {
 
 const MAX_CHECKPOINT_ENTRIES=48;
 const MAX_CHECKPOINT_BYTES=768*1024*1024;
-const EPOCH_GRID_VERSION=16;
+// The browser sends a fixed-length Blob. Bound the raw restore allocation
+// separately from the compressed checkpoint directory budget.
+const MAX_GRID_PACKET_BYTES=1024*1024*1024;
+type UploadGrid=(url:string)=>Promise<boolean>;
+
+async function receiveGrid(tmp:string,upload:UploadGrid){
+ let pending:Promise<void>|undefined,bytes=0;
+ const stream=await openTransfer(async(req,res)=>{
+  if(req.method!=='POST'){res.writeHead(405).end();return;}
+  if(pending){res.writeHead(409).end();return;}
+  const size=Number(req.headers['content-length']);
+  if(!Number.isSafeInteger(size)||size<4){res.writeHead(400).end();return;}
+  if(size>MAX_GRID_PACKET_BYTES){res.writeHead(413).end();return;}
+  const output=createWriteStream(tmp,{flags:'wx'});
+  pending=pipeline(req,createGzip({level:1}),output);
+  await pending;
+  if(output.bytesWritten>MAX_CHECKPOINT_BYTES){res.writeHead(413).end();return;}
+  bytes=output.bytesWritten;
+  res.writeHead(204).end();
+ });
+ try{
+  if(!await upload(stream.url))return 0;
+  if(!bytes)throw Error('Incomplete director checkpoint upload');
+  return bytes;
+ }finally{
+  stream.close();
+  await pending?.catch(()=>{});
+ }
+}
+const EPOCH_GRID_VERSION=17;
 function compatibleGrid(entry:DirectorCheckpointEntry){
- // Spatial control checkpoints preserve classifications and timer order.
- return entry.epochGridVersion===EPOCH_GRID_VERSION;
+ // Earlier post-transition entries could contain the previous solver grid.
+ return entry.epochGridVersion===EPOCH_GRID_VERSION||
+  (entry.epochGridVersion===16&&entry.epochIndex===0);
 }
 
 function sha256Hex(data:string|Buffer,len=24):string{
@@ -91,7 +123,7 @@ function summarizeSettlementForHash(s?:Settlement){
   time:s.time,
   pair:s.pair,
   factions:s.factions??null,
-  annex:s.annex??null,
+  annex:s.annex??null,...(s.pointTransfer?{pointTransfer:s.pointTransfer}:{}),
   claims:s.claims.map(c=>({region:c.region,point:c.point,level:c.level,geometry:c.geometry,from:c.from,to:c.to,cut:c.cut??null})),
   borderCounts:s.borders.map(b=>b.length),
   countryBorderKeys:s.countryBorders?Object.keys(s.countryBorders).sort():[]
@@ -201,7 +233,9 @@ const compress=promisify(gzip),decompress=promisify(gunzip);
 // clock and chronicles, and preserve the active transition and all future animation geometry.
 export function compactResumeScript(script:BattleScript,time:number):BattleScript{
  const sorted=[...script.transitions??[]].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
- const completed=sorted.filter(tr=>tr.settlement&&tr.time+tr.duration<=time+1e-6);
+ // Preserve the source projection immediately before the first symbolic transfer.
+ const first=sorted.findIndex(tr=>tr.settlement?.pointTransfer);
+ const completed=(first<0?sorted:sorted.slice(0,first)).filter(tr=>tr.settlement&&tr.time+tr.duration<=time+1e-6);
  const latest=completed.at(-1);
  if(!latest)return script;
  const borders:NonNullable<Settlement['countryBorders']>={};
@@ -210,7 +244,11 @@ export function compactResumeScript(script:BattleScript,time:number):BattleScrip
  const compact:BattleScript={...script,transitions:sorted.map(tr=>{
   if(!finished.has(tr))return tr;
   const s=tr.settlement!;
-  return {...tr,settlement:{...s,borders:[[],[]],countryBorders:tr===latest?borders:{},
+  // The compiler walks earlier epochs even with a saved final grid. A
+  // breakaway has no native country entry until its creation is replayed.
+  const introduced=[tr.split?.id,tr.splitRemain?.id,tr.merge?.id].filter((id):id is string=>!!id);
+  const created=Object.fromEntries(introduced.flatMap(id=>s.countryBorders?.[id]?[ [id,s.countryBorders[id]] ]:[]));
+  return {...tr,settlement:{...s,borders:[[],[]],countryBorders:tr===latest?borders:created,
    sequence:s.sequence?{...s.sequence,shapes:{}}:undefined}};
  })};
  const settlement=compact.settlement;
@@ -259,10 +297,10 @@ export class DirectorCheckpointStore {
  private async readPayload(entry:DirectorCheckpointEntry){
   const data=await readFile(join(this.dir,entry.file));
   if(data.length!==entry.bytes)throw Error('Incomplete director checkpoint');
-  return entry.compression==='gzip'?decompress(data):data;
+  return entry.compression==='gzip'?decompress(data,{maxOutputLength:MAX_GRID_PACKET_BYTES}):data;
  }
 
- async save(script:BattleScript,epochIndex:number,time:number,payload:Buffer,directorGrid=false):Promise<DirectorCheckpointEntry>{
+ async save(script:BattleScript,epochIndex:number,time:number,upload:UploadGrid,directorGrid=false):Promise<DirectorCheckpointEntry|undefined>{
   await mkdir(this.dir,{recursive:true});
   const baseKey=computeScriptBaseKey(script);
   const prefixHash=computeScriptPrefixHash(script,time);
@@ -287,9 +325,14 @@ export class DirectorCheckpointStore {
   const file=`${id}.ckpt.gz`;
   const abs=join(this.dir,file);
   const tmp=abs+'.tmp';
-  const packed=await compress(payload,{level:1});
-  await writeFile(tmp,packed);
-  await rename(tmp,abs);
+  let bytes:number;
+  try{
+   bytes=await receiveGrid(tmp,upload);
+   if(!bytes)return;
+   await rename(tmp,abs);
+  }finally{
+   await rm(tmp,{force:true});
+  }
 
   const entry:DirectorCheckpointEntry={
    id,
@@ -301,7 +344,7 @@ export class DirectorCheckpointStore {
    epochGridVersion:EPOCH_GRID_VERSION,
    time,
    file,
-   bytes:packed.byteLength,
+   bytes,
    compression:'gzip',
    createdAt:Date.now()
   };

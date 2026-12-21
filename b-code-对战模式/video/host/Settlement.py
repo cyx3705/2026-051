@@ -3,13 +3,11 @@ import hashlib
 import json
 import math
 import os
-import struct
 import sys
 
 # Limit BLAS thread pools before importing NumPy/SciPy to avoid virtual memory commit failure on Windows hosts.
 os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 os.environ.setdefault('OMP_NUM_THREADS', '1')
-from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 from urllib.request import urlopen
@@ -17,15 +15,16 @@ from urllib.error import HTTPError
 
 import numpy as np
 import shapely as sh
-from shapely.geometry import Polygon, Point, LineString, shape
-from shapely.geometry.base import BaseGeometry
+from shapely.geometry import Polygon, Point, LineString
 from shapely.ops import split, nearest_points
 
 CORE_ROOT = Path(os.environ.get('NOMOS_CORE_DIR') or Path(__file__).resolve().parents[4] / '2026-052-NomosCore')
 sys.path.insert(0, str(CORE_ROOT / 'b-code-图引擎' / 'scripts'))
-from administrative_footprints import FrozenFootprintRaster, pick_footprint
+sys.path.insert(0, str(CORE_ROOT / 'b-算子库' / '06-拓扑算子'))
+from point_projection import project_point_units
+from settlement_points import PointFields, PointLedger
 
-from nomos_fields import FieldPath
+from nomos_fields import FieldPath, cache
 from river_segments import river_segments
 R = 6378137.0
 
@@ -37,87 +36,25 @@ def polygons(g):
 
 
 def clean(g):
-    return sh.union_all(polygons(sh.make_valid(g)))
+    return multipart(polygons(sh.make_valid(g)))
 
 
-def _safe_union_all(geoms):
-    try:
-        return clean(sh.union_all(geoms))
-    except sh.GEOSException:
-        return clean(sh.union_all([sh.make_valid(g) for g in geoms], grid_size=1.0))
+def multipart(parts):
+    parts = list(parts)
+    return parts[0] if len(parts)==1 else sh.multipolygons(parts) if parts else Polygon()
 
 
-def _safe_difference(a, b):
-    try:
-        return clean(a.difference(b))
-    except sh.GEOSException:
-        return clean(sh.difference(sh.make_valid(a), sh.make_valid(b), grid_size=1.0))
+def artwork_geometry(coords):
+    return multipart(Polygon(p[0],p[1:]) for p in coords if p)
 
 
-def _safe_intersection(a, b):
-    try:
-        return clean(a.intersection(b))
-    except sh.GEOSException:
-        return clean(sh.intersection(sh.make_valid(a), sh.make_valid(b), grid_size=1.0))
-
-
-def _ground_area_km2(geom):
-    cy = 0.5 * (geom.bounds[1] + geom.bounds[3])
-    lat = 2.0 * math.atan(math.exp(cy / 6378137.0)) - math.pi * 0.5
-    c = math.cos(lat)
-    return geom.area * (c * c) / 1e6
-
-
-def _attach_coastal_islets(owner_geom, ceded_by_recipient, max_ground_km2=8500.0, max_ground_dist_m=160000.0):
-    """Attach small coastal islands (including island chains) adjacent to ceded mainland directly to that recipient."""
-    all_ceded = [g for geoms in ceded_by_recipient.values() for g in geoms if not g.is_empty]
-    if not all_ceded:
-        return {}
-    sub = clean(_safe_union_all(all_ceded))
-    sh.prepare(sub)
-    remaining, cut_remainders = [], []
-    for part in polygons(owner_geom):
-        # A cut can leave a small mainland fragment. Only whole source components can follow the coast.
-        if sub.intersects(part) and sub.relate_pattern(part, 'T********'):
-            cut_remainders.extend(polygons(_safe_difference(part, sub)))
-        else:
-            remaining.append(part)
-    if not remaining:
-        return {}
-    rec_geoms = {rec: list(geoms) for rec, geoms in ceded_by_recipient.items()}
-    attached = {}
-    changed = True
-    while changed and remaining:
-        changed = False
-        next_remaining = []
-        for p in remaining:
-            if _ground_area_km2(p) > max_ground_km2:
-                next_remaining.append(p)
-                continue
-            cy = 0.5 * (p.bounds[1] + p.bounds[3])
-            lat = 2.0 * math.atan(math.exp(cy / 6378137.0)) - math.pi * 0.5
-            max_merc_dist = max_ground_dist_m / max(0.2, math.cos(lat))
-            best_rec = None
-            best_ceded_dist = max_merc_dist
-            for rec, geoms in rec_geoms.items():
-                for g in geoms:
-                    d = p.distance(g)
-                    if d < best_ceded_dist:
-                        best_ceded_dist = d
-                        best_rec = rec
-            if best_rec is None:
-                next_remaining.append(p)
-                continue
-            min_keep_dist = min((p.distance(q) for q in chain(cut_remainders, remaining)
-                                 if q is not p and q.area > p.area * 2.0), default=float('inf'))
-            if best_ceded_dist < min_keep_dist:
-                attached.setdefault(best_rec, []).append(p)
-                rec_geoms.setdefault(best_rec, []).append(p)
-                changed = True
-            else:
-                next_remaining.append(p)
-        remaining = next_remaining
-    return attached
+def project_ledger(ledger, assignments, countries, fragments=None):
+    def parts(key):
+        if key in ledger.shapes:
+            return ledger.shapes[key]
+        return ledger.fields.parts(key, CORE_ROOT)
+    return project_point_units(ledger.fields.children, ledger.owners, assignments,
+                               parts, countries, fragments)
 
 
 def display_rings(g):
@@ -143,89 +80,6 @@ def display_lines(g):
 
 def project(x, y):
     return R*np.radians(x), R*np.arcsinh(np.tan(np.radians(np.clip(y, -85.05113, 85.05113))))
-
-
-def _build_country_index(country):
-    parts = polygons(country)
-    if not parts:
-        return None
-    return parts, sh.STRtree(parts)
-
-
-def _dissolve_touching(kept, added):
-    """Union polygons touching newly added regions so shared national seams vanish while distant islands stay fast."""
-    if not added:
-        return _country_from_polys(kept)
-    boxes = [p.bounds for p in added]
-    touching, untouched = [], []
-    for p in kept:
-        px0, py0, px1, py1 = p.bounds
-        if any(not (px1 < bx0 - 50.0 or px0 > bx1 + 50.0 or py1 < by0 - 50.0 or py0 > by1 + 50.0) for bx0, by0, bx1, by1 in boxes):
-            touching.append(clean(p) if not p.is_valid else p)
-        else:
-            untouched.append(p)
-    merged_local = polygons(clean(sh.union_all(touching + [clean(a) if not a.is_valid else a for a in added])))
-    combined = untouched + merged_local
-    return sh.multipolygons(combined) if len(combined) > 1 else (combined[0] if combined else Polygon())
-
-
-def _country_from_polys(polys):
-    valid = []
-    for p in polys:
-        if p.is_empty:
-            continue
-        if p.is_valid:
-            valid.append(p)
-        else:
-            valid.extend(polygons(sh.make_valid(p)))
-    if not valid:
-        return Polygon()
-    if len(valid) == 1:
-        return valid[0]
-    if len(valid) > 400:
-        return sh.multipolygons(valid)
-    mp = sh.multipolygons(valid)
-    return mp if mp.is_valid else clean(sh.union_all(valid))
-
-
-def survey_tolerance(south, north):
-    half_step = R*math.radians(.000005)
-    return math.hypot(.5+half_step, .5+half_step*math.cosh(max(abs(south),abs(north))/R))+.02
-
-
-def fit_to_country(geom, country, outline, index=None, local=False):
-    """Reconcile metre-quantized, five-decimal GeoJSON with the projected country footprint."""
-    if geom.is_empty:
-        return geom
-    west, south, east, north = geom.bounds
-    tolerance = survey_tolerance(south, north)
-    rx0, ry0, rx1, ry1 = west-2*tolerance, south-2*tolerance, east+2*tolerance, north+2*tolerance
-    if index is not None:
-        parts, tree = index
-        window = sh.box(rx0, ry0, rx1, ry1)
-        hits = tree.query(window)
-        if not len(hits):
-            return Polygon()
-        hit_parts = [parts[int(idx)] for idx in hits]
-        if len(hit_parts) == 1:
-            sh.prepare(hit_parts[0])
-            if sh.covers(hit_parts[0], window):
-                return geom
-        if local:
-            clipped = [sh.clip_by_rect(part, rx0, ry0, rx1, ry1) for part in hit_parts]
-            local_country = sh.union_all([g if g.is_valid else clean(g) for g in clipped])
-            if local_country.is_empty:
-                return Polygon()
-        else:
-            local_country = hit_parts[0] if len(hit_parts) == 1 else sh.union_all(hit_parts)
-        nearby = sh.clip_by_rect(local_country.boundary, rx0, ry0, rx1, ry1)
-        if not nearby.is_empty:
-            geom = clean(sh.snap(geom, nearby, tolerance))
-        return geom if local_country.covers(geom) else clean(geom.intersection(local_country))
-    nearby = sh.clip_by_rect(outline, rx0, ry0, rx1, ry1)
-    if not nearby.is_empty:
-        geom = clean(sh.snap(geom,nearby,tolerance))
-    return geom if country.covers(geom) else clean(geom.intersection(country))
 
 
 def bend_offsets(path, normals, arc, controls, clearance, rng, sample_cost):
@@ -447,7 +301,7 @@ def cut_county(geom, cut, evidence):
                 side0.append(r)
             else:
                 side1.append(r)
-        g0, g1 = clean(sh.union_all(side0)), clean(sh.union_all(side1))
+        g0, g1 = multipart(side0), multipart(side1)
         if g0.is_valid and g1.is_valid and g0.area > 0 and g1.area > 0 and (g0.area + g1.area) >= poly.area * .98:
             if line.distance(marker) < .01:
                 raise ValueError('归属点落在拟定分界线上')
@@ -474,142 +328,6 @@ def poly_to_coords(geom):
     return [list(sh.geometry.mapping(p)['coordinates']) for p in polygons(geom)]
 
 
-def coords_to_geom(polys_coords):
-    built = []
-    for coords in polys_coords or []:
-        if not coords:
-            continue
-        built.append(clean(Polygon(coords[0], coords[1:])))
-    return clean(sh.union_all(built)) if built else Polygon()
-
-
-def _raw_coords_bbox(geom_dict):
-    coords = geom_dict.get('coordinates')
-    if not coords:
-        return None
-    polys = [coords] if geom_dict['type'] == 'Polygon' else coords
-    bounds = []
-    for poly in polys:
-        for ring in poly:
-            if not ring:
-                continue
-            xs, ys = np.asarray(ring)[:, :2].T
-            bounds.append((xs.min(), ys.min(), xs.max(), ys.max()))
-    if bounds:
-        xs, ys, xe, ye = zip(*bounds)
-        return min(xs), min(ys), max(xe), max(ye)
-
-
-def _world_bounds(bounds):
-    west, south, east, north = bounds
-    x0, y0 = project(west, south)
-    x1, y1 = project(east, north)
-    return x0, y0, x1, y1
-
-
-@dataclass(eq=False, slots=True)
-class RegionSource:
-    geometry: dict
-    name: str | None
-    geographic_bounds: tuple[float, float, float, float]
-    _bounds: tuple[float, float, float, float] | None = None
-
-    @property
-    def bounds(self):
-        if self._bounds is None:
-            self._bounds = _world_bounds(self.geographic_bounds)
-        return self._bounds
-
-
-@dataclass(slots=True)
-class FrozenRegion:
-    geom: BaseGeometry
-    footprint: BaseGeometry | None = None
-    candidate: dict | None = None
-
-
-class FrontlineWindow:
-    """Sampled zero crossings, indexed with a 180 km local ground-distance radius."""
-
-    def __init__(self, coordinates):
-        xy = np.asarray(coordinates, dtype=float).reshape((-1, 2))
-        self.points = sh.points(xy)
-        x, y = xy.T
-        self.radius = 180000. * np.cosh(y / R)
-        self.tree = sh.STRtree(sh.box(x-self.radius, y-self.radius, x+self.radius, y+self.radius))
-
-    def intersects_bounds(self, bounds):
-        return bool(len(self.tree.query(sh.box(*bounds))))
-
-    def near(self, geom):
-        ids = self.tree.query(sh.box(*geom.bounds))
-        return bool(np.any(sh.dwithin(self.points[ids], geom, self.radius[ids])))
-
-
-def _mercator_bounds_to_lonlat(bx0, by0, bx1, by1, pad_deg=0.15):
-    lon0 = math.degrees(bx0 / R) - pad_deg
-    lon1 = math.degrees(bx1 / R) + pad_deg
-    lat0 = math.degrees(2.0 * math.atan(math.exp(by0 / R)) - math.pi * 0.5) - pad_deg
-    lat1 = math.degrees(2.0 * math.atan(math.exp(by1 / R)) - math.pi * 0.5) + pad_deg
-    return lon0, max(-85.05, lat0), lon1, min(85.05, lat1)
-
-
-def punch_nested_enclaves(geoms):
-    """Subtract strictly smaller contained enclave polygons from outer polygons so sibling regions never overlap."""
-    geoms = list(geoms)
-    if len(geoms) < 2:
-        return geoms
-    tree = sh.STRtree(geoms)
-    areas = [float(g.area) for g in geoms]
-    result = []
-    for i, gi in enumerate(geoms):
-        ai = areas[i]
-        if gi.is_empty or ai <= 0:
-            result.append(gi)
-            continue
-        inners = []
-        for ji in tree.query(gi):
-            j = int(ji)
-            if j == i:
-                continue
-            aj = areas[j]
-            if aj <= 0 or aj >= ai * 0.98:
-                continue
-            gj = geoms[j]
-            inter = gi.intersection(gj).area
-            if inter >= aj * 0.90:
-                inners.append(gj)
-        if inners:
-            punched = clean(gi.difference(sh.union_all(inners)))
-            result.append(punched)
-        else:
-            result.append(gi)
-    return result
-
-
-def modern_polity_points(root, codes):
-    """Match the snapshot used by the modern point-unit atlas, not the simulation clock."""
-    field = root/'政权归属场'
-    meta = json.loads((field/'points.json').read_bytes())
-    if (meta['encoding'], meta['crs'], meta['interval']) != ('f64x2-u32-i32x2-le', 'EPSG:3857', '[start,end)'):
-        raise ValueError('政权归属点格式不支持')
-    points = np.frombuffer((field/'points.bin').read_bytes(),
-                           [('xy','<f8',2), ('owner','<u4'), ('start','<i4'), ('end','<i4')])
-    if len(points) != meta['count']:
-        raise ValueError('政权归属点数量不符')
-    day = meta['coverage'][1] - 1
-    live = points[(points['start'] <= day) & (day < points['end'])]
-    iso_names = meta['codes']
-    ids = {p['id']:p['pointId'] for p in meta['polities']}
-    result = {}
-    for owner, code in codes.items():
-        name = iso_names.get(code, owner)
-        if name not in ids:
-            raise ValueError('缺少政权归属记录: '+name)
-        result[owner] = live['xy'][live['owner'] == ids[name]]
-    return result
-
-
 class Arbitration:
     def __init__(self, initial, origin):
         self.origin = origin
@@ -622,15 +340,11 @@ class Arbitration:
             self.factions = {'red': [pair[0]], 'blue': [pair[1]]}
         self.pair = [self.factions['red'][0], self.factions['blue'][0]]
         self.time = initial['time']
-        self.occupation = FrozenFootprintRaster(initial.get('occupation'))
         self.subject = initial.get('subject')
         self.targeted = bool(initial.get('exitReason')) or self.mode == 'switch'
-        self.source_indexes = {}
-        self.fitted_regions = {}
-        self.county_catalogs = {}
         self.from_side = initial.get('fromSide')
         self.to_side = initial.get('toSide')
-        self.frontline = FrontlineWindow(initial['frontline']) if 'frontline' in initial else None
+        self.local_draft = 'frontline' in initial
         if self.mode == 'switch':
             if self.from_side not in ('red', 'blue') or not self.subject or self.subject not in self.factions[self.from_side]:
                 raise ValueError('阵营转换必须指定有效的参战国及其所属阵营')
@@ -654,538 +368,127 @@ class Arbitration:
         self.all_countries = list(self.factions['red']) + list(self.factions['blue'])
 
         self.base_borders = initial.get('baseBorders') or {}
-        base_borders = self.base_borders
-        # Explicit edits can move a parcel away from its original point owner.
-        self.seeds = None
-        self.seed_owners = {}
-        if not base_borders and not initial.get('statusQuoOnly'):
-            root = FieldPath(os.environ.get('NOMOS_DATA_DIR') or CORE_ROOT/'b-Data')
-            self.seeds = modern_polity_points(root, {c:self.codes[c] for c in self.all_countries})
-            self.seed_owners = {tuple(xy):c for c, points in self.seeds.items() for xy in points}
-        self.countries_by_id = {}
-        self.country_parts = {}
-        self.country_indices = {}
-        self.contact_parts = {}
-        self.home_coords = {}
-        for cid in self.all_countries:
-            if cid in base_borders and base_borders[cid]:
-                country = _country_from_polys([Polygon(rings[0], rings[1:]) for rings in base_borders[cid]]) \
-                    if self.frontline is not None else coords_to_geom(base_borders[cid])
-            else:
-                iso = self.codes.get(cid)
-                if not iso:
-                    raise ValueError(f'缺少国家 {cid} 的行政区代码')
-                fp = self.get('/_engine/regions/footprint/' + iso)
-                country = _country_from_polys([Polygon(fp['rings'][c['first']], fp['rings'][c['first']+1:c['first']+c['count']]) for c in fp['components']])
-            sh.prepare(country)
-            self.countries_by_id[cid] = country
-            index = self.country_indices[cid] = _build_country_index(country)
-            self.country_parts[cid] = index[0] if index else []
-            self.home_coords[cid] = poly_to_coords(country)
-
+        self.rendered_claims = {}
+        self.rendered_countries = {}
+        self.point_exit = bool(self.targeted and initial.get('exitReason') and self.mode == 'switch')
+        self.recipients = (list(self.factions['blue' if self.from_side == 'red' else 'red'])
+                           if self.mode == 'switch' else [])
         self.catalog = []
-        self.catalog_parcels = {}
-        self.raw_features_cache = {}
-
-        load_cids = [self.subject] if (self.targeted and not base_borders and self.subject) else self.all_countries
-        codes = dict.fromkeys(self.codes.get(cid) for cid in load_cids)
-        if base_borders:
-            codes.update(dict.fromkeys((initial.get('territoryCodes') or {}).values()))
-        self.source_isos = [iso for iso in codes if iso]
-        candidate_codes = set(initial.get('candidateCodes', self.source_isos))
-        if self.frontline is not None and not len(self.frontline.points) and self.occupation.extent is None:
-            candidate_codes.clear()
-
-        self.recipients = (
-            list(self.factions['blue' if self.from_side == 'red' else 'red'])
-            if self.mode == 'switch'
-            else []
-        )
-        for owner in self.all_countries:
-            if initial.get('statusQuoOnly') or (self.targeted and owner != self.subject):
-                continue
-            if self.seeds is not None:
-                iso = self.codes[owner]
-                if iso in candidate_codes:
-                    self._point_candidates(owner, iso)
-                continue
-            country = self.countries_by_id[owner]
-            if country.is_empty or self.frontline is not None and not self._local_bounds(country.bounds):
-                continue
-            for iso in self._owner_sources(owner):
-                if iso not in candidate_codes:
-                    continue
-                level = 1 if self._fetch_region_features(iso, 1) else 2
-                for feature in self._raw_features(iso, level, country.bounds):
-                    if self.frontline is not None and not self._local_bounds(feature.bounds):
-                        continue
-                    geom = self._fitted_region(owner, feature).geom
-                    if geom.area > 1 and self._local_geometry(geom, self.country_side[owner]):
-                        row = self._candidate(owner, level, feature, geom, iso)
-                        self.catalog.append(row)
-                        self.catalog_parcels[owner, iso, level, geom] = (row, feature)
-
-    def _point_candidates(self, owner, iso):
-        # A point can survive even when the float display polygon has collapsed.
-        # Until a spatial operation needs its parcel, its extent is the point itself.
-        for xy in self.seeds[owner]:
-            x, y = xy.tolist()
-            row = {'point': [x, y], 'bounds': [x, y, x, y], 'name': '省', 'level': 1,
-                   'sourceCountry': iso, 'from': owner}
-            if self.frontline is not None or self.occupation.extent is not None:
-                parcel = self._province_at(Point(x, y), owner)
-                if parcel is not None:
-                    detail, geom, _, _ = parcel
-                    if not self._local_geometry(geom, self.country_side[owner]):
-                        continue
-                    row = {**detail, 'point': [x, y]}
-                elif self.frontline is not None and not self._local_bounds(row['bounds']):
-                    continue
-            self.catalog.append(row)
-
-    def _local_bounds(self, bounds):
-        return self.frontline.intersects_bounds(bounds) or self.occupation.intersects_bounds(bounds)
-
-    def _local_geometry(self, geom, side=None):
-        if self.frontline is None or self.frontline.near(geom):
-            return True
-        if side is not None:
-            return self.occupation.marks(geom, side)
-        return self.occupation.marks(geom, 0) or self.occupation.marks(geom, 1)
-
-    def _fetch_region_features(self, iso, level):
-        ck = (iso, level)
-        if ck not in self.raw_features_cache:
-            try:
-                self.raw_features_cache[ck] = self.get(f'/_engine/regions/polygons/{iso}/{level}')['features']
-            except HTTPError as err:
-                if err.code == 404:
-                    self.raw_features_cache[ck] = []
-                else:
-                    raise
-        return self.raw_features_cache[ck]
-
-    def _tag_borders(self, candidate, geom):
-        owner_side = self.country_side[candidate['from']]
-        # Optional contact metadata never decides ownership.
-        opponents = self.factions['blue' if owner_side == 0 else 'red']
-        recipients = []
-        x0, y0, x1, y1 = geom.bounds
-        bounds = (x0-1550., y0-1550., x1+1550., y1+1550.)
-        box = sh.box(*bounds)
-        for opp in opponents:
-            if not self.country_indices[opp]:
-                continue
-            parts, tree = self.country_indices[opp]
-            for idx in tree.query(box):
-                key = (opp, int(idx))
-                if key not in self.contact_parts:
-                    self.contact_parts[key] = sh.simplify(parts[idx], 50., preserve_topology=True)
-                local = sh.clip_by_rect(self.contact_parts[key], *bounds)
-                if sh.dwithin(local, geom, 1450.) or (sh.dwithin(local, geom, 1550.) and sh.dwithin(parts[idx], geom, 1500.)):
-                    recipients.append(opp)
-                    break
-        candidate['bordersRecipients'] = recipients
-        candidate['bordersRecipient'] = bool(recipients)
-
-    def _owner_sources(self, owner):
-        return self.source_isos if self.base_borders else [self.codes[owner]]
-
-    def _raw_features(self, iso, level, bounds, pad=0.15):
-        key = (iso, level)
-        if key not in self.source_indexes:
-            boxes, features = [], []
-            for feature in self._fetch_region_features(iso, level):
-                geometry = feature.get('geometry')
-                bbox = _raw_coords_bbox(geometry) if geometry else None
-                if bbox:
-                    boxes.append(sh.box(*bbox))
-                    name = (feature.get('properties') or {}).get('name')
-                    features.append(RegionSource(geometry, name, bbox))
-            self.source_indexes[key] = sh.STRtree(boxes), features
-        tree, features = self.source_indexes[key]
-        window = sh.box(*_mercator_bounds_to_lonlat(*bounds, pad_deg=pad))
-        return (features[i] for i in tree.query(window))
-
-    @staticmethod
-    def _fit_feature(feature, boundary, index, local=False):
-        geom = sh.transform(shape(feature.geometry), project, interleaved=False)
-        geom = geom if geom.is_valid else clean(geom)
-        return fit_to_country(geom, boundary, boundary.boundary if index is None else None, index, local)
-
-    def _fitted_region(self, owner, feature):
-        # Every draft owns a fixed set of national boundaries. A source can
-        # be fitted differently to each owner after a past territorial change.
-        key = owner, feature
-        if key not in self.fitted_regions:
-            if len(self.fitted_regions) >= 512:
-                self.fitted_regions.pop(next(iter(self.fitted_regions)))
-            if self.seeds is not None:
-                geom = sh.transform(shape(feature.geometry), project, interleaved=False)
-                if not geom.is_valid:
-                    geom = sh.make_valid(geom, method='structure', keep_collapsed=False)
-            else:
-                geom = self._fit_feature(feature, self.countries_by_id[owner],
-                                         self.country_indices[owner], self.frontline is not None)
-            self.fitted_regions[key] = FrozenRegion(geom)
-        return self.fitted_regions[key]
-
-    def _candidate(self, owner, level, feature, geom, source=None):
-        row = {
-            'from': owner, 'level': level, 'name': feature.name or ('省' if level == 1 else '县'),
-            'point': list(geom.representative_point().coords[0]), 'bounds': list(geom.bounds), 'area': geom.area,
-            'occupied': self.occupation.marks(geom, self.country_side[owner], whole=level == 2)
-        }
-        if source:
-            row['sourceCountry'] = source
-        self._tag_borders(row, geom)
-        return row
-
-    def _owners_at(self, point):
-        owner = self.seed_owners.get((point.x, point.y))
-        if owner is not None:
-            if not self.targeted or owner == self.subject:
-                yield owner
+        self.ledger = None
+        if initial.get('statusQuoOnly'):
             return
-        for owner in self.all_countries:
-            if (not self.targeted or owner == self.subject) and self.countries_by_id[owner].covers(point):
-                yield owner
+        fields = PointFields(FieldPath(os.environ.get('NOMOS_DATA_DIR') or CORE_ROOT/'b-Data'))
+        overlay = fields.import_draft(initial, CORE_ROOT)
+        overlay['history'] = initial.get('pointHistory',[])
+        self.ledger = PointLedger(fields,self.factions,self.codes,overlay,self.subject if self.targeted else None)
+        self.projection = self.ledger if not self.targeted else None
+        self.overlay = overlay
+        self.catalog = self.province_review({'claims':self.ledger.imported})
 
-    def _province_at(self, point, owner):
-        found = []
-        for iso in self._owner_sources(owner):
-            level = 1 if self._fetch_region_features(iso, 1) else 2
-            for feature in self._raw_features(iso, level, point.bounds, pad=0.0001):
-                geom = self._fitted_region(owner, feature).geom
-                if geom.area > 1:
-                    found.append((feature.name or '省', geom, iso, level, feature))
-        # Do not move an authored point to a neighbouring parcel to fill a display gap.
-        seed = self.seed_owners.get((point.x, point.y)) == owner
-        nearest = pick_footprint(point, found, 0 if seed else survey_tolerance(point.y, point.y))
-        if nearest is None:
-            return None
-        _, _, iso, level, feature = nearest
-        fitted = self._fitted_region(owner, feature)
-        geom = self._without_enclaves(owner, iso, level, feature, fitted)
-        if fitted.candidate is None:
-            fitted.candidate = self._candidate(owner, level, feature, geom, iso)
-        row = dict(fitted.candidate)
-        if seed:
-            row['point'] = [point.x, point.y]
-        return row, geom, iso, feature
+    def _footprint_parts(self, cid):
+        iso = self.codes.get(cid)
+        if not iso:
+            raise ValueError(f'缺少国家 {cid} 的行政区代码')
+        fp = self.get('/_engine/regions/footprint/' + iso)
+        return [Polygon(fp['rings'][c['first']], fp['rings'][c['first']+1:c['first']+c['count']])
+                for c in fp['components']]
 
-    def _without_enclaves(self, owner, iso, level, feature, fitted):
-        if self.seeds is not None:
-            return fitted.geom
-        # A native outer cycle can still contain a separately registered enclave.
-        if fitted.footprint is None:
-            geom = fitted.geom
-            west, south, east, north = geom.bounds
-            inner = []
-            for other in self._raw_features(iso, level, geom.bounds, pad=0):
-                if other is feature:
-                    continue
-                a, b, c, d = other.bounds
-                if c < west or a > east or d < south or b > north:
-                    continue
-                g = self._fitted_region(owner, other).geom
-                if 1 < g.area < geom.area * .98 and geom.intersection(g).area >= g.area * .90:
-                    inner.append(g)
-            fitted.footprint = clean(geom.difference(sh.union_all(inner))) if inner else geom
-        return fitted.footprint
-
-    def _counties(self, province):
-        row, boundary, iso, source = province
-        owner = row['from']
-        key = owner, source
-        if key in self.county_catalogs:
-            return self.county_catalogs[key]
-        index = _build_country_index(boundary)
-        found = []
-        for src in dict.fromkeys([iso, *self._owner_sources(owner)]):
-            for feature in self._raw_features(src, 2, boundary.bounds):
-                geom = self._fit_feature(feature, boundary, index)
-                if geom.area > 1:
-                    found.append((feature, geom))
-        geoms = punch_nested_enclaves([g for _, g in found])
-        entries = [(feature, geom) for (feature, _), geom in zip(found, geoms) if geom.area > 1]
-        # Compute occupation and frontier metadata only for returned candidates.
-        result = (entries, sh.STRtree([geom for _, geom in entries]), {})
-        if len(self.county_catalogs) >= 12:
-            self.county_catalogs.pop(next(iter(self.county_catalogs)))
-        self.county_catalogs[key] = result
-        return result
-
-    def _county_candidate(self, owner, feature, geom, rows):
-        if feature not in rows:
-            rows[feature] = self._candidate(owner, 2, feature, geom)
-        return dict(rows[feature])
-
-    @staticmethod
-    def _selection_point(selection):
-        if (not isinstance(selection, dict) or selection.get('level') not in (1, 2)
-                or not isinstance(selection.get('point'), list) or len(selection['point']) != 2
-                or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in selection['point'])):
-            raise ValueError('选区需要 EPSG:3857 世界坐标和行政层级（1 或 2）')
-        x, y = selection['point']
-        half_world = math.pi * R
-        if not -half_world <= x <= half_world:
-            x = (x + half_world) % (2 * half_world) - half_world
-        return sh.Point(x, y)
-
-    def _select(self, selection):
-        point = self._selection_point(selection)
-        for owner in self._owners_at(point):
-            province = self._province_at(point, owner)
-            if province is None:
-                continue
-            if selection['level'] == 1 and province[0]['level'] == 1:
-                return province[:2]
-            entries, tree, rows = self._counties(province)
-            hits = tree.query(point, predicate='dwithin', distance=survey_tolerance(point.y, point.y))
-            nearby = [(f.name or '', geom, f) for f, geom in (entries[i] for i in hits)]
-            county = pick_footprint(point, nearby, survey_tolerance(point.y, point.y))
-            if county is not None:
-                _, geom, feature = county
-                return self._county_candidate(owner, feature, geom, rows), geom
-        return None
-
-    @staticmethod
-    def _award_layers(claims):
-        by_owner = {}
-        for claim, geom in claims:
-            by_owner.setdefault(claim['from'], []).append((claim['to'], geom))
-        return {owner: (rows, sh.STRtree([g for _, g in rows])) for owner, rows in by_owner.items()}
-
-    @staticmethod
-    def _awards_in(geom, layer):
-        if layer is None:
-            return []
-        rows, tree = layer
-        by_recipient = {}
-        for i in tree.query(geom, predicate='intersects'):
-            recipient, award = rows[i]
-            area = geom.intersection(award).area
-            if area > 1:
-                by_recipient[recipient] = by_recipient.get(recipient, 0) + area
-        return [{'to': recipient, 'area': area}
-                for recipient, area in sorted(by_recipient.items(), key=lambda item: (-item[1], item[0]))]
+    def _home(self, cid):
+        if cid not in self.base_borders:
+            self.base_borders[cid] = poly_to_coords(multipart(self._footprint_parts(cid)))
+        return self.base_borders[cid]
 
     def province_review(self, preview):
-        claims = self._current_claims({'currentClaims': preview['claims']})
+        ledger = self.ledger
+        if ledger is None:
+            return []
+        awards = ledger.awarded(preview.get('claims',[]))
         if preview.get('annex'):
             annex = preview['annex']
-            claims.append((annex, self.countries_by_id[annex['from']]))
-        layers = self._award_layers(claims)
-        if not layers:
-            return self.catalog
-        if self.seeds is not None:
-            rows = []
-            for row in self.catalog:
-                owner = row['from']
-                if owner in layers:
-                    parcel = self._province_at(Point(row['point']), owner)
-                    if parcel is not None:
-                        detail, geom, _, _ = parcel
-                        awards = self._awards_in(geom, layers[owner])
-                        if awards:
-                            row = {**detail, 'awards': awards}
-                rows.append(row)
-            return rows
-        candidates = dict(self.catalog_parcels)
-        # Explicit selections can cross the initial shortlist. Read only the
-        # administrative faces in the extent of an actual award.
-        for claim, award in (() if preview.get('annex') else claims):
-            owner = claim['from']
-            for iso in self._owner_sources(owner):
-                level = 1 if self._fetch_region_features(iso, 1) else 2
-                for feature in self._raw_features(iso, level, award.bounds, pad=0):
-                    geom = self._fitted_region(owner, feature).geom
-                    key = (owner, iso, level, geom)
-                    if key not in candidates and geom.area > 1 and sh.relate_pattern(geom, award, 'T********'):
-                        candidates[key] = (self._candidate(owner, level, feature, geom, iso), feature)
-        rows = []
-        for key, (row, feature) in candidates.items():
-            owner, iso, level, geom = key
-            layer = layers.get(owner)
-            awards = self._awards_in(geom, layer)
-            if awards and not preview.get('annex'):
-                footprint = self._without_enclaves(owner, iso, level, feature, self._fitted_region(owner, feature))
-                if footprint is not geom:
-                    awards = self._awards_in(footprint, layer)
-                    if awards:
-                        row = {**row, 'area': footprint.area, 'bounds': list(footprint.bounds),
-                               'point': list(footprint.representative_point().coords[0])}
-            if awards:
-                rows.append({**row, 'awards': awards})
-            elif key in self.catalog_parcels:
-                rows.append(row)
-        return rows
+            awards = {p:annex['to'] for (level,p),owner in ledger.owners.items()
+                      if level==2 and owner==annex['from']}
+        return [ledger.review(key,awards) for key in ledger.owners if key[0]==1]
 
     def hit_region(self, cmd):
-        selected = self._select(cmd)
-        if selected is None:
-            return {}
-        row, geom = selected
-        point = self._selection_point(cmd)
-        claims = self._current_claims(cmd)
-        awards = self._awards_in(geom, self._award_layers(claims).get(row['from']))
-        if awards:
-            row['awards'] = awards
-        for claim, awarded in claims:
-            if claim['from'] == row['from'] and awarded.covers(point):
-                row['to'] = claim['to']
-                if claim.get('cut') and row['level'] == 2:
-                    row['cut'] = claim['cut']
-                break
+        ledger = self.ledger
+        key = ledger.select(cmd, suggest=True)
+        claims = cmd.get('currentClaims',[])
+        row = ledger.review(key,ledger.awarded(claims))
+        for c in claims:
+            if c.get('cut') and ledger.select(c)==key:
+                row['cut'] = c['cut']
         return row
 
     def load_counties(self, selection, claims=()):
-        if not isinstance(selection, dict) or selection.get('level') != 1:
-            raise ValueError('请用省内世界坐标和层级 1 查询县区')
-        point = self._selection_point(selection)
-        for owner in self._owners_at(point):
-            province = self._province_at(point, owner)
-            if province is not None and province[0]['level'] == 1:
-                entries, _, rows = self._counties(province)
-                boundary = province[1]
-                layer = self._award_layers(claims).get(owner)
-                counties = []
-                for feature, geom in entries:
-                    row = self._county_candidate(owner, feature, geom, rows)
-                    awards = self._awards_in(geom, layer)
-                    counties.append({**row, 'awards': awards} if awards else row)
-                awards = self._awards_in(boundary, layer)
-                return {'province': {**province[0], 'awards': awards}, 'counties': counties}
-        raise ValueError('此处没有省级行政区')
+        ledger = self.ledger
+        key = ledger.select(selection)
+        if key[0]!=1:
+            raise ValueError('请选择上级省份点')
+        awards = ledger.awarded(claims)
+        return {'province':ledger.review(key,awards),
+                'counties':[ledger.review((2,p),awards) for p in ledger.members(key)]}
+
+    def _artwork(self,key):
+        ledger = self.ledger
+        if key in ledger.shapes:
+            return artwork_geometry(ledger.shapes[key])
+        level,p = key
+        if level==1:
+            parent = ledger.fields.parent(p)
+            if set(ledger.members(key))!=set(ledger.fields.children[parent]):
+                return multipart(p for q in ledger.members(key) for p in polygons(self._artwork((2,q))))
+        return ledger.fields.render(key, CORE_ROOT)
+
+    @staticmethod
+    def _art_key(claim):
+        return (claim['level'],tuple(claim['point']),bool(claim.get('legacyAttachment')),
+                tuple(map(tuple,claim.get('excludedPoints',[]))),json.dumps(claim.get('cut'),sort_keys=True))
+
+    def _render_claims(self, rows):
+        for claim in rows:
+            if claim.get('geometry'):
+                # Geometry is immutable per worker for a given set of formal
+                # keys. Keep only the previous preview's decoded artwork.
+                k = self._art_key(claim)
+                geom = self.rendered_claims.get(k)
+                yield claim,geom if geom is not None else artwork_geometry(claim['geometry'])
+                continue
+            cached = self.rendered_claims.get(self._art_key(claim))
+            if cached is not None:
+                yield {**claim,'geometry':poly_to_coords(cached)},cached
+                continue
+            key = self.ledger.select(claim)
+            excluded = set(map(tuple,claim.get('excludedPoints',[])))
+            if excluded:
+                geom = multipart(p for q in self.ledger.members(key) if q not in excluded
+                                 for p in polygons(self._artwork((2,q))))
+            else:
+                geom = self._artwork(key)
+            if claim.get('cut'):
+                geom = cut_county(geom,claim['cut'],self.evidence)
+            if geom.is_empty:
+                raise ValueError('该点缺少可绘制的地块')
+            yield {**claim,'geometry':poly_to_coords(geom)},geom
 
     def get(self,path):
-        with urlopen(self.origin+path,timeout=120) as res:
-            return json.load(res)
+        return fetch_json(self.origin,path)
 
     def evidence(self,bounds,x,y):
         return local_boundary_cost(bounds,x,y)
 
-    def _current_claims(self, cmd):
-        # Only the host sets currentClaims, from the checked draft revision.
-        return [(claim, coords_to_geom(claim['geometry'])) for claim in cmd.get('currentClaims', [])]
-
-    @staticmethod
-    def _with_geometry(claim, geom):
-        point = claim['point']
-        if not geom.covers(sh.Point(point)):
-            point = list(geom.representative_point().coords[0])
-        return {**claim, 'point': point, 'geometry': poly_to_coords(geom)}
-
-    def _edit_parcel(self, claims, edit, remove=False, scope=None, preserve_counties=False):
-        selected = self._select(edit)
-        if selected is None:
-            raise ValueError('此处没有可割让的行政区')
-        row, geom = selected
-        owner, level = row['from'], row['level']
-        if scope is not None:
-            if owner != scope[0]['from'] or not scope[1].covers(self._selection_point(edit)):
-                raise ValueError('县区必须位于选中的省内')
-            geom = clean(geom.intersection(scope[1]))
-        extent = geom
-        cut = edit.get('cut')
-        only_cut = edit.get('removeCut')
-        if cut or only_cut:
-            if level != 2:
-                raise ValueError('只能分割县')
-        if cut:
-            current = [awarded for claim, awarded in claims if claim['from'] == owner
-                       and claim.get('cut') == cut and sh.relate_pattern(awarded, geom, 'T********')]
-            if current:
-                geom = clean(geom.intersection(sh.union_all(current)))
-                extent = geom
-            else:
-                geom = cut_county(geom, cut, self.evidence)
-        recipient = edit.get('to')
-        if not remove and not recipient:
-            opponents = self.factions['blue' if self.country_side[owner] == 0 else 'red']
-            recipient = (row['bordersRecipients'] or opponents)[0]
-        if not remove and (recipient not in self.country_side or recipient == owner):
-            raise ValueError('接收国必须是其他参战国')
-        if geom.is_empty or geom.area <= 1:
-            raise ValueError('选区内没有剩余可割让土地')
-        if remove:
-            extent = geom
-        if preserve_counties:
-            fine = [g for c, g in claims if c['from'] == owner and c['level'] == 2 and g.intersects(geom)]
-            if fine:
-                geom = clean(geom.difference(sh.union_all(fine)))
-        result = []
-        for claim, awarded in claims:
-            if (claim['from'] != owner or only_cut and not claim.get('cut')
-                    or not sh.relate_pattern(awarded, extent, 'T********')):
-                result.append((claim, awarded))
-                continue
-            if preserve_counties and claim['level'] == 2:
-                result.append((claim, awarded))
-                continue
-            remainder = clean(awarded.difference(extent))
-            if remainder.area > 1:
-                result.append((self._with_geometry(claim, remainder), remainder))
-        if not remove and geom.area > 1:
-            entry = {'from': owner, 'to': recipient, 'level': level, 'name': row['name'],
-                     'point': row['point']}
-            if cut:
-                entry['cut'] = cut
-            result.append((self._with_geometry(entry, geom), geom))
-        return result
-
-    def _edit_draft(self, cmd):
-        edits = cmd.get('edits')
-        if edits is None:
-            return self._current_claims(cmd) if cmd.get('editParcel') or cmd['action'] == 'fill_enclaves' else []
-        scope = self._select(cmd['province']) if 'province' in cmd else None
-        if 'province' in cmd and (scope is None or scope[0]['level'] != 1):
-            raise ValueError('此处没有可编辑的省区')
-        mode = cmd.get('editMode', 'add')
-        if mode not in ('replace', 'replace_province', 'add', 'remove'):
-            raise ValueError('无效的草案编辑模式')
-        result = self._current_claims(cmd)
-        if mode == 'replace':
-            result = [(c, g) for c, g in result if c['level'] == 2]
-        elif mode == 'replace_province':
-            if scope is None:
-                raise ValueError('须先指定省区')
-            remainder = []
-            for c, g in result:
-                if c['from'] == scope[0]['from'] and sh.relate_pattern(g, scope[1], 'T********'):
-                    g = clean(g.difference(scope[1]))
-                    if g.area <= 1:
-                        continue
-                    c = self._with_geometry(c, g)
-                remainder.append((c, g))
-            result = remainder
-        for edit in edits:
-            result = self._edit_parcel(result, edit, remove=mode == 'remove', scope=scope,
-                                       preserve_counties=mode == 'replace')
-        return result
-
-    def _fill_enclaves(self, claims, recipient):
-        result = list(claims)
-        for owner in dict.fromkeys(c['from'] for c, _ in claims):
-            outgoing = [(c, g) for c, g in claims if c['from'] == owner]
-            to = recipient or outgoing[0][0]['to']
-            if to not in self.country_side or to == owner:
-                raise ValueError('接收国必须是其他参战国')
-            ceded = sh.union_all([g for _, g in outgoing])
-            recipient_extent = sh.union_all([self.countries_by_id[to], ceded]).buffer(800)
-            parts = sorted(polygons(clean(self.countries_by_id[owner].difference(ceded))),
-                           key=lambda geom: geom.area, reverse=True)
-            for geom in parts[1:]:
-                if geom.area < parts[0].area * .25 and recipient_extent.covers(geom.exterior):
-                    result.append(({'from': owner, 'to': to, 'level': 2, 'name': '飞地',
-                                    'point': list(geom.representative_point().coords[0]),
-                                    'geometry': poly_to_coords(geom)}, geom))
-        return result
-
     def preview(self,cmd):
-        out_regions = {cid: [] for cid in self.all_countries}
-        in_regions = {cid: [] for cid in self.all_countries}
+        rows = []
+        if cmd['action']=='fill_enclaves':
+            if not cmd.get('edits'):
+                raise ValueError('请在 edits 中指定要移交的飞地省县点')
+            cmd = dict(cmd, action='preview',editMode='add',
+                       edits=[dict(e,to=e.get('to') or cmd.get('to')) for e in cmd['edits']])
+        if cmd['action']=='preview' and self.ledger is not None:
+            if cmd.get('edits') is not None or cmd.get('editParcel'):
+                rows = self.ledger.edit(cmd)
+            elif 'currentClaims' not in cmd:
+                rows = self.ledger.imported
+        fragments = {}
         claims = []
         shapes, county_marks, award_marks, cut_marks = {}, [], [], []
         annex = None
@@ -1195,42 +498,24 @@ class Arbitration:
                 raise ValueError('吞并须指定不同阵营的参战国')
             if self.targeted and a != self.subject:
                 raise ValueError('阵营转换模式仅可对当前转换国执行整国吞并')
-            g_a = self.countries_by_id[a]
-            out_regions[a].append(g_a)
-            in_regions[b].append(g_a)
             annex = {'from': a, 'to': b}
-            shapes[a] = display_rings(g_a)
+            shapes[a] = display_rings(artwork_geometry(self._home(a)))
         else:
-            requested = self._edit_draft(cmd)
-            if cmd.get('editParcel'):
-                edit = cmd['editParcel']
-                requested = self._edit_parcel(requested, edit, remove=bool(edit.get('remove')))
-            if cmd['action'] == 'fill_enclaves':
-                requested = self._fill_enclaves(requested, cmd.get('to'))
-            ceded_by_owner = {}
-            for claim, geom in requested:
-                ceded_by_owner.setdefault(claim['from'], {}).setdefault(claim['to'], []).append(geom)
-            for owner, rec_map in ceded_by_owner.items():
-                for rec, islets in _attach_coastal_islets(self.countries_by_id[owner], rec_map).items():
-                    for p in islets:
-                        requested.append(({'from': owner, 'to': rec, 'level': 2, 'name': '沿岸岛屿',
-                                           'point': list(p.representative_point().coords[0]),
-                                           'geometry': poly_to_coords(p)}, p))
+            requested = self._render_claims(rows)
             award_geoms = []
             cut_lines, cut_outlines = [], []
             for claim, geom in requested:
                 owner, recipient = claim['from'], claim['to']
-                out_regions[owner].append(geom)
-                in_regions[recipient].append(geom)
                 claims.append(claim)
                 award_geoms.append(geom)
                 if claim.get('cut'):
-                    source = self._select(claim)
-                    if source:
-                        whole = source[1]
-                        seam = geom.boundary.intersection(whole.difference(geom).boundary)
-                        cut_lines.extend(display_lines(sh.line_merge(seam)))
-                        cut_outlines.extend(display_rings(whole))
+                    whole = self._artwork(self.ledger.select(claim))
+                    retained = whole.difference(geom)
+                    fragments[tuple(claim['point'])] = [(owner,poly_to_coords(retained)),(recipient,claim['geometry'])]
+                    seam = geom.boundary.intersection(retained.boundary)
+                    cut_lines.extend(display_lines(sh.line_merge(seam)))
+                    cut_outlines.extend(display_rings(whole))
+            self.rendered_claims = {self._art_key(c):g for c,g in zip(claims,award_geoms)}
             if award_geoms:
                 shapes['awards'] = [ring for geom in award_geoms for ring in display_rings(geom)]
                 award_marks.append(dict(shape='awards', kind='award'))
@@ -1241,35 +526,34 @@ class Arbitration:
                 shapes['cutlines'] = cut_lines
                 cut_marks.append(dict(shape='cutlines', kind='line'))
 
+        # Resolve ownership exclusively on witnesses. Draw only affected
+        # groups, retaining references for unchanged preview responses.
         country_borders = {}
-        side_polys = [[], []]
-        for cid in self.all_countries:
-            s = self.country_side[cid]
-            if not out_regions[cid] and not in_regions[cid]:
-                coords = self.home_coords[cid]
-            else:
-                sub = sh.union_all(out_regions[cid]) if out_regions[cid] else Polygon()
-                add = sh.union_all(in_regions[cid]) if in_regions[cid] else Polygon()
-                kept = []
-                home_parts = self.country_parts[cid]
-                if sub.is_empty:
-                    kept.extend(home_parts)
+        assignments = {}
+        if claims:
+            assignments = self.ledger.awarded(claims)
+            if self.projection is None:
+                self.projection = PointLedger(self.ledger.fields,self.factions,self.codes,self.overlay)
+            signatures = {cid:tuple((c['from'],c['to'],self._art_key(c)) for c in claims
+                                     if cid in (c['from'],c['to'])) for cid in self.all_countries}
+            changed = []
+            for cid,signature in signatures.items():
+                if not signature:
+                    continue
+                prior = self.rendered_countries.get(cid)
+                if prior and prior[0]==signature:
+                    country_borders[cid] = prior[1]
                 else:
-                    sx0, sy0, sx1, sy1 = sub.bounds
-                    sh.prepare(sub)
-                    for p in home_parts:
-                        px0, py0, px1, py1 = p.bounds
-                        if px1 < sx0 or px0 > sx1 or py1 < sy0 or py0 > sy1 or not sh.intersects(p, sub):
-                            kept.append(p)
-                        else:
-                            diff = clean(p.difference(sub))
-                            if not diff.is_empty:
-                                kept.extend(polygons(diff))
-                add_polys = polygons(add) if not add.is_empty else []
-                updated = _dissolve_touching(kept, add_polys)
-                coords = poly_to_coords(updated)
-            country_borders[cid] = coords
-            side_polys[s].extend(coords)
+                    changed.append(cid)
+            if changed:
+                country_borders.update(project_ledger(self.projection,assignments,changed,fragments))
+            self.rendered_countries = {cid:(signatures[cid],v) for cid,v in country_borders.items()}
+        elif annex:
+            country_borders = {a:[], b:[*self._home(b),*self._home(a)]}
+        elif not (self.point_exit or self.local_draft):
+            country_borders = {cid:self._home(cid) for cid in self.all_countries}
+        side_polys = [[part for cid in self.factions[side] for part in country_borders.get(cid,[])]
+                      for side in ('red','blue')]
 
         result = dict(
             time=self.time,
@@ -1281,6 +565,10 @@ class Arbitration:
             countryBorders=country_borders,
             **({'annex': annex} if annex else {})
         )
+        if self.ledger and claims:
+            if self.ledger.migrated:
+                assignments = {**{p:who for (level,p),who in self.ledger.owners.items() if level==2},**assignments}
+            result['pointOwners'] = [[list(q),who] for q,who in assignments.items()]
         post_hold = 0.0 if self.mode == 'switch' else 1.8
         if claims and cut_marks:
             result['sequence'] = dict(duration=8 + post_hold, ratify=6, shapes=shapes, steps=[
@@ -1305,7 +593,7 @@ class Arbitration:
         else:
             flash_id = self.subject if self.targeted and self.subject else self.pair[0]
             if flash_id not in shapes and flash_id in self.country_side:
-                shapes[flash_id] = display_rings(self.countries_by_id[flash_id])
+                shapes[flash_id] = display_rings(artwork_geometry(self._home(flash_id)))
             flash_marks = [dict(shape=flash_id, kind='proposal')] if flash_id in shapes else []
             result['sequence'] = dict(duration=2 + post_hold, ratify=1.4, shapes=shapes, steps=[
                 dict(at=0,title='闪烁定型',text='目标国家闪烁褪白准备阵营变更。',marks=flash_marks),
@@ -1314,78 +602,54 @@ class Arbitration:
 
 
 def fetch_json(origin, path):
-    with urlopen(origin + path, timeout=120) as res:
-        return json.load(res)
-
-
-def load_country_geom(origin, cid, code, base_borders=None):
-    base_borders = base_borders or {}
-    if cid in base_borders and base_borders[cid]:
-        g = coords_to_geom(base_borders[cid])
-    else:
-        if not code:
-            raise ValueError(f'缺少国家 {cid} 的行政区代码')
-        fp = fetch_json(origin, '/_engine/regions/footprint/' + code)
-        g = _country_from_polys([Polygon(fp['rings'][c['first']], fp['rings'][c['first']+1:c['first']+c['count']]) for c in fp['components']])
-    sh.prepare(g)
-    return g
-
-
-def load_country_regions(origin, country_geom, code, levels=(1, 2), points=()):
-    if country_geom.is_empty or not code:
-        return []
-    cx0, cy0, cx1, cy1 = country_geom.bounds
-    country_index = _build_country_index(country_geom)
-    if points:
-        xs, ys = np.asarray(points).T
-    for level in levels:
+    try:
+        with urlopen(origin + path, timeout=120) as res:
+            return json.load(res)
+    except HTTPError as exc:
+        message = exc.read(2048).decode('utf8','replace')
         try:
-            features = fetch_json(origin, f'/_engine/regions/polygons/{code}/{level}')['features']
-        except HTTPError as err:
-            if err.code != 404:
-                raise
-            continue
-        out = []
-        for f in features:
-            geom = f.get('geometry')
-            if not geom:
-                continue
-            if points:
-                bounds = _raw_coords_bbox(geom)
-                if bounds is None:
-                    continue
-                west, south, east, north = _world_bounds(bounds)
-                # fit_to_country never snaps beyond its clipped survey window.
-                pad = 2 * survey_tolerance(south, north)
-                if not np.any((west-pad <= xs) & (xs <= east+pad) &
-                              (south-pad <= ys) & (ys <= north+pad)):
-                    continue
-            g_raw = sh.transform(shape(geom), project, interleaved=False)
-            g_proj = g_raw if g_raw.is_valid else clean(g_raw)
-            if g_proj.is_empty:
-                continue
-            bx0, by0, bx1, by1 = g_proj.bounds
-            if bx1 < cx0 or bx0 > cx1 or by1 < cy0 or by0 > cy1:
-                continue
-            fitted = fit_to_country(g_proj, country_geom, None, country_index)
-            if fitted.is_empty or fitted.area <= max(1.0, g_proj.area * 1e-4):
-                continue
-            pt = fitted.representative_point().coords[0]
-            out.append({
-                'level': level,
-                'name': (f.get('properties') or {}).get('name') or ('省' if level == 1 else '县'),
-                'geom': fitted,
-                'centroid': [float(pt[0]), float(pt[1])],
-                'area': float(fitted.area)
-            })
-        if out:
-            return out
-    return []
+            detail = json.loads(message)
+            if isinstance(detail,dict):
+                message = detail.get('message') or detail.get('error') or message
+        except ValueError:
+            pass
+        raise ValueError(f'行政底图读取失败 {path} (HTTP {exc.code}) {str(message)[:300]}') from exc
+
+
+def political_ledger(cmd, cid, code):
+    fields = PointFields(FieldPath(os.environ.get('NOMOS_DATA_DIR') or CORE_ROOT/'b-Data'))
+    return PointLedger(fields,{'red':[cid],'blue':[]},{cid:code},{'history':cmd.get('pointHistory',[])})
+
+
+def whole_transfer(cmd, origin):
+    """Legacy vector response. Keep each immutable component separate."""
+    sources, target = cmd['sources'], cmd['to']
+    merge = cmd.get('merge', False)
+    if (not isinstance(sources, list) or not sources or not all(isinstance(c,str) and c for c in sources)
+            or not isinstance(target,str) or not target or target in sources or len(set(sources))!=len(sources)
+            or (merge and len(sources)<2)):
+        raise ValueError('整国移交需要不重复的来源国与独立的接收国')
+    frozen = cmd.get('baseBorders', {})
+    codes = cmd.get('codes', {})
+    countries = sources if merge else [*sources,target]
+    parts = []
+    highlights = {}
+    for cid in countries:
+        if cid in frozen:
+            coords = frozen[cid]
+        else:
+            ledger = political_ledger(cmd,cid,codes.get(cid))
+            coords = project_ledger(ledger,{},[cid])[cid]
+        if not coords:
+            raise ValueError('参与整国移交的版图为空 '+cid)
+        if cid != target:
+            highlights[cid] = display_rings(artwork_geometry(coords))
+        parts.extend(coords)
+    return {'merged':parts,'highlights':highlights}
 
 
 def handle_political_event(cmd, origin):
     action = cmd.get('action')
-    base_borders = cmd.get('baseBorders') or {}
     codes = cmd.get('codes') or {}
 
     if action == 'list_provinces':
@@ -1393,26 +657,20 @@ def handle_political_event(cmd, origin):
         code = cmd.get('code') or codes.get(cid)
         if not cid:
             raise ValueError('缺少目标国家 country')
-        geom = load_country_geom(origin, cid, code, base_borders)
-        regs = load_country_regions(origin, geom, code)
-        return {
-            'country': cid,
-            'provinces': [{'name': r['name'], 'level': r['level'], 'point': r['centroid'],
-                           'bounds': list(r['geom'].bounds), 'area': r['area']} for r in regs]
-        }
+        ledger = political_ledger(cmd,cid,code)
+        return {'country':cid,'provinces':[ledger.row(k) for k in ledger.owners if k[0]==1]}
+
+    if action == 'direct_annex' and 'sources' in cmd:
+        return whole_transfer(cmd,origin)
 
     if action == 'direct_annex':
         src = cmd.get('from')
         dst = cmd.get('to')
         if not src or not dst or src == dst:
             raise ValueError('直接吞并需要指定不同的被吞并国 from 与吞并方 to')
-        g_from = load_country_geom(origin, src, cmd.get('fromCode') or codes.get(src), base_borders)
-        g_to = load_country_geom(origin, dst, cmd.get('toCode') or codes.get(dst), base_borders)
-        if g_from.is_empty or g_to.is_empty:
-            raise ValueError('参与吞并的国家版图为空')
-        merged = clean(g_to.union(g_from))
-        merged_coords = poly_to_coords(merged)
-        shapes = {src: display_rings(g_from)}
+        art = whole_transfer(dict(cmd,sources=[src],codes={src:cmd.get('fromCode') or codes.get(src),
+                                                           dst:cmd.get('toCode') or codes.get(dst)}),origin)
+        merged_coords,shapes = art['merged'],art['highlights']
         return {
             'countryBorders': {src: [], dst: merged_coords},
             'borders': [[], merged_coords],
@@ -1441,88 +699,43 @@ def handle_political_event(cmd, origin):
         if not cid or not new_id:
             raise ValueError('国家分裂必须指定原国家 country 与新政权 newId')
         code = cmd.get('code') or codes.get(cid)
-        g_country = load_country_geom(origin, cid, code, base_borders)
-        if g_country.is_empty:
-            raise ValueError('目标国家版图为空，无法分裂')
-        catalog = {}
-        selected_points = {}
-        selections = []
-        for selection in regions or ():
-            point = None if isinstance(selection, str) else Arbitration._selection_point(selection)
-            selections.append((selection, point))
-            if point is not None:
-                selected_points.setdefault(selection['level'], []).append((point.x, point.y))
-
-        def candidates(level=None):
-            if level not in catalog:
-                catalog[level] = load_country_regions(origin, g_country, code, (level,) if level else (1, 2),
-                                                      selected_points.get(level, ()))
-            return catalog[level]
-
-        if selections:
+        ledger = political_ledger(cmd,cid,code)
+        if regions:
             chosen = []
-            for selection, point in selections:
-                if isinstance(selection, str) and selection.startswith('country:'):
-                    iso = selection[8:]
-                    if len(iso) != 3 or not iso.isascii() or not iso.isalpha() or not iso.isupper():
-                        raise ValueError('国家范围须使用 ISO3')
-                    geom = _safe_intersection(g_country, load_country_geom(origin, iso, iso))
-                elif isinstance(selection, str):
-                    row = next((r for r in candidates() if r['name'] == selection), None)
-                    geom = row['geom'] if row else None
+            for item in regions:
+                if isinstance(item,str):
+                    if not item.startswith('country:') or item[8:] not in ledger.fields.codes:
+                        raise ValueError('请使用正式省县点或 country:ISO3')
+                    source = ledger.fields.codes[item[8:]]
+                    chosen.extend(k for k in ledger.owners if k[0]==1 and
+                                  ledger.fields.sources[ledger.fields.parent(k[1])]==source)
                 else:
-                    rows = [r for r in candidates(selection['level']) if r['geom'].covers(point)]
-                    geom = min(rows, key=lambda r: (r['area'], r['geom'].bounds))['geom'] if rows else None
-                if geom is None or geom.is_empty:
-                    raise ValueError('选区须位于母国，按世界坐标和行政层级选取')
-                chosen.append(geom)
-            g_breakaway = _safe_union_all(chosen)
-        elif len(regs := candidates()) >= 2:
-            axis = 0 if direction in ('west', 'east') else 1
-            sign = -1 if direction in ('east', 'north') else 1
-            ordered = sorted(regs, key=lambda r: (sign * r['centroid'][axis], r['centroid'][1-axis], r['geom'].bounds))
-            g_breakaway = _safe_union_all([row['geom'] for row in ordered[:len(ordered)//2]])
+                    chosen.append(ledger.select(item))
         else:
-            x0, y0, x1, y1 = g_country.bounds
-            mx, my = (x0 + x1) * 0.5, (y0 + y1) * 0.5
-            pad = max(x1 - x0, y1 - y0) + 1000.0
-            if direction == 'west':
-                box = (x0 - pad, y0 - pad, mx, y1 + pad)
-            elif direction == 'north':
-                box = (x0 - pad, my, x1 + pad, y1 + pad)
-            elif direction == 'south':
-                box = (x0 - pad, y0 - pad, x1 + pad, my)
-            else:
-                box = (mx, y0 - pad, x1 + pad, y1 + pad)
-            g_breakaway = clean(sh.clip_by_rect(g_country, *box))
-        g_remain = _safe_difference(g_country, g_breakaway)
-        attached_islets = _attach_coastal_islets(g_country, {new_id: [g_breakaway]}).get(new_id, [])
-        if attached_islets:
-            expanded = _safe_union_all([g_breakaway, *attached_islets])
-            expanded_remainder = _safe_difference(g_country, expanded)
-            if not expanded_remainder.is_empty:
-                g_breakaway, g_remain = expanded, expanded_remainder
-        if g_breakaway.is_empty or g_remain.is_empty:
-            raise ValueError('分裂结果导致一侧领土为空，请调整分裂省份或方向')
-        try:
-            seam = g_breakaway.boundary.intersection(g_remain.boundary)
-        except sh.GEOSException:
-            seam = sh.intersection(g_breakaway.boundary, g_remain.boundary, grid_size=1.0)
-        cut_lines = display_lines(sh.line_merge(seam))
-        remain_coords = poly_to_coords(g_remain)
-        break_coords = poly_to_coords(g_breakaway)
-        shapes = {new_id: display_rings(g_breakaway)}
-        if cut_lines:
-            shapes[new_id + '-cut'] = cut_lines
+            axis = 0 if direction in ('west','east') else 1
+            keys = sorted((k for k in ledger.owners if k[0]==1),
+                          key=lambda k:(k[1][axis],k[1][1-axis]),reverse=direction in ('east','north'))
+            chosen = keys[:len(keys)//2]
+        points = {q for key in chosen for q in ledger.members(key)}
+        if not points or len(points)==len(ledger.parents):
+            raise ValueError('分裂须给双方保留归属点')
+        projected = project_ledger(ledger,dict.fromkeys(points,new_id),[cid,new_id])
+        remain_coords,break_coords = projected[cid],projected[new_id]
+        if not remain_coords or not break_coords:
+            raise ValueError('分裂结果缺少可绘制的归属点')
+        shapes = {new_id:display_rings(artwork_geometry(break_coords))}
         return {
+            'pointOwners': [[list(q),new_id] for q in sorted(points)],
             'countryBorders': {cid: remain_coords, new_id: break_coords},
-            'borders': [remain_coords, break_coords],
+            # The live client consumes countryBorders. Keep the legacy
+            # two-sided view only for callers that explicitly need both.
+            'borders': [[],[]] if cmd.get('compactProjection') else [remain_coords, break_coords],
             'sequence': {
                 'duration': 2.6,
                 'ratify': 1.8,
                 'shapes': shapes,
                 'steps': [
-                    {'at': 0, 'title': '政权裂解', 'text': f'{new_name} 自 {cid} 分裂独立。', 'marks': ([{'shape': new_id + '-cut', 'kind': 'line'}] if cut_lines else []) + [{'shape': new_id, 'kind': 'award'}]},
+                    {'at': 0, 'title': '政权裂解', 'text': f'{new_name} 自 {cid} 分裂独立。', 'marks': [{'shape': new_id, 'kind': 'award'}]},
                     {'at': 1.8, 'title': '新界确立', 'text': '新政权国界与控制区生效。', 'marks': [{'shape': new_id, 'kind': 'award'}]}
                 ]
             }
@@ -1534,6 +747,7 @@ def serve():
     sys.stdin.reconfigure(encoding='utf-8')
     sys.stdout.reconfigure(encoding='utf-8')
     session = None
+    previous = {}
     for line in sys.stdin:
         try:
             cmd=json.loads(line)
@@ -1562,11 +776,34 @@ def serve():
             elif cmd['action']=='counties':
                 if session is None:
                     raise ValueError('请先发起停战仲裁')
-                reply=session.load_counties(cmd['province'], session._current_claims(cmd))
+                claims = cmd.get('currentClaims',[])
+                if 'photoEdits' in cmd:
+                    reply = {'counties':[], 'selectionPlan':session.ledger.photo_plan(cmd['photoEdits'],CORE_ROOT)}
+                elif cmd.get('allCounties') or cmd.get('resolvePoints'):
+                    ledger = session.ledger
+                    awards = ledger.awarded(claims)
+                    reply = {'counties':[ledger.review(key,awards) for key,owner in ledger.owners.items()
+                                         if key[0]==2 and (not cmd.get('from') or owner==cmd['from'])]
+                             if cmd.get('allCounties') else []}
+                    if cmd.get('resolvePoints'):
+                        reply['suggestions'] = ledger.suggestions(cmd['resolvePoints'])
+                else:
+                    reply=session.load_counties(cmd['province'], claims)
             else:
                 preview=session.preview(cmd)
                 reply={'preview':preview, 'candidates':session.province_review(preview)}
-            print(json.dumps(reply,separators=(',',':'),allow_nan=False),flush=True)
+            preview = reply.get('preview')
+            if cmd.get('deltaPreview') and preview is not None and 'countryBorders' in preview:
+                current = preview['countryBorders']
+                unchanged = [cid for cid,g in current.items() if previous.get(cid) is g]
+                preview['countryBorders'] = {cid:g for cid,g in current.items() if cid not in unchanged}
+                del preview['borders']
+                reply['unchangedCountries'] = unchanged
+                payload = json.dumps(reply,separators=(',',':'),allow_nan=False)
+                previous = current
+                print(payload,flush=True)
+            else:
+                print(json.dumps(reply,separators=(',',':'),allow_nan=False),flush=True)
         except Exception as exc:
             import traceback
             traceback.print_exc(file=sys.stderr)
@@ -1574,4 +811,5 @@ def serve():
 
 
 if __name__=='__main__':
-    serve()
+    with cache.tool_environment():
+        serve()

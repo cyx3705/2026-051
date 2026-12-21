@@ -10,7 +10,7 @@ import {join,resolve} from 'node:path';
 import type {BattleGuidance,Bounds,Point,FrameConfig,RenderAPI,SharedMapFrame,ViewSettings} from '../../host/contracts/index.js';
 import type {CountryDirectoryEntry} from '../../../../2026-052-NomosCore/b-code-图引擎/contracts/country-directory.js';
 import {useKnownFrozenBorders} from '../contracts/territory-replay.js';
-import {withFrozenDraft} from './arbitration.js';
+import {withFrozenDraft,withPreview} from './arbitration.js';
 import {selectFrontCities} from './telemetry-summary.js';
 import {
  allianceMarkerSpec,confirmedDraftMarker,countryMarkerPlacement,
@@ -493,10 +493,15 @@ function rosterCountryId(country:string){
      return state as T;
     }
    }
+   if(!cmd.previewRef&&(cmd.action==='preview'||cmd.action==='annex'||cmd.action==='fill_enclaves')){
+    return withPreview<T>(previewRef=>this.evalArbitrate<T>(page,{...cmd,previewRef},cached));
+   }
    const payload=cmd.script?{...cmd,script:arbitrationScript(cmd.script)}:cmd;
    return this.withCheckpointTransfer(null,async(url,received)=>{
     const result=await page.evaluate(async({command,url,receipt})=>{
      const state=await(window as unknown as {nomosRender:RenderAPI}).nomosRender.battle!.arbitrate(command);
+     if(command.previewRef&&(state as {previewReceipt?:string}).previewReceipt===command.previewRef)
+      return JSON.stringify({previewReceipt:command.previewRef,session:state.session,revision:state.revision});
      if(receipt&&state.session===command.session&&state.revision===(command.revision??-2)+1&&(state.phase==='confirmed'||state.phase==='cancelled'))return JSON.stringify({closedDraft:true,session:state.session,phase:state.phase,revision:state.revision});
      if(command.action==='begin'&&command.frozenRef&&(state as ArbitrationState&{frozenRef?:string}).frozenRef===command.frozenRef){
       const preview=state.preview;
@@ -571,7 +576,7 @@ function rosterCountryId(country:string){
     originalSide:markSide(c.from),selected:Boolean(to),occupied:c.occupied,bordersEnemy:c.bordersRecipient
    }));
    const rows=chosen.map(({c,to})=>{
-    const whole=Boolean(c.area&&c.awards?.length===1&&c.awards[0].area>=c.area-1);
+    const whole=Boolean(to&&!c.cut&&(c.to===to||c.area&&c.awards?.length===1&&(c.awards[0].area??0)>=c.area-1));
     return {
      name:c.name,point:c.point,level:c.level,recipients:c.bordersRecipients,bounds:c.bounds,owner:whole?to:c.from,originalOwner:c.from,to,
      selected:Boolean(to),partial:Boolean(to)&&!whole,awards:c.awards,occupied:Boolean(c.occupied),
@@ -609,7 +614,7 @@ function rosterCountryId(country:string){
     session:s.session,revision:s.revision,phase:s.phase,time:s.time,pair:s.pair,
     ...(s.preview.annex?{annex:s.preview.annex}:{}),
     claims:compact?[]:s.preview.claims.map(c=>({
-     point:c.point,level:c.level,name:c.name,from:c.from,to:c.to,...(c.cut?{cut:c.cut}:{})
+     point:c.point,level:c.level,name:c.name,from:c.from,to:c.to,excludedPoints:c.excludedPoints,legacyAttachment:c.legacyAttachment,...(c.cut?{cut:c.cut}:{})
     }))
    };
   }
@@ -757,6 +762,7 @@ function rosterCountryId(country:string){
   }
 
   async redrawProvinces(params:{
+   importDraft?:{session:string;revision:number;edits:ParcelEdit[]};
    provinces?:PreviewEdit[];
    verbose?:boolean;
    view?:string;
@@ -780,7 +786,9 @@ function rosterCountryId(country:string){
     if(params.annex!==undefined&&params.annex!==false&&params.provinces!==undefined){
      throw Error('整国吞并 annex 与按省划界 provinces 不能同时传入');
     }
-    const edits=params.provinces?.map(p=>({...this.resolvePreviewSelection(p,1,params.view),to:p.to}));
+    if(params.importDraft&&(this.draftArbitrationState?.session!==params.importDraft.session||
+       this.draftArbitrationState?.revision!==params.importDraft.revision))throw Error('导入期间草案已变化，请重新核对选区');
+    const edits=params.importDraft?.edits??params.provinces?.map(p=>({...this.resolvePreviewSelection(p,1,params.view),to:p.to}));
     const emptyReplacement=edits?.length===0&&(params.mode??'replace')==='replace';
     const confirm=params.confirm??emptyReplacement;
     const statusQuoOnly=confirm&&!params.annex&&(emptyReplacement||params.provinces===undefined&&!this.draftArbitrationState);
@@ -839,7 +847,7 @@ function rosterCountryId(country:string){
     const edits=params.counties?.map(c=>({...this.resolvePreviewSelection(c,2,params.view),to:c.to}));
     const page=await this.ensureSession(),wantImage=params.includeImage!==false;
     let s=await this.ensureSettlementDraft(page);
-    if(edits!==undefined){
+    if(edits!==undefined&&(edits.length||params.mode==='replace_province')){
      s=await this.evalArbitrate(page,{action:'preview',edits,editMode:params.mode??'replace_province',
       province:scope,revision:s.revision});
      this.draftArbitrationState=s;
@@ -1037,16 +1045,24 @@ function rosterCountryId(country:string){
     return{summary:{action:'set_alliance',changed:Boolean(tr),transition:tr,factions:res.factions,...(tr?{readyAtTime:Number((tr.time+tr.duration).toFixed(3))}:{}),telemetry:tel},imageBase64:wantImage?await this.grabScreenshot(page):''};
    });
   }
-  async directAnnex(params:{from:string;to:string;title?:string;summary?:string;mapMarker?:MapMarkerOption;includeImage?:boolean}){
+  private recordPoliticalTransition(tr:FactionTransition,time?:number){
+   const script=this.script!;
+   script.transitions=[...(script.transitions??[]),tr];
+   script.meta.duration=Math.max(script.meta.duration,tr.time+tr.duration);
+   // A political transition advances the video even without a simulation step.
+   this.directedThrough=Math.max(this.directedThrough,time??tr.time+tr.duration);
+  }
+  async directAnnex(params:{from:string;sources?:string[];to:string;title?:string;summary?:string;mapMarker?:MapMarkerOption;includeImage?:boolean}){
    return this.runLocked(async()=>{
     if(!this.script)throw Error('请先开始战局');
     if(this.arbitrationSession||this.script.settlement)throw Error('请先完成或取消当前仲裁');
     const page=await this.ensureSession();
     const fc={...this.frameConfig(),renderSurface:params.includeImage!==false};
+    const start=performance.now();
     const res=await this.politicalDelta(page,'directAnnex',params,fc);
+    const scene=performance.now();
     const tr=res.transition as FactionTransition;
-    this.script.transitions=[...(this.script.transitions??[]),tr];
-    this.script.meta.duration=Math.max(this.script.meta.duration,tr.time+tr.duration);
+    this.recordPoliticalTransition(tr,res.telemetry?.time);
     let tel=res.telemetry??this.telemetry??null;
     if(params.mapMarker!==false){
      const targetId=tr.targetCountry||params.to;
@@ -1060,7 +1076,7 @@ function rosterCountryId(country:string){
       defaultTitle:tr.title||`${this.countryDisplayName(targetId)}吞并${this.countryDisplayName(tr.country)}`,
       defaultPoint:pt,
       side:tr.toSide!=='neutral'?tr.toSide:tr.fromSide,
-      countries:[targetId,tr.country],
+      countries:[targetId,...(tr.settlement?.annex?.sources??[tr.country])],
       option:params.mapMarker??true
      }))??tel;
     }
@@ -1068,10 +1084,12 @@ function rosterCountryId(country:string){
     this.telemetry=tel;
     if(tel.sceneBounds)await this.alignTerminatorToBounds(tel.sceneBounds);
    }
-    await this.persistDraft();
+    await this.persistDraft(true);
+    const stored=performance.now();
     await this.maybeSaveCheckpoint(page,true);
+    const elapsedMs={scene:Math.round(scene-start),save:Math.round(stored-scene),checkpoint:Math.round(performance.now()-stored)};
     const imageBase64=fc.renderSurface?await this.grabScreenshot(page):'';
-    return{summary:{action:'direct_annex',transition:tr,factions:res.factions,telemetry:tel},imageBase64};
+    return{summary:{action:'direct_annex',elapsedMs,transition:tr,factions:res.factions,telemetry:tel},imageBase64};
    });
   }
   async splitCountry(params:{country:string;newName:string;newId?:string;side?:FactionSide;capital?:string|{city?:string;point?:Point};remainId?:string;remainName?:string;remainSide?:FactionSide;remainCapital?:string|{city?:string;point?:Point};regions?:(AreaSelection|string)[];direction?:'east'|'west'|'north'|'south';title?:string;summary?:string;mapMarker?:MapMarkerOption;includeImage?:boolean}){
@@ -1082,8 +1100,7 @@ function rosterCountryId(country:string){
     const fc={...this.frameConfig(),renderSurface:params.includeImage!==false};
     const res=await this.politicalDelta(page,'splitCountry',params,fc);
     const tr=res.transition as FactionTransition;
-    this.script.transitions=[...(this.script.transitions??[]),tr];
-    this.script.meta.duration=Math.max(this.script.meta.duration,tr.time+tr.duration);
+    this.recordPoliticalTransition(tr,res.telemetry?.time);
     let tel=res.telemetry??this.telemetry??null;
     if(params.mapMarker!==false){
      const splitId=tr.split?.id;
@@ -1111,7 +1128,7 @@ function rosterCountryId(country:string){
     this.telemetry=tel;
     if(tel.sceneBounds)await this.alignTerminatorToBounds(tel.sceneBounds);
    }
-    await this.persistDraft();
+    await this.persistDraft(true);
     await this.maybeSaveCheckpoint(page,true);
     const imageBase64=params.includeImage===false?'':await this.grabScreenshot(page);
     return{summary:{action:'split_country',transition:tr,factions:res.factions,telemetry:tel,...(tr.split?.capital?{temporaryCapital:tr.split.capital}:{}),...(tr.splitRemain?.capital?{remainCapital:tr.splitRemain.capital}:{})},imageBase64};
@@ -1125,8 +1142,7 @@ function rosterCountryId(country:string){
     const fc={...this.frameConfig(),renderSurface:params.includeImage!==false};
     const res=await this.politicalDelta(page,'setCapital',params,fc);
     const tr=res.transition as FactionTransition;
-    this.script.transitions=[...(this.script.transitions??[]),tr];
-    this.script.meta.duration=Math.max(this.script.meta.duration,tr.time+tr.duration);
+    this.recordPoliticalTransition(tr,res.telemetry?.time);
     let tel=res.telemetry??this.telemetry??null;
     if(params.mapMarker!==false){
      tel=(await this.emitOnMapMarker(page,fc,tel,{
@@ -1145,7 +1161,7 @@ function rosterCountryId(country:string){
      this.telemetry=tel;
      if(tel.sceneBounds)await this.alignTerminatorToBounds(tel.sceneBounds);
     }
-    await this.persistDraft();
+    await this.persistDraft(true);
     await this.maybeSaveCheckpoint(page,true);
     const imageBase64=params.includeImage===false?'':await this.grabScreenshot(page);
     return{summary:{action:'set_capital',transition:tr,factions:res.factions,telemetry:tel,...(tr.capital?{capital:tr.capital}:{})},imageBase64};
@@ -1159,8 +1175,7 @@ function rosterCountryId(country:string){
     const fc={...this.frameConfig(),renderSurface:params.includeImage!==false};
     const res=await this.politicalDelta(page,'mergeCountries',params,fc);
     const tr=res.transition as FactionTransition;
-    this.script.transitions=[...(this.script.transitions??[]),tr];
-    this.script.meta.duration=Math.max(this.script.meta.duration,tr.time+tr.duration);
+    this.recordPoliticalTransition(tr,res.telemetry?.time);
     let tel=res.telemetry??this.telemetry??null;
     if(params.mapMarker!==false){
      const mergeId=tr.merge?.id||params.newId;
@@ -1183,7 +1198,7 @@ function rosterCountryId(country:string){
     this.telemetry=tel;
     if(tel.sceneBounds)await this.alignTerminatorToBounds(tel.sceneBounds);
    }
-    await this.persistDraft();
+    await this.persistDraft(true);
     await this.maybeSaveCheckpoint(page,true);
     const wantImage=params.includeImage!==false;
     const imageBase64=wantImage?await this.grabScreenshot(page):'';
@@ -1357,20 +1372,22 @@ function rosterCountryId(country:string){
   const settlement=this.script?.settlement;
   if(!settlement)this.publishedSettlement=undefined;
   const signed=settlement&&settlement!==this.publishedSettlement;
-  if((resume||signed)&&this.onLiveFrame&&this.script&&this.script.meta.scenario!=='showcase'){
+  if(this.onLiveFrame&&this.script&&this.script.meta.scenario!=='showcase'){
    const page=this.page;
+   const externalHistory=resume||signed;
    const frame=await this.withCheckpointTransfer(null,async(url,received)=>{
-    const snapshot=await page.evaluate(async endpoint=>{
-     const map=(window as unknown as {nomosRender:RenderAPI}).nomosRender.battle!.sharedMap('external');
+    const snapshot=await page.evaluate(async ({endpoint,externalHistory})=>{
+     const map=(window as unknown as {nomosRender:RenderAPI}).nomosRender.battle!.sharedMap(externalHistory?'external':true);
      // Move large UTF-8 terrain over the existing local buffer channel, avoiding CDP string copies.
      if(map.geometry&&map.geometry.length>1024*1024){
       const response=await fetch(endpoint,{method:'POST',body:map.geometry}).catch(()=>null);
       if(response?.ok)delete map.geometry;
      }
      return map;
-    },url);
+    },{endpoint:url,externalHistory});
     return {...snapshot,geometry:received()??snapshot.geometry};
    });
+   if(!externalHistory)return frame;
    this.publishedSettlement=settlement;
    return {...frame,history:JSON.stringify({transitions:this.script.transitions??[],settlement})};
   }
@@ -1440,13 +1457,16 @@ function rosterCountryId(country:string){
 
  private async politicalDelta(page:Page,method:'switchFaction'|'setAlliance'|'directAnnex'|'splitCountry'|'setCapital'|'mergeCountries'|'continueAfterSettlement',params:Record<string,unknown>,config:FrameConfig){
   return this.withCheckpointTransfer(null,async(url,received)=>{
-   await page.evaluate(async({url,method,params,config})=>{
+   const small=await page.evaluate(async({url,method,params,config})=>{
     const battle=(window as unknown as {nomosRender:RenderAPI}).nomosRender.battle!;
     const delta=method==='continueAfterSettlement'?await battle.continueAfterSettlement!(config):await battle[method]!({...params,frame:config});
-    const response=await fetch(url,{method:'POST',body:JSON.stringify(delta)});
+    const json=JSON.stringify(delta);
+    if(json.length<1024*1024)return json;
+    const response=await fetch(url,{method:'POST',body:json});
     if(!response.ok)throw Error('导播转场数据传输失败 '+response.status);
+    return '';
    },{url,method,params,config});
-   return JSON.parse(received()!.toString('utf8'));
+   return JSON.parse(small||received()!.toString('utf8'));
   });
  }
 
@@ -1468,20 +1488,18 @@ function rosterCountryId(country:string){
 
  private async captureCheckpoint(page:Page,script:BattleScript,t:number,epochIndex:number){
   try{
-   const buf=await this.withCheckpointTransfer(null,async(ckptUrl,getReceived)=>{
+   return await this.checkpoints.save(script,epochIndex,t,async ckptUrl=>{
     const appliedIds={
      orders:script.orders.filter(o=>o.time<=t+1e-6).map(o=>o.id),
      dynamics:script.dynamicsChanges.filter(d=>d.time<=t+1e-6).map(d=>d.id)
     };
-    const ok=await page.evaluate(async({u,ids})=>{
+    return page.evaluate(async({u,ids})=>{
      const api=(window as unknown as {nomosRender?:RenderAPI}).nomosRender;
      if(!api?.captureExportCheckpoint)return false;
      await api.captureExportCheckpoint(u,ids);
      return true;
     },{u:ckptUrl,ids:appliedIds});
-    return ok?getReceived():null;
-   });
-   if(buf?.byteLength)return await this.checkpoints.save(script,epochIndex,t,buf,true);
+   },true);
   }catch(error){
    process.stderr.write(`[nomos-checkpoint] T+${t} capture failed: ${String(error)}\n`);
   }
@@ -1803,7 +1821,7 @@ function rosterCountryId(country:string){
   return{
    hostUrl:this.url||null,
    hasActiveBattle:Boolean(this.script&&this.telemetry),
-   ...(this.script?{title:this.script.meta.title,pair:this.script.meta.names||this.script.meta.pair,factions:this.telemetry?.factions??this.script.meta.factions,transitions:this.script.transitions?.length??0,duration:this.script.meta.duration,orders:this.script.orders.length,situations:this.script.situations.length,musicCues:this.script.music?.length??0,music:this.script.music||[]}:{}),
+   ...(this.script?{title:this.script.meta.title,pair:this.telemetry?.factions?[this.telemetry.factions.red.join('、'),this.telemetry.factions.blue.join('、')]:this.script.meta.names||this.script.meta.pair,factions:this.telemetry?.factions??this.script.meta.factions,transitions:this.script.transitions?.length??0,duration:this.script.meta.duration,orders:this.script.orders.length,situations:this.script.situations.length,musicCues:this.script.music?.length??0,music:this.script.music||[]}:{}),
    ...(this.telemetry?{currentTime:this.telemetry.time,shares:this.telemetry.shares}:{}),
    savedDraftExists:existsSync(draftPath),
    savedDraftPath:draftPath
@@ -2039,7 +2057,7 @@ function rosterCountryId(country:string){
   return this.emitOnMapMarker(page,fc,tel,{...marker,defaultTitle:marker.title,
    defaultPoint:anchors[marker.focus]??this.resolveCountryAnchor(marker.focus,tel,s.preview.countryBorders),option:option??true});
  }
- private async persistDraft(){
+ private async persistDraft(replacingCheckpoint=false){
   if(!this.script)return;
   const dir=this.draftDirectory;
   await mkdir(dir,{recursive:true});
@@ -2050,7 +2068,7 @@ function rosterCountryId(country:string){
   // A short forward step can change the draft between solver saves. Bind the new tail
   // only if the checkpoint still matches the unchanged prefix, geometry and camera.
   const entry=this.lastGridEntry,time=this.telemetry?.time;
-  if(entry&&time!==undefined&&time>=entry.time&&time-entry.time<15){
+  if(!replacingCheckpoint&&entry&&time!==undefined&&time>=entry.time&&time-entry.time<15){
    try{await this.checkpoints.bindAnchor(entry,this.script,join(dir,'current.nomos'));}
    catch{/* A missing disposable anchor is rebuilt at the next checkpoint. */}
   }
@@ -2058,9 +2076,27 @@ function rosterCountryId(country:string){
 
  private async grabScreenshot(page:Page,format:'jpeg'|'png'='jpeg',previewWidth?:number):Promise<string>{
   const surface=page.locator('#renderSurface');
+  const box=await surface.boundingBox();
+  if(!box||!box.width||!box.height){
+   // A headless battle can start with the compositor surface hidden. Export
+   // only the finished frame, without waiting for CSS visibility or scrolling.
+   return page.evaluate(({format,previewWidth})=>{
+    const canvas=document.querySelector<HTMLCanvasElement>('#renderSurface');
+    if(!canvas?.width||!canvas.height||canvas.getContext('2d')?.isContextLost())throw Error('战局预览画布不可用');
+    let image=canvas;
+    if(previewWidth&&previewWidth<canvas.width){
+     image=document.createElement('canvas');
+     image.width=previewWidth;
+     image.height=Math.max(1,Math.round(canvas.height*previewWidth/canvas.width));
+     image.getContext('2d')!.drawImage(canvas,0,0,image.width,image.height);
+    }
+    const encoded=image.toDataURL('image/'+format,.72).split(',')[1];
+    if(!encoded)throw Error('战局预览编码失败');
+    return encoded;
+   },{format,previewWidth});
+  }
   if(previewWidth){
-   const box=await surface.boundingBox();
-   if(box&&box.width>previewWidth){
+   if(box.width>previewWidth){
     // The director viewport is fixed and unscrolled. Scale the compositor capture only.
     const cdp=await page.context().newCDPSession(page);
     try{
@@ -2074,6 +2110,13 @@ function rosterCountryId(country:string){
   return buf.toString('base64');
  }
 
+ async landNeighbors(ids:string[]){
+  return this.runLocked(async()=>{
+   const page=await this.ensureSession();
+   const rows=await page.evaluate(keys=>(window as unknown as {nomosRender:RenderAPI}).nomosRender.battle!.listCountries(keys),ids);
+   return Object.fromEntries(rows.map(c=>[c.id,c.neighbors]));
+  },false,false);
+ }
  async listCountries(){
   const raw=await (this.opts?.countryDirectory?.()??this.runLocked(async()=>{
    const page=await this.ensureSession();

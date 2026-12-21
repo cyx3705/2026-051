@@ -12,7 +12,7 @@ import type {TerritoryOverrideMap as SettlementMap} from '../../../../2026-052-N
 import type {PackedCountries} from '../../../../2026-052-NomosCore/b-code-图引擎/src/country-geometry.js';
 import type {CountryFillGPU} from '../../../../2026-052-NomosCore/b-code-图引擎/src/country-fill-gpu.js';
 import type {HistoricalPreviewSnapshot,HistoricalViewportDetail} from '../../../../2026-052-NomosCore/b-code-图引擎/src/country-assets.js';
-import {sharedAdministrativeEdges} from '../../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.js';
+import {administrativeRuns,sharedAdministrativeEdges,type CountryGeometry} from '../../../../2026-052-NomosCore/b-code-图引擎/src/administrative-edges.js';
 import {fieldPrecision, fieldSourceSpacing} from '../../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 
 import {deferBackgroundUploads} from '../../../../2026-052-NomosCore/b-code-图引擎/src/frame-upload.js';
@@ -473,6 +473,19 @@ export interface RecordHost{
   }
  }
  get(id:string){return this.data?.countries.find(c=>c.id===id);}
+ // Directory neighbors are bounding-box candidates. Resolve only requested
+ // pairs with the same shared-edge index used by the map.
+ landNeighbors(countries:readonly CountryGeometry[],ids:string[]){
+  const byId=new Map(countries.map(c=>[c.id,c]));
+  return Object.fromEntries(ids.map(id=>{
+   const c=byId.get(id);
+   if(!c)throw Error('当前地图找不到国家 '+id);
+   return [id,(c.neighbors??[]).filter(other=>{
+    const n=byId.get(other);
+    return n&&administrativeRuns([c,n]).length>0;
+   })];
+  }));
+ }
  countyEdges(){
   return this.data&&this.historicalYear!==null&&this.historicalYear<2000
    ?sharedAdministrativeEdges(this.data.countries):undefined;

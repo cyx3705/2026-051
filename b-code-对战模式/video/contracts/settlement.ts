@@ -34,6 +34,19 @@ export function applyAllianceChanges(factions:WarFactions,changes:readonly Allia
  return result;
 }
 
+// Replay assignments in chronological order, independent of the display geometry.
+export function pointHistory(transitions:readonly FactionTransition[]|undefined,time:number){
+ return (transitions??[]).filter(t=>t.time+t.duration<=time+1e-6).flatMap(t=>{
+  const owners=t.settlement?.pointOwners;
+  const annex=t.settlement?.annex;
+  const rename:Record<string,string>=Object.create(null);
+  if(annex)for(const id of annex.sources??[annex.from])rename[id]=annex.to;
+  if(t.merge)for(const id of t.merge.countries)rename[id]=t.merge.id;
+  if(t.splitRemain)rename[t.country]=t.splitRemain.id;
+  return owners?.length||Object.keys(rename).length?[{owners,rename}]:[];
+ });
+}
+
 export type AdministrativeLevel=1|2;
 export interface AreaSelection {point:Point;level:AdministrativeLevel}
 export interface ParcelEdit extends AreaSelection {
@@ -47,6 +60,8 @@ export interface Claim {
  region?:string;
  parentRegion?:string;
  excludedRegions?:string[];
+ excludedPoints?:Point[];
+ legacyAttachment?:boolean;
  point?:Point;
  level?:AdministrativeLevel;
  name?:string;
@@ -70,9 +85,13 @@ export interface Settlement {
  factions?:WarFactions;
  subject?:string;
  exitReason?:'peace'|'surrender';
+ pointOwners?:[Point,string][];
  claims:Array<Claim & {from:string;to:string}>;
- annex?:{from:string;to:string};
+ annex?:{from:string;to:string;sources?:string[]};
  geometryRef?:string;
+ // A whole-owner substitution references the existing point-field partition.
+ // The script carries no rings for this transition.
+ pointTransfer?:{sources:string[];to:string;create:boolean};
  topology?:'adm-v1';
  affectedIds?:string[];
  // Country polygons grouped by side, in projected metres, including interior rings.
@@ -146,6 +165,10 @@ export function statusQuoPreview(time:number,pair:[string,string],factions:WarFa
   ]}};
 }
 export interface ArbitrationCommand {
+ previewRef?:string;
+ selectionId?:string;
+ allCounties?:boolean;
+ resolvePoints?:AreaSelection[];
  action:'begin'|'status'|'preview'|'annex'|'confirm'|'cancel'|'counties'|'candidates'|'hit'|'fill_enclaves';
  statusQuoOnly?:boolean;
  frozenRef?:string;
@@ -179,7 +202,7 @@ export interface ArbitrationCandidate extends AreaSelection {
  occupied?:boolean;
  bordersRecipient?:boolean;
  bordersRecipients?:string[];
- awards?:{to:string;area:number}[];
+ awards?:{to:string;area?:number;points?:number}[];
 }
 export function inSettlementTheater(candidate:ArbitrationCandidate,theater?:Bounds|null){
  if(!theater||candidate.occupied||candidate.awards?.length)return true;
@@ -233,10 +256,10 @@ export function claimMarks(claims:Settlement['claims'],group:'awards'|'claims'){
  const awards=shapes.map(shape=>({shape,kind:'award' as const}));
  return group==='awards'?awards:[...shapes.map(shape=>({shape,kind:'county' as const})),...awards];
 }
-export function directAnnexSequence(from:string,to:string):NonNullable<Settlement['sequence']>{
- const marks=[{shape:from,kind:'award' as const}];
+export function directAnnexSequence(from:string,to:string,sources=[from]):NonNullable<Settlement['sequence']>{
+ const marks=sources.map(shape=>({shape,kind:'award' as const}));
  return {duration:2,ratify:1.4,shapes:{},steps:[
-  {at:0,title:'吞并宣告',text:`${from} 全境并入 ${to} 版图。`,marks},
+  {at:0,title:'吞并宣告',text:`${sources.join('、')} 全境并入 ${to} 版图。`,marks},
   {at:1.4,title:'版图合并',text:'原国界转省界并复色统一。',marks}
  ]};
 }
@@ -264,6 +287,19 @@ export function readSettlement(value:unknown,assets?:Record<string,SettlementGeo
       c.excludedRegions!==undefined&&(!Array.isArray(c.excludedRegions)||c.excludedRegions.some(id=>typeof id!=='string'||!/^[A-Z]{3}-[12]-[1-9]\d*(?:@.+)?$/.test(id)))||
       c.cut&&(!point(c.cut.start)||!point(c.cut.end)||!point(c.cut.inside)))||
     s.annex&&(!s.annex.from||!s.annex.to||s.annex.from===s.annex.to||s.claims.length)))throw Error('无效的行政归属操作');
+ if(s.pointTransfer){
+  const {sources,to,create}=s.pointTransfer;
+  if(semantic||hasRef||s.claims.length||!Array.isArray(sources)||!sources.length||typeof create!=='boolean'||
+     typeof to!=='string'||!to||sources.some(id=>typeof id!=='string'||!id)||sources.includes(to)||
+     new Set(sources).size!==sources.length||s.pair[0]!==sources[0]||s.pair[1]!==to||
+     (create?!!s.annex:!s.annex||s.annex.to!==to||JSON.stringify(s.annex.sources??[s.annex.from])!==JSON.stringify(sources)))
+    throw Error('无效的整国归属点移交');
+ }
+ if(s.annex?.sources!==undefined){
+  const ids=s.annex.sources;
+  if(!semantic&&!s.pointTransfer||!Array.isArray(ids)||ids[0]!==s.annex.from||ids.includes(s.annex.to)||new Set(ids).size!==ids.length||
+     [...ids,s.annex.to].some(id=>typeof id!=='string'||!id.trim()||!s.affectedIds?.includes(id)))throw Error('无效的批量吞并来源');
+ }
  const asset=hasRef&&assets&&Object.hasOwn(assets,s.geometryRef!)?assets[s.geometryRef!]:undefined;
  if(requireAssets&&hasRef&&!asset&&s.borders===undefined)throw Error('Missing settlement geometry asset: '+s.geometryRef);
  if(asset){
@@ -281,6 +317,8 @@ export function readSettlement(value:unknown,assets?:Record<string,SettlementGeo
    ...(s.sequence&&asset.shapes?{sequence:{...s.sequence,shapes:asset.shapes}}:{})
   };
  }
+ if(s.pointOwners!==undefined&&(!Array.isArray(s.pointOwners)||s.pointOwners.some(row=>
+   !Array.isArray(row)||row.length!==2||!point(row[0])||typeof row[1]!=='string'||!row[1])))throw Error('无效的政权点归属');
  if(!semantic&&s.claims.some(c=>!c||!c.region&&(
     typeof c.from!=='string'||!c.from||typeof c.to!=='string'||!c.to||c.from===c.to||
     (c.level!==1&&c.level!==2)||!point(c.point)||typeof c.name!=='string'||
@@ -304,7 +342,7 @@ export function readSettlement(value:unknown,assets?:Record<string,SettlementGeo
  if(s.sequence){
   if(semantic&&'preset' in s.sequence){
    if(s.sequence.preset!=='direct-annex'||!s.annex||Object.keys(s.sequence).length!==1)throw Error('无效的停战演示预设');
-   const seq=directAnnexSequence(s.annex.from,s.annex.to);
+   const seq=directAnnexSequence(s.annex.from,s.annex.to,s.annex.sources);
    // Mark coordinates will be supplied by the atlas, after parsing.
    return readSettlement({...s,sequence:{duration:seq.duration,ratify:seq.ratify,steps:seq.steps}},assets,requireAssets,allowEmptyFactions);
   }
@@ -395,5 +433,11 @@ export function readTransition(value:unknown,assets?:Record<string,SettlementGeo
  }
  const allowEmptyFactions=t.kind==='split'||t.kind==='merge'||t.kind==='annex';
  if(t.settlement!==undefined)t.settlement=readSettlement(t.settlement,assets,requireAssets,allowEmptyFactions);
+ const move=t.settlement?.pointTransfer;
+ if(move&&(move.create
+   ?kind!=='merge'||t.merge?.id!==move.to||JSON.stringify(t.merge.countries)!==JSON.stringify(move.sources)
+   :kind!=='annex'||t.targetCountry!==move.to||t.country!==move.sources[0])){
+  throw Error('转场与归属点移交不一致');
+ }
  return t;
 }

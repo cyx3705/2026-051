@@ -91,10 +91,11 @@ export function drawSettlementSequence(ctx:CanvasRenderingContext2D|OffscreenCan
   const intensity=elapsed<=peakAt
    ?smooth((elapsed-startAt)/Math.max(0.15,leadIn))
    :1-smooth((elapsed-peakAt)/Math.max(0.15,fadeOut));
-  if(intensity<=0.01)return;
+  const alpha=0.82*intensity*(options?.holdThroughEnd?1:settleFade);
+  if(alpha<=0.004)return;
   ctx.save();
   ctx.globalCompositeOperation='screen';
-  ctx.fillStyle=`rgba(255,255,255,${(0.82*intensity).toFixed(3)})`;
+  ctx.fillStyle=`rgba(255,255,255,${alpha.toFixed(3)})`;
   for(const k of keys)ctx.fill(buildPath(shapes[k]),'evenodd');
   ctx.restore();
  };

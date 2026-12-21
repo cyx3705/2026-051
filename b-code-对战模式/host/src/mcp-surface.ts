@@ -227,7 +227,14 @@ export class UnifiedNomosMcp {
     return{jsonrpc:'2.0',id,result};
    }catch(err){
     if(err instanceof ScriptInputError)return{jsonrpc:'2.0',id,error:err.rpcError};
-    return{jsonrpc:'2.0',id,result:{content:[{type:'text',text:(err as Error).message||String(err)}],isError:true}};
+    const reason=String((err as Error).message||err).split(/\r?\n\s+at /)[0].replace(/^(?:page\.evaluate: )?(?:Error: )?/,'');
+    const code=reason.includes('最近候选')?'invalid_field_points':/版本已变化|草案已更新/.test(reason)?'stale_revision':
+     /超时|timeout/i.test(reason)?'timeout':/未被认领|已撤回/.test(reason)?'not_claimed':'operation_failed';
+    const data:{code:string;reason:string;suggestions?:unknown}={code,reason};
+    if(code==='invalid_field_points'){
+     try{data.suggestions=JSON.parse(reason.slice(reason.indexOf('[')));}catch{/* preserve the original message */}
+    }
+    return{jsonrpc:'2.0',id,result:{content:[{type:'text',text:reason}],structuredContent:data,isError:true}};
    }
   }
   return{jsonrpc:'2.0',id,error:{code:-32601,message:'Method not found: '+req.method}};

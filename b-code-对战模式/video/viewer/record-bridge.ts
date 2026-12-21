@@ -938,6 +938,11 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
   }
 
   async function directorKeyframe(time: number, c: FrameConfig, cam = camera) {
+    // Diplomacy advances the video clock directly. A seek to that same time
+    // can skip seekDirector even though the worker still owns the previous grid.
+    if (frontline.colorPending || frontline.activeEpochIndex !== frontline.clockAt(time).epochIndex) {
+      await waitForSimulationAt(time);
+    }
     if(c.renderSurface===false){
       syncFrameCamera(cam);
       return directorTelemetry(c,cam);
@@ -1388,10 +1393,12 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
     // Unrendered prefix frames still advance camera smoothing and apply every scripted event.
     // A later seek integrates every intervening model tick before a field-dependent camera or draw.
     const warmSituations=warmup&&!state.hideSituationHud&&!settlementAt(frontline,time)&&frontline.activeSituationsAt(time).length>0;
+    let expandedAtStart = false;
     if (!warmup || warmSituations || !compiledPlan || (!c.camera && !settlementAt(frontline,time))) {
       const simStarted = performance.now();
       await waitForSimulationAt(simulationTime);
-      if (!warmup && simulationTime > 0) await maybeExpandActiveGrid();
+      // Expand at t=0 and during prefix warmup so intro, t=0, t>0, and parallel lanes share the same grid.
+      expandedAtStart = (await maybeExpandActiveGrid()) && simulationTime <= 1e-6;
       frameTimings.simWaitMs += performance.now() - simStarted;
     }
     let targetCam = exportBaseCamera??camera;
@@ -1426,6 +1433,9 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
           }
           if (Number.isFinite(x0)) peaceBounds = [x0, y0, x1, y1];
         }
+      }
+      if (expandedAtStart) {
+        compiledPlan.tracker.reset(compiledPlan.tracker.desiredAt(0, sb, fb, c.width, c.height, null, coverage?.fit));
       }
       targetCam = compiledPlan.tracker.stepTo(time, sb, fb, c.width, c.height, peaceBounds, coverage?.fit);
     }
@@ -1489,6 +1499,8 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
       if (compiledPlan) await advanceCompiledEventsTo(0);
       const simStarted = performance.now();
       await waitForSimulationAt(0);
+      // Match the expanded grid used at t>0 so intro handoff never zooms out in a single frame.
+      await maybeExpandActiveGrid();
       frameTimings.simWaitMs += performance.now() - simStarted;
       const sb = sceneDomainBounds(frontline.scene,frontline.scene.bounds,deps.isGlobeActive())!;
       const fb = frontline.getFrontBounds?.() || frontline.getFrontCameraBounds?.() || frontline.scene.bounds;
@@ -1525,10 +1537,17 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
       if(!compiledPlan||!frontline.worker||frontline.scene?.showcase)throw Error('Export checkpoints require a battle grid');
       if(frontline.colorPending)await waitUntil(()=>!frontline.colorPending,'checkpoint simulation',frontline.worker);
       const {current,target,vel,lastTime,initialized}=compiledPlan.tracker;
-      const saved:RecordCheckpoint={frontline:await frontline.captureExportCheckpoint(Boolean(appliedIds)),appliedIdx:compiledPlan.appliedIdx,
+      // Political edits already have a reproducible region plan. Save the
+      // actual solver, tracker and grid, not a second copy of every source
+      // county ring. restore-export loads the same control regions on demand.
+      const epoch=frontline.epochPlans[frontline.activeEpochIndex];
+      const includeRegions=Boolean(appliedIds)&&!epoch?.transition?.settlement?.pointTransfer;
+      const saved:RecordCheckpoint={frontline:await frontline.captureExportCheckpoint(includeRegions),appliedIdx:compiledPlan.appliedIdx,
         ...(appliedIds?{appliedOrderIds:appliedIds.orders,appliedDynIds:appliedIds.dynamics}:{}),
         tracker:{current:{...current},target:{...target},vel:{...vel},lastTime,initialized},
         camera:{...camera},gaze:recordGaze.capture(),firstSceneTime,manualCamera:compiledPlan.manualCamera??null,eventPoses:captureEventPoses()};
+      if(saved.frontline.solver.epochIndex!==frontline.clockAt(saved.frontline.time).epochIndex)
+        throw Error('战局检查点与当前求解阶段不一致');
       if(appliedIds&&saved.frontline.solver.epochIndex===0)saved.initialGrid=frontline.epochPlans[0].model;
       if(appliedIds&&saved.frontline.solver.epochIndex>0){
         const plan=frontline.epochPlans[saved.frontline.solver.epochIndex];
@@ -1771,9 +1790,12 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
         const assets=await loadStaticBattleAssets(undefined,combatLayer.historicalYear);
         return countryCameraBounds(assets.countries,ids,frontline.scene,deps.isGlobeActive());
       },
-      async listCountries() {
-        const assets = await loadStaticBattleAssets(undefined,combatLayer.historicalYear);
-        return listCountryDirectory(assets.countries);
+      async listCountries(neighborIds?:string[]) {
+        const data = combatLayer.data??(await loadStaticBattleAssets(undefined,combatLayer.historicalYear)).countries;
+        const rows=listCountryDirectory(data);
+        if(!neighborIds)return rows;
+        const neighbors=combatLayer.landNeighbors(data.countries,neighborIds);
+        return rows.filter(c=>Object.hasOwn(neighbors,c.id)).map(c=>({...c,neighbors:neighbors[c.id]}));
       },
       async startBattle(script, c, opts) {
         await renderAPI.loadBattleScript!(script, c, opts);
@@ -1788,6 +1810,11 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
       sharedMap,
       advance: advanceDirector,
       async stepTo(time,c,live){
+        // The political receipt needs the opening grid only. Check its outer
+        // margin before the first tick, just as order planning does before a push.
+        const epoch=frontline.epochPlans[frontline.activeEpochIndex] as EpochPlan|undefined;
+        if(epoch?.transition && time>=frontline.time && Math.abs(frontline.time-epoch.startVideoTime)<1e-6 &&
+           !epoch.regridHistory?.length)await maybeExpandActiveGrid();
         return (await advanceDirector({to:time,live},c)).telemetry;
       },
       async advanceReplay(time,c){

@@ -529,6 +529,14 @@ function boxGap(a:Bounds,b:Bounds){
  return Math.hypot(Math.max(0,a[0]-b[2],b[0]-a[2]),Math.max(0,a[1]-b[3],b[1]-a[3]));
 }
 
+// The worker samples polygons on this projected grid. Keep whole components
+// (including holes) and retain the full source on the plan for later expansion.
+export function gridCountryPolygons(countries:Record<string,Point[][][]>|undefined,bounds:Bounds){
+ if(!countries)return undefined;
+ return Object.fromEntries(Object.entries(countries).map(([id,parts])=>
+  [id,parts.filter(part=>boxGap(componentMetric(part).box,bounds)===0)]));
+}
+
 function wrappedBoxGap(a:Bounds,b:Bounds){
  const ac=(a[0]+a[2])*.5,bc=(b[0]+b[2])*.5;
  const shift=Math.round((ac-bc)/MERCATOR_WORLD_WIDTH)*MERCATOR_WORLD_WIDTH;
@@ -1420,6 +1428,7 @@ export function projectEpochTransitionFields(
  const fromSideNum:0|1|null=transition.fromSide==='red'?0:transition.fromSide==='blue'?1:null;
  const toSideNum:0|1|null=transition.toSide==='red'?0:transition.toSide==='blue'?1:null;
  if(kind==='annex'){
+  const transferred=new Set(transition.settlement?.annex?.sources??[transition.country]);
   if(fromSideNum!==null){
    const oppSide:0|1=(1-fromSideNum) as 0|1;
    const oppVal=oppSide===0?-750:750;
@@ -1429,7 +1438,7 @@ export function projectEpochTransitionFields(
    const prevFromIds=fromSideNum===0?prevFactions.red:prevFactions.blue;
    const prevOppIds=oppSide===0?prevFactions.red:prevFactions.blue;
    for(const id of prevFromIds){
-    if(id===transition.country)continue;
+    if(transferred.has(id))continue;
     const m=countryMasks[id];if(m)for(let i=0;i<n;i++)if(m[i])allyMask[i]=1;
    }
    for(const id of prevOppIds){
@@ -1690,7 +1699,12 @@ export async function prepareTransitionEpoch(
   }
  }
  let prevSubjectRings:Point[][]|undefined;
- if(transition.kind==='merge'&&transition.merge){
+ if(transition.kind==='annex'&&transition.settlement?.pointTransfer){
+  // The animated source groups are bound to the exact pre-transfer parts,
+  // including neutral members and prior awards absent from the old grid.
+  prevSubjectRings=transition.settlement.pointTransfer.sources.flatMap(id=>
+   transition.settlement?.sequence?.shapes[id]??prevPolys?.[id]?.flat()??[]);
+ }else if(transition.kind==='merge'&&transition.merge){
   const m=transition.merge;
   const sameSideSet=new Set(m.side==='red'?prevFactions.red:m.side==='blue'?prevFactions.blue:[]);
   const newlyJoinedRings:Point[][]=[];

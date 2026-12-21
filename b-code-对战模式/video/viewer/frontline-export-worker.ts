@@ -84,7 +84,7 @@ async function forward(msg:WorkerInput|ExportWorkerInput){
  let outputs:any[]=[];
  if(msg.type!=='time'||!timed||!ticks.has(t0)||!ticks.has(t1)){
   const request={...msg,resident:[...ticks.keys()]};
-  const bodyData=msg.type==='set-epoch'||msg.type==='init'?packSolverPacket(request):JSON.stringify(request);
+  const bodyData=msg.type==='set-epoch'||msg.type==='init'||msg.type==='regrid'?packSolverPacket(request):JSON.stringify(request);
   const response=await fetch(await sessionEndpoint(),{method:'POST',priority:'high',body:bodyData});
   if(!response.ok)throw Error(await response.text());
   const body=await response.arrayBuffer(),size=new DataView(body).getUint32(0,true);

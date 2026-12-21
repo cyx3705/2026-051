@@ -58,7 +58,7 @@ export interface DirectorController {
  mergeCountries(command:any):Promise<any>;
  continueAfterSettlement?(config?:FrameConfig):Promise<any>;
  countryCameraBounds(ids:string[]):Promise<Bounds|null>;
- listCountries():Promise<Array<{id:string;name:string;neighbors:string[];bounds:Bounds}>>;
+ listCountries(neighborIds?:string[]):Promise<Array<{id:string;name:string;neighbors:string[];bounds:Bounds}>>;
  countryMarkerAnchors?(ids:string[]):Record<string,[number,number]>;
  startBattle(script:BattleScript,config:FrameConfig,opts?:{startEpochIndex?:number;skipInitialSim?:boolean;confirmedTerritories?:boolean;checkpointUrl?:string}):Promise<BattleTelemetry>;
  advance(step:DirectorAdvance,config:FrameConfig):Promise<{telemetry:BattleTelemetry;resolvedCount:number}>;

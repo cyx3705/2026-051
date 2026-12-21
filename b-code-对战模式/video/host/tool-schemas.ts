@@ -2,6 +2,11 @@ import {BATTLE_MAP_MARKER_KINDS} from '../contracts/battle-script.js';
 import {battleMcpCommands} from '../contracts/command-bindings.js';
 import {DIRECTOR_ROUND_SECONDS,MAX_CITY_ADVANCE_GAP_SECONDS,MIN_AI_CITY_TARGETS,MIN_AI_ROUND_EVENTS,MIN_CITY_FRONT_DISTANCE_RATIO} from '../contracts/director.js';
 
+const TASK_FIELDS={
+ background:{type:'boolean',description:'后台执行并立即返回 taskId，省略截图。轮询 nomos_settlement_status({taskId}) 获取阶段和最终结果。'},
+ taskId:{type:'string',minLength:1,maxLength:128,description:'可自定幂等编号。当前宿主保留最近 32 条任务，同一编号和参数重试只查回执。'},
+ expectedRevision:{type:'integer',minimum:0,description:'共享战局版本'}
+};
 const PAIR_SCHEMA={type:'array',minItems:2,maxItems:2,items:{type:'number'}};
 const MARKER_SCHEMA={
  anyOf:[
@@ -76,29 +81,35 @@ const MUSIC_CUE_SCHEMA={
 export const battleDiplomacyTools=[
  {
   name:'nomos_settlement_status',
-  description:'查询停战草案与候选区。',
+  description:'查询草案。level=2 查县，province 可指定正式省点。候选 to 是可接收国列表，owner 为整块当前归属，部分转让看 awards。独立岛屿可能为一级，按返回的 level 使用。adm2=null 表示未加载，按 nextOffset 翻页。',
   annotations:{readOnlyHint:true},
   inputSchema:{type:'object',properties:{
    verbose:{type:'boolean'},includeCandidates:{type:'boolean',default:false},
    level:{enum:['1','2','all'],default:'1',description:'省/县/全'},
-   candidateLimit:{type:'integer',minimum:1,maximum:200,default:120}
+   selectionId:{type:'string',description:'只读核对已保存拍照选区。selectionPlan 列出原序号、正式点、整国及未匹配操作。'},
+   from:{type:'string',description:'原归属国 ID'},province:previewPick(1,PAIR_SCHEMA),
+   resolvePoints:{type:'array',minItems:1,maxItems:1000,items:{type:'object',required:['point','level'],properties:{point:PAIR_SCHEMA,level:{enum:[1,2]}}},description:'批量返回最近正式点、上级省点和投影距离。只读，不自动改选。'},
+   taskId:{type:'string',description:'查询异步任务进度或最终回执'},
+   candidateOffset:{type:'integer',minimum:0,default:0},candidateLimit:{type:'integer',minimum:1,maximum:1000,default:120}
   }}
  },
  {
   name:battleMcpCommands.finish,
   description:'签署或取消草案。revision为草案版本，expectedRevision为共享版本。',
-  inputSchema:{type:'object',required:['action'],properties:{
+  inputSchema:{type:'object',required:['action'],properties:{...TASK_FIELDS,
    verbose:{type:'boolean'},action:{enum:['confirm','cancel']},session:{type:'string'},revision:{type:'integer',minimum:0},
    expectedRevision:{type:'integer',minimum:0},continueAfter:{type:'boolean',description:'签署终局和约后继续推演'},includeImage:{type:'boolean',default:false},mapMarker:MARKER_SCHEMA
   }}
  },
  {
   name:battleMcpCommands.provinces,
-  description:'按坐标或 view+label 选省。',
+  description:'按正式省点或 view+label 选省。',
   inputSchema:{
    type:'object',
-   properties:{
+   properties:{...TASK_FIELDS,
     verbose:{type:'boolean'},
+    selectionId:{type:'string',description:'导入拍照选区到已打开草案，按原顺序执行，仅预览不签署。'},
+    selectionRows:{type:'array',items:{type:'integer',minimum:0},description:'选区的零起始序号，只允许 status 为 award 或 return 的记录。整国请用批量吞并。'},
     view:VIEW,provinces:{type:'array',items:previewPick(1,PAIR_SCHEMA,true)},
     annex:{
      oneOf:[
@@ -114,12 +125,12 @@ export const battleDiplomacyTools=[
  },
  {
   name:battleMcpCommands.counties,
-  description:'按坐标或 view+label 选省县。',
+  description:'按正式省县点或 view+label 选省县。只传省点或 add 配空数组列县。撤县后整省主张的 excludedPoints 记录例外，主张数可能不变。',
   inputSchema:{
    type:'object',$defs:WORLD_DEFS,
    required:['province'],
-   properties:{
-    view:VIEW,province:previewPick(1,WORLD_REF),
+   properties:{...TASK_FIELDS,
+    verbose:{type:'boolean'},view:VIEW,province:previewPick(1,WORLD_REF),
     counties:{type:'array',items:previewPick(2,WORLD_REF,true)},
     mode:{enum:['replace_province','add','remove'],default:'replace_province'},
     includeImage:{type:'boolean'}
@@ -132,7 +143,7 @@ export const battleDiplomacyTools=[
   inputSchema:{
    type:'object',$defs:WORLD_DEFS,
    required:['county'],
-   properties:{
+   properties:{...TASK_FIELDS,
     view:VIEW,county:previewPick(2,WORLD_REF),
     start:WORLD_REF,
     end:WORLD_REF,
@@ -148,7 +159,7 @@ export const battleDiplomacyTools=[
   inputSchema:{
    type:'object',$defs:WORLD_DEFS,
    required:['action'],
-   properties:{
+   properties:{...TASK_FIELDS,
     action:{enum:['assign','join','leave','begin','status','preview','annex']},
     red:{type:'array',items:{type:'string'}},
     blue:{type:'array',items:{type:'string'}},
@@ -178,19 +189,19 @@ export const battleDiplomacyTools=[
  {
   name:battleMcpCommands.peace,
   description:'打开指定国家的单独媾和或投降草案，确认后退出。',
-  inputSchema:{type:'object',required:['country'],properties:{
+  inputSchema:{type:'object',required:['country'],properties:{...TASK_FIELDS,
    country:{type:'string'},reason:{enum:['peace','surrender']},expectedRevision:{type:'integer'}
   }}
  },
  {
   name:'nomos_direct_annex',
-  description:'立即吞并一国(2s并入动画并记入大事记)',
+  description:'一次吞并一个或多个国家，共用 2 秒转场和一次检查点。',
   inputSchema:{
    type:'object',
    required:['from','to'],
-   properties:{
+   properties:{...TASK_FIELDS,
     verbose:{type:'boolean'},
-    from:{type:'string',description:'被吞并国'},
+    from:{oneOf:[{type:'string'},{type:'array',items:{type:'string'},uniqueItems:true,minItems:1}],description:'被吞并国或国家列表'},
     to:{type:'string',description:'吞并国'},
     title:{type:'string'},
     summary:{type:'string'},
@@ -210,7 +221,7 @@ export const battleDiplomacyTools=[
   inputSchema:{
    type:'object',
    required:['country','newName'],
-   properties:{
+   properties:{...TASK_FIELDS,
     verbose:{type:'boolean'},
     country:{type:'string'},
     newName:{type:'string'},
@@ -256,11 +267,11 @@ export const battleDiplomacyTools=[
  },
  {
   name:'nomos_merge_countries',
-  description:'多国同时整体合并为新国家并消融国界(2.6s)，支持自定义color。',
+  description:'新建国家需要 newName。newId 为成员国时按批量吞并处理，保留主国名称、阵营、旗帜和配色。',
   inputSchema:{
    type:'object',
-   required:['countries','newName'],
-   properties:{
+   required:['countries'],
+   properties:{...TASK_FIELDS,
     verbose:{type:'boolean'},
     countries:{type:'array',minItems:2,items:{type:'string'}},
     newName:{type:'string'},
@@ -294,11 +305,11 @@ export const validScriptExample='battle Austria vs Hungary duration=5 intro=0 fp
 export const battleDirectingTools=[
  {
   name:'nomos_list_countries',
-  description:'返回英文 id、中文 zh 和相邻候选 nb，需另核陆地接壤。',
+  description:'返回英文 id、中文 zh 和底图共享陆地边界的邻国 nb。只需快速候选可传 neighbors=candidates。',
   inputSchema:{
    type:'object',
    properties:{
-    filter:{type:'string',description:'ISO3 精确查，其余按 ID 或名称子串查。多国用 | 分隔，如 西班牙|葡萄牙'},filters:{type:'array',items:{type:'string'}},
+    neighbors:{enum:['land','candidates'],default:'land'},filter:{type:'string',description:'ISO3 精确查，其余按 ID 或名称子串查。多国用 | 分隔，如 西班牙|葡萄牙'},filters:{type:'array',items:{type:'string'}},
     limit:{type:'integer',minimum:0,maximum:300,default:35,description:'0返全部'},
     offset:{type:'integer',minimum:0,default:0,description:'续页nextOffset'}
    }
@@ -306,16 +317,16 @@ export const battleDirectingTools=[
  },
  {
   name:'nomos_validate_script',
-  description:'校验剧本；situation为画面字幕。失败附行号，成功返时长、轨道、字幕缺口及终局。',
+  description:'留空校验当前活动剧本。situation为画面字幕。失败附行号，成功返时长、轨道、字幕缺口及终局。',
   annotations:{readOnlyHint:true},
-  inputSchema:{type:'object',oneOf:[{required:['script']},{required:['scriptPath']}],properties:{
+  inputSchema:{type:'object',not:{required:['script','scriptPath']},properties:{
    script:{type:'string',examples:[validScriptExample]},
    scriptPath:{type:'string',minLength:1,description:'项目内 .nomos 或 .json 文件，路径相对项目根'}
   }}
  },
   {
   name:'nomos_start_battle',
-  description:'用英文 id 数组 red、blue 或 scenario=peacetime 建局并覆盖 current.nomos。返回控制百分比 red/blue、cities 对象数组、live.revision。',
+  description:'Russia 和 XKG 是独立参战方，单独媾和只退出指定方。用英文 id 数组 red、blue 或 scenario=peacetime 建局并覆盖 current.nomos。返回控制百分比 red/blue、cities 对象数组、live.revision。',
   inputSchema:{
    type:'object',
    properties:{
@@ -427,7 +438,7 @@ export const battleDirectingTools=[
   inputSchema:{
    type:'object',
    properties:{
-    compact:{type:'boolean',default:true,description:'曲目|秒，false取详情'},
+    compact:{type:'boolean',default:true,description:'完整相对路径|秒，路径可直接试听，false 取详情'},
     country:{type:'string',description:'ISO3或中英文/路径子串'},
     category:{enum:BGM_CATEGORIES},
     query:{type:'string',description:'曲名'},
@@ -454,12 +465,12 @@ export const battleDirectingTools=[
  },
  {
   name:'nomos_set_bgm',
-  description:'管理配乐/静音。play前须试听。',
+  description:'管理配乐/静音。play 前须试听。修改后请使用返回的 live.revision。',
   inputSchema:{
    type:'object',
    $defs:{cue:MUSIC_CUE_SCHEMA},
    properties:{
-    action:{enum:['upsert','remove','list','preview'],description:'默认有曲目则upsert，否则list'},
+    expectedRevision:{type:'integer',minimum:0},action:{enum:['upsert','remove','list','preview'],description:'默认有曲目则upsert，否则list'},
     cues:{type:'array',items:{$ref:'#/$defs/cue'}},
     cue:{$ref:'#/$defs/cue'},
     track:{type:'string'},

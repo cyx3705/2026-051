@@ -4,7 +4,7 @@ export const hostMcpSchemas=[
  {
   name:'nomos_system_status',
   description:'查宿主、战局与最近3个任务。',
-  inputSchema:{type:'object',properties:{includeDiagnostics:{type:'boolean',description:'附加诊断与路径',default:false}}}
+  inputSchema:{type:'object',properties:{taskId:{type:'string',description:'查询对战操作进度或最终回执'},includeDiagnostics:{type:'boolean',description:'附加诊断与路径',default:false}}}
  },
  {
   name:command.exportVideo,

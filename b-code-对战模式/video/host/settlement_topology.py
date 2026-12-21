@@ -6,9 +6,154 @@ from urllib.error import HTTPError
 import shapely as sh
 from shapely.geometry import shape
 
-from Settlement import (Arbitration, clean, coords_to_geom, cut_county, display_lines, display_rings, fetch_json, fit_to_country,
-                        load_country_geom, polygons, project,
-                        punch_nested_enclaves, survey_tolerance, _build_country_index)
+# Compatibility reader for archived ADM-v1 scripts only. The point editor
+# never fits polygons to a national outline or rebuilds these overlays.
+import math
+from shapely.geometry import Polygon
+from Settlement import (Arbitration, R, clean, cut_county, display_lines, display_rings,
+                        fetch_json, polygons, project)
+
+
+def _build_country_index(country):
+    parts = polygons(country)
+    if not parts:
+        return None
+    return parts, sh.STRtree(parts)
+
+
+def _country_from_polys(polys, *, local=False):
+    valid = []
+    for p in polys:
+        if p.is_empty:
+            continue
+        if p.is_valid:
+            valid.append(p)
+        elif local:
+            # Footprint rings already distinguish exterior and interior cycles.
+            valid.extend(polygons(sh.make_valid(p, method='structure', keep_collapsed=False)))
+        else:
+            valid.extend(polygons(sh.make_valid(p)))
+    if not valid:
+        return Polygon()
+    if len(valid) == 1:
+        return valid[0]
+    if len(valid) > 400:
+        return sh.multipolygons(valid)
+    mp = sh.multipolygons(valid)
+    return mp
+
+
+def survey_tolerance(south, north):
+    half_step = R*math.radians(.000005)
+    return math.hypot(.5+half_step, .5+half_step*math.cosh(max(abs(south),abs(north))/R))+.02
+
+
+def _align_survey_vertices(geom, boundary, tolerance):
+    """Match reprojected point-unit vertices to the frozen boundary before clipping."""
+    from scipy.spatial import cKDTree
+    vertices = sh.get_coordinates(geom)
+    reference = sh.get_coordinates(boundary)
+    # GEOS snap scans the reference for each vertex. Long coastlines can
+    # contain hundreds of thousands of vertices on both sides.
+    _, indices = cKDTree(reference).query(vertices, distance_upper_bound=tolerance)
+    matched = indices < len(reference)
+    if not matched.any():
+        return geom
+    vertices[matched] = reference[indices[matched]]
+    aligned = sh.set_coordinates(geom, vertices)
+    return aligned if aligned.is_valid else sh.make_valid(aligned, method='structure', keep_collapsed=False)
+
+
+def fit_to_country(geom, country, outline, index=None, local=False):
+    """Reconcile metre-quantized, five-decimal GeoJSON with the projected country footprint."""
+    if geom.is_empty:
+        return geom
+    west, south, east, north = geom.bounds
+    tolerance = survey_tolerance(south, north)
+    rx0, ry0, rx1, ry1 = west-2*tolerance, south-2*tolerance, east+2*tolerance, north+2*tolerance
+    if index is not None:
+        parts, tree = index
+        window = sh.box(rx0, ry0, rx1, ry1)
+        hits = tree.query(window)
+        if not len(hits):
+            return Polygon()
+        hit_parts = [parts[int(idx)] for idx in hits]
+        if len(hit_parts) == 1:
+            sh.prepare(hit_parts[0])
+            if sh.covers(hit_parts[0], window):
+                return geom
+        if local:
+            clipped = [sh.clip_by_rect(part, rx0, ry0, rx1, ry1) for part in hit_parts]
+            local_country = sh.union_all([g if g.is_valid else clean(g) for g in clipped])
+            if local_country.is_empty:
+                return Polygon()
+        else:
+            local_country = hit_parts[0] if len(hit_parts) == 1 else sh.union_all(hit_parts)
+        nearby = sh.clip_by_rect(local_country.boundary, rx0, ry0, rx1, ry1)
+        if not nearby.is_empty:
+            if local and int(sh.get_num_coordinates(geom))*int(sh.get_num_coordinates(nearby)) > 1_000_000:
+                geom = _align_survey_vertices(geom, nearby, tolerance)
+            else:
+                geom = clean(sh.snap(geom, nearby, tolerance))
+        if local:
+            if local_country.covers(geom):
+                return geom
+            clipped = geom.intersection(local_country)
+            return clipped if clipped.geom_type in ('Polygon', 'MultiPolygon') else sh.union_all(polygons(clipped))
+        return geom if local_country.covers(geom) else clean(geom.intersection(local_country))
+    nearby = sh.clip_by_rect(outline, rx0, ry0, rx1, ry1)
+    if not nearby.is_empty:
+        geom = clean(sh.snap(geom,nearby,tolerance))
+    return geom if country.covers(geom) else clean(geom.intersection(country))
+
+
+def coords_to_geom(polys_coords):
+    built = []
+    for coords in polys_coords or []:
+        if not coords:
+            continue
+        built.append(clean(Polygon(coords[0], coords[1:])))
+    return clean(sh.union_all(built)) if built else Polygon()
+
+
+def punch_nested_enclaves(geoms):
+    """Subtract strictly smaller contained enclave polygons from outer polygons so sibling regions never overlap."""
+    geoms = list(geoms)
+    if len(geoms) < 2:
+        return geoms
+    tree = sh.STRtree(geoms)
+    areas = [float(g.area) for g in geoms]
+    result = []
+    for i, gi in enumerate(geoms):
+        ai = areas[i]
+        if gi.is_empty or ai <= 0:
+            result.append(gi)
+            continue
+        inners = []
+        for ji in tree.query(gi):
+            j = int(ji)
+            if j == i:
+                continue
+            aj = areas[j]
+            if aj <= 0 or aj >= ai * 0.98:
+                continue
+            gj = geoms[j]
+            inter = gi.intersection(gj).area
+            if inter >= aj * 0.90:
+                inners.append(gj)
+        if inners:
+            punched = clean(gi.difference(sh.union_all(inners)))
+            result.append(punched)
+        else:
+            result.append(gi)
+    return result
+
+
+def load_country_geom(origin, cid, code):
+    # Legacy atlas reader, never used for point edits.
+    fp = fetch_json(origin, '/_engine/regions/footprint/' + code)
+    return _country_from_polys([Polygon(fp['rings'][c['first']], fp['rings'][c['first']+1:c['first']+c['count']])
+                                for c in fp['components']])
 
 
 def encode_faces(masks, fixed_nodes=frozenset()):

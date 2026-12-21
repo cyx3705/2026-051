@@ -1,3 +1,4 @@
+import {projectPointHistory} from '../contracts/territory-replay.js';
 /* Battle script compiler runtime, deterministic camera/timeline driver, AI coordinate overlay & battlefield telemetry. */
 import {buildCombatCoalition,buildPeacetimeScene,prepareTransitionEpoch,fetchHistoricalCountries,historicalControlPolygons,loadCombatFootprint,resolveCountryEntry,prepareBattlePocketGeography} from './combat-builder.js';
 import {CONTROL_FILL_OPACITY,resolveControlStyleColors} from './combat-colors.js';
@@ -236,6 +237,7 @@ export async function prepareSceneEpochPlans(countriesData:any,cities:any[],scen
  transitionPolys:Record<string,Point[][][]>;
  transitionDetails:Record<string,TransitionVisualPolys>;
 }>{
+ projectPointHistory(scene.transitions??[],countriesData);
  const initialFactions=scriptFactions({pair:scene.participants as [string,string],factions:scene.factions,scenario:scene.scenario?.generator});
  const allTransitions=[...(scene.transitions??[])].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
  const transitions=allTransitions.filter(changesBattlefield);
@@ -319,7 +321,7 @@ export async function prepareSceneEpochPlans(countriesData:any,cities:any[],scen
   const kind=tr.kind??(tr.fromSide==='neutral'?'join':'switch');
   const annexedFrom=kind==='annex'?(tr.settlement?.annex?.from||tr.country):tr.settlement?.annex?.from;
   const annexTo=tr.targetCountry||tr.settlement?.annex?.to;
-  if(annexedFrom&&annexTo)addAbsorbedCode(annexTo,annexedFrom);
+  if(annexedFrom&&annexTo)for(const id of tr.settlement?.annex?.sources??[annexedFrom])addAbsorbedCode(annexTo,id);
   if(kind==='merge'&&tr.merge){
    for(const cid of tr.merge.countries)addAbsorbedCode(tr.merge.id,cid);
   }

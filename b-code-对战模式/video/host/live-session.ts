@@ -8,6 +8,13 @@ import type {BattleTelemetry} from '../contracts/battle-script.js';
 import type {Point,SharedMapFrame} from '../../host/contracts/index.js';
 
 type Result={content:any[]};
+type OperationTask={taskId:string;operation:string;session:string;fingerprint:string;started:number;
+ stage:'queued'|'running'|'publishing'|'completed'|'failed';ended?:number;result?:unknown;error?:string};
+const textResult=(value:unknown):Result=>({content:[{type:'text',text:JSON.stringify(value)}]});
+function taskInfo(t:OperationTask,full=false){
+ return {taskId:t.taskId,operation:t.operation,session:t.session,stage:t.stage,elapsedMs:(t.ended??Date.now())-t.started,
+  ...(full?{result:t.result,error:t.error}:{})};
+}
 type Call=(tool:string,args:any)=>Promise<Result>;
 type Receipt={id:string;action:string;time:number;revision:number;description:string};
 type Pending={apply:()=>Promise<void>};
@@ -54,6 +61,9 @@ export class LiveSession {
  private viewers=new Map<ServerResponse,{frames:boolean;lastEvent:number;lastSession?:string}>();
  private eventId=0;
  private work=Promise.resolve();
+ private preparingDraft=false;
+ private tasks=new Map<string,OperationTask>();
+ private get activeTasks(){return [...this.tasks.values()].filter(t=>!t.ended);}
  private pending:Pending[]=[];
  private receipts=new Map<string,Promise<Receipt>>();
  private edits:Receipt[]=[];
@@ -153,17 +163,78 @@ export class LiveSession {
  }
 
  async tool(name:string,args:any={},viewerPlayback=false):Promise<Result>{
+  if((name==='nomos_settlement_status'||name==='nomos_system_status')&&args.taskId){
+   const task=this.tasks.get(args.taskId);
+   if(!task)throw Error('未找到任务，任务回执仅在当前宿主保留最近 32 条');
+   return textResult(taskInfo(task,true));
+  }
+  if(name===battleMcpCommands.counties&&args.province?.point&&args.includeImage===false&&!args.confirm&&
+     (args.counties===undefined||args.mode==='add'&&Array.isArray(args.counties)&&!args.counties.length)&&
+     this.director.activeArbitration&&!this.preparingDraft){
+   return this.serial(async()=>{
+    const result=await this.call('nomos_settlement_status',{province:args.province,candidateLimit:1000,verbose:args.verbose});
+    const state=JSON.parse(result.content[0].text);
+    if(!state.province)throw Error('请先打开可选地的划界草案');
+    return textResult({phase:state.phase,session:state.session,revision:state.revision,province:state.province,
+     ...state.preview,items:state.candidates,nextOffset:state.nextOffset,live:{revision:this.revision}});
+   });
+  }
+  if(viewerPlayback||!politicalTools.has(name))return this.runTool(name,args,viewerPlayback);
+  const {background,taskId=randomUUID(),...input}=args;
+  if(typeof taskId!=='string'||!taskId.trim()||taskId.length>128)throw Error('taskId 需要 1 至 128 个字符');
+  if(background)input.includeImage=false;
+  const fingerprint=JSON.stringify([name,input],(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?
+    Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+  const previous=this.tasks.get(taskId);
+  if(previous){
+   if(previous.fingerprint!==fingerprint||previous.session!==this.session)throw Error('此 taskId 已用于其他请求或战局');
+   return textResult(taskInfo(previous,true));
+  }
+  for(const [id,t] of this.tasks){
+   if(this.tasks.size<32)break;
+   if(t.ended)this.tasks.delete(id);
+  }
+  if(this.tasks.size>=32)throw Error('战局任务队列已满，请稍后重试');
+  const task:OperationTask={taskId,operation:name,session:this.session,fingerprint,started:Date.now(),stage:'queued'};
+  this.tasks.set(taskId,task);
+  const pending=this.runTool(name,input,false,task).then(result=>{
+   task.stage='completed';task.ended=Date.now();
+   task.result=JSON.parse(result.content[0].text);
+   return result;
+  }).catch(e=>{
+   task.stage='failed';task.ended=Date.now();
+   task.error=String(e?.message??e).split('\n    at ')[0].replace(/^page\.evaluate: (Error: )?/,'');
+   throw e;
+  });
+  if(!background)return pending;
+  void pending.catch(()=>{});
+  return textResult(taskInfo(task));
+ }
+
+ private async runTool(name:string,args:any,viewerPlayback:boolean,task?:OperationTask):Promise<Result>{
+  // A draft isn't published until capture completes. Polling must not wait for
+  // the geometry worker or expose a partially updated revision.
+  if(name==='nomos_settlement_status'&&(this.preparingDraft||this.activeTasks.length)){
+   return {content:[{type:'text',text:JSON.stringify({phase:'preparing',time:this.time,tasks:this.activeTasks.map(t=>taskInfo(t))})}]};
+  }
   const listsMusic=name==='nomos_set_bgm'&&(args?.action==='list'||(args?.action==null&&!args?.cues&&!args?.cue&&!args?.track&&!args?.kind));
   if(!sceneTools.has(name)||listsMusic){
    const run=()=>this.call(name,args);
    const result=name==='nomos_get_script'||name==='nomos_settlement_status'||listsMusic?await this.serial(run):await run();
    if(name==='nomos_system_status'){
     const item=result.content[0];
-    item.text=JSON.stringify({...JSON.parse(item.text),live:this.session?this.state:{phase:'empty'}});
+    const tasks=this.activeTasks;
+    item.text=JSON.stringify({...JSON.parse(item.text),busy:!!tasks.length,operations:tasks.map(t=>taskInfo(t)),
+     lastOperation:[...this.tasks.values()].filter(t=>t.ended).map(t=>taskInfo(t)).at(-1),
+     live:this.session?this.state:{phase:'empty'}});
    }
    return result;
   }
   return this.serial(async()=>{
+   if(task){
+    if(task.session!==this.session)throw Error('排队期间已切换共享战局');
+    task.stage='running';
+   }
    const isNew=replacement.has(name),round=rounds.has(name);
    await this.drain();
    if(name==='nomos_undo_round'){
@@ -180,7 +251,7 @@ export class LiveSession {
     return result;
    }
    const revMismatch=args.expectedRevision!==undefined&&args.expectedRevision!==this.revision;
-   if(revMismatch&&(name===battleMcpCommands.faction||name===battleMcpCommands.peace||name===battleMcpCommands.finish||name==='nomos_rename_city'))throw Error('共享战局版本已变化，请读取当前状态后重试');
+   if(revMismatch&&(politicalTools.has(name)||name==='nomos_rename_city'||name==='nomos_set_bgm'))throw Error('共享战局版本已变化，请读取当前状态后重试');
    const canRebase=name===battleMcpCommands.orders&&args.autoRebase!==false&&!this.invalidated&&
     (args.expectedRevision===undefined||args.expectedRevision>=this.lastUndoRevision);
    const stale=Boolean(round&&this.session&&((this.invalidated&&!viewerPlayback)||(revMismatch&&!canRebase)));
@@ -194,9 +265,12 @@ export class LiveSession {
     this.phase='advancing';this.broadcast();
    }
    try{
+    this.preparingDraft=name===battleMcpCommands.peace||name===battleMcpCommands.provinces||
+      name===battleMcpCommands.counties||name===battleMcpCommands.cut;
     const result:Result=stale?{content:[{type:'text',text:'{}'}]}:viewerPlayback&&name===battleMcpCommands.orders
      ?{content:[{type:'text',text:JSON.stringify(roundFrontCities((await this.director.attackCities(args,1)).telemetry))}]}
      :await this.callScene(name,args);
+    if(task)task.stage='publishing';
     const item=result.content[0],original=JSON.parse(item.text);
     if(name===battleMcpCommands.faction&&args.action==='assign'&&original.changed===false){
      item.text=JSON.stringify({...original,live:{revision:this.revision,frame:this.frame}});
@@ -223,7 +297,9 @@ export class LiveSession {
     }
     this.phase='waiting';
     const image=result.content.find(item=>item.type==='image');
-    await this.capture(name==='nomos_resume_battle'&&!edited);
+    const useDirectorHistory=name==='nomos_resume_battle'||name==='nomos_direct_annex'||name==='nomos_merge_countries'||
+     name==='nomos_split_country'||name===battleMcpCommands.faction&&args.action==='assign';
+    await this.capture(useDirectorHistory&&!edited);
     const tel=this.director.currentTelemetry;
     const reason=stale?'state_changed':edited?'human_edit':this.interrupted?'edit_rejected':name===battleMcpCommands.timeline&&args.rewindTo!==undefined?'rewind':'decision_point';
     if(round){
@@ -253,7 +329,7 @@ export class LiveSession {
      ...(reason!=='decision_point'?{stopReason:reason}:{}),
      ...(humanEdits?{humanEdits}:{})
     };
-    const includeLive=!shortReceipt||args.verbose||Object.keys(liveDetails).length>0;
+    const includeLive=name==='nomos_set_bgm'||!shortReceipt||args.verbose||Object.keys(liveDetails).length>0;
     item.text=JSON.stringify({...summary,...(shortReceipt?{rev:this.revision}:{}),...(opening?{webUrl:this.state.webUrl}:{}),
      ...(includeLive?{live:{revision:this.revision,...liveDetails}}:{})});
     if((edited||stale)&&wantAutoImage){const data=await this.director.currentImage(round?(args.previewWidth??960):undefined);result.content=[item,{type:'image',data,mimeType:data.startsWith('iVBOR')?'image/png':'image/jpeg'}];}
@@ -263,6 +339,7 @@ export class LiveSession {
     if(beforeRound&&beforeRound.revision===this.revision&&this.director.roundSnapshot!==previousSnapshot)this.undoFrame=beforeRound;
     throw error;
    }finally{
+    this.preparingDraft=false;
     this.paceRound=false;
     this.replacing=false;
     const phase=this.session?'waiting':'empty';

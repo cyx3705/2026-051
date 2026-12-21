@@ -18,9 +18,17 @@ function battleOpening(t:BattleTelemetry,_g:BattleGuidance,_verbose:boolean){
  return{...summarizeTelemetry(t),dur:t.duration};
 }
 
+function compactClaims(claims:any[],verbose=false){
+ const visible=verbose?claims:claims.filter(c=>!c.legacyAttachment);
+ const attachments=claims.length-visible.length;
+ return {claimsCount:claims.length,...(attachments?{legacyAttachmentCount:attachments}:{}),
+  ...(visible.length?{claims:visible.map(({point,level,name,from,to,excludedPoints,cut,legacyAttachment})=>
+   ({point,level,name,from,to,excludedPoints,cut,legacyAttachment}))}:{})};
+}
+
 function summarizeSettlementPreview(preview:any){
  if(!preview||typeof preview!=='object')return preview;
- const {borders,countryBorders,sequence,claims,...rest}=preview;
+ const {borders,countryBorders,sequence,claims,pointOwners,...rest}=preview;
  const countryBorderCounts=countryBorders&&typeof countryBorders==='object'
   ?Object.fromEntries(Object.entries(countryBorders as Record<string,unknown[]>).map(([k,v])=>[k,Array.isArray(v)?v.length:0]))
   :undefined;
@@ -35,16 +43,33 @@ function summarizeSettlementPreview(preview:any){
   :undefined;
  return{
   ...rest,
-  ...(Array.isArray(claims)?{claims:claims.map(({geometry:_,...claim}:any)=>claim)}:{}),
+  ...(pointOwners?{pointOwnerCount:pointOwners.length}:{}),
+  ...(Array.isArray(claims)?compactClaims(claims):{}),
   ...(Array.isArray(borders)?{polygonCounts:borders.map((p:unknown)=>Array.isArray(p)?p.length:0)}:{}),
   ...(countryBorderCounts?{countryBorderCounts}:{}),
   ...(compactSeq?{sequence:compactSeq}:{})
  };
 }
 
+type SelectionRow={index:number;status:string;point:[number,number];level:1|2;to:string};
+async function readSelectionPlan(draft:any,id:string,interactions:BattleToolContext['interactions']){
+ if(draft?.phase!=='draft'||draft.deferredCandidates)throw Error('请先用 nomos_redraw_provinces 打开选地草案');
+ const result=await interactions.arbitration.execute({action:'counties',session:draft.session,revision:draft.revision,
+  selectionId:id}) as {selectionPlan:SelectionRow[]};
+ return result.selectionPlan;
+}
+
+function annexInput(args:any){
+ const sources=Array.isArray(args.from)?args.from:[args.from];
+ if(!sources.length||sources.some((id:unknown)=>typeof id!=='string'||!id.trim()||id===args.to)||new Set(sources).size!==sources.length)
+  throw Error('吞并需要不重复的来源国和独立的接收国');
+ const title=args.title??(sources.length>1?args.to+'吞并'+sources.join('、'):undefined);
+ return {from:sources[0],sources,to:args.to,title,summary:args.summary,mapMarker:args.mapMarker,includeImage:args.includeImage===true};
+}
+
 function politicalReceipt(result:any){
  const tr=result.transition;
- return {ok:true,id:tr?.id??result.session,t:tr?.time??result.time??result.telemetry?.time,dur:tr?.duration??result.settlementDuration,factions:result.factions};
+ return {ok:true,...(tr?.settlement?.annex?.sources?{absorbed:tr.settlement.annex.sources,to:tr.settlement.annex.to}:{}),id:tr?.id??result.session,t:tr?.time??result.time??result.telemetry?.time,dur:tr?.duration??result.settlementDuration,factions:result.factions};
 }
 
 function summarizeTransition(tr:any){
@@ -58,7 +83,7 @@ function summarizeTransition(tr:any){
 
 function politicalResult(res:{summary:any;imageBase64?:string},verbose:boolean){
  const {transition,factions}=res.summary;
- const compact=verbose?{transition:summarizeTransition(transition),factions}:politicalReceipt(res.summary);
+ const compact=verbose?{transition:summarizeTransition(transition),factions,elapsedMs:res.summary.elapsedMs}:politicalReceipt(res.summary);
  const img=imageBlock(res.imageBase64);
  return {content:[{type:'text',text:JSON.stringify(compact)},...(img?[img]:[])]};
 }
@@ -76,8 +101,7 @@ function sanitizeArbitrationPayload(raw:any,args:any={}){
   if(compactMode){
    const p=out.preview;
    out.preview={
-    claimsCount:Array.isArray(p.claims)?p.claims.length:0,
-    ...(Array.isArray(p.claims)&&p.claims.length?{claims:p.claims.map((c:any)=>({point:c.point,level:c.level,name:c.name,from:c.from,to:c.to}))}:{}),
+    ...compactClaims(p.claims??[]),
     ...(p.annex?{annex:p.annex}:{})
    };
   }else{
@@ -95,7 +119,8 @@ function sanitizeArbitrationPayload(raw:any,args:any={}){
   out.candidatesOmitted=true;
  }else if(Array.isArray(out.candidates)){
   const all=out.candidates as any[];
-  const limit=Math.max(1,Math.min(200,Number(args?.candidateLimit||120)));
+  const limit=Math.max(1,Math.min(1000,Number(args?.candidateLimit||120)));
+  const offset=Math.max(0,Number(args?.candidateOffset||0));
   const eligible:any[]=[];
   let adm1=0,adm2=0;
   for(const candidate of all){
@@ -104,22 +129,23 @@ function sanitizeArbitrationPayload(raw:any,args:any={}){
    if(level===1)adm1++;
    if(level===2)adm2++;
    if(wantCandidates&&(wantLevel==='all'||level===(wantLevel==='2'?2:1))){
-    if(!verbose&&!inSettlementTheater(candidate,args.frontBounds))continue;
+    if(!verbose&&!fromFilter&&wantLevel==='1'&&!args.province&&!inSettlementTheater(candidate,args.frontBounds))continue;
     eligible.push(candidate);
    }
   }
-  out.candidateCounts={total:all.length,adm1,adm2};
+  out.candidateCounts={total:adm1+adm2,adm1,adm2:args.countiesLoaded?adm2:all.some(c=>c.level===2)?adm2:null};
   if(!wantCandidates){
    delete out.candidates;
    out.candidatesOmitted=true;
   }else{
    const border=(c:any)=>Number(Boolean(c.bordersRecipients?.length||c.bordersRecipient));
    eligible.sort((a,b)=>border(b)-border(a)||Number(Boolean(b.occupied))-Number(Boolean(a.occupied))||(b.area??0)-(a.area??0));
-   const chosen=eligible.slice(0,limit);
+   const chosen=eligible.slice(offset,offset+limit);
+   if(offset+chosen.length<eligible.length)out.nextOffset=offset+chosen.length;
    if(eligible.length>chosen.length)out.candidatesTruncated=eligible.length;
    out.candidateCounts.returned=chosen.length;
    out.candidates=chosen.map(c=>verbose?c:{
-    level:c.level,point:c.point,...(c.id?{id:c.id}:{}),
+    level:c.level,point:c.point,name:c.name,from:c.from,owner:c.to??c.from,selected:!!c.awards?.length,partial:!!c.awards?.length&&!c.to,provincePoint:c.provincePoint,countyCount:c.countyCount,...(c.id?{id:c.id}:{}),
     ...(c.bordersRecipients?.length?{to:c.bordersRecipients}:{}),
     ...(c.awards?.length?{awards:c.awards}:{})
    });
@@ -172,10 +198,21 @@ function previewWidth(value:unknown){
 }
 type BattleCommand=Exclude<(typeof battleDiplomacyTools|typeof battleDirectingTools)[number]['name'],'nomos_validate_script'>;
 export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToolContext)=>Promise<{content:any[]}>>={
- async nomos_settlement_status(args,{director}){
-  const snapshot=director.getSettlementStatus();
+ async nomos_settlement_status(args,{director,interactions}){
+  let snapshot:any=director.getSettlementStatus();
+  const query=args.province||args.level==='2'||args.level==='all';
+  if(args.selectionId){
+   const selectionPlan=await readSelectionPlan(snapshot,args.selectionId,interactions);
+   snapshot={...snapshot,selectionId:args.selectionId,selectionPlan};
+  }
+  if(snapshot.phase==='draft'&&!snapshot.deferredCandidates&&(query||args.resolvePoints?.length)){
+   const extra=await interactions.arbitration.execute({action:'counties',session:snapshot.session,revision:snapshot.revision,
+    allCounties:!!query&&!args.province,province:args.province,from:args.from,resolvePoints:args.resolvePoints}) as any;
+   snapshot={...snapshot,candidates:[...snapshot.candidates,...extra.counties],province:extra.province,suggestions:extra.suggestions};
+  }
   const result=sanitizeArbitrationPayload(snapshot,{
-   ...args,action:'status',includeCandidates:args?.includeCandidates===true,frontBounds:director.currentTelemetry?.frontBounds??director.currentTelemetry?.sceneBounds
+   ...args,action:'status',level:args.level??(args.province?'2':'1'),countiesLoaded:!!query,
+   includeCandidates:args?.includeCandidates===true||!!query&&args.includeCandidates!==false,frontBounds:director.currentTelemetry?.frontBounds??director.currentTelemetry?.sceneBounds
   });
   return{content:[{type:'text',text:JSON.stringify(result)}]};
  },
@@ -185,11 +222,24 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
   const img=imageBlock(imageBase64,wantImage);
   return{content:[{type:'text',text:JSON.stringify(args?.action==='confirm'&&!args.verbose?politicalReceipt(summary):summary)},...(img?[img]:[])]};
  },
- async [battleMcpCommands.provinces](args,{director}){
+ async [battleMcpCommands.provinces](args,{director,interactions}){
+  if(args?.selectionId){
+   if(args.provinces||args.annex||args.cancel||args.confirm||args.mode&&args.mode!=='add')
+    throw Error('选区导入仅支持向现有草案添加省县编辑，请单独确认和约');
+   const draft=director.getSettlementStatus() as any;
+   const plan=await readSelectionPlan(draft,args.selectionId,interactions);
+   const indexes=args.selectionRows??plan.map(p=>p.index);
+   if(!Array.isArray(indexes)||!indexes.length||new Set(indexes).size!==indexes.length||
+      indexes.some(i=>!Number.isInteger(i)||!['return','award'].includes(plan[i]?.status)))
+    throw Error('选区包含整国或未匹配记录，请先用 nomos_settlement_status({selectionId}) 核对，再用 selectionRows 指定可导入的序号');
+   const selected=new Set(indexes);
+   const edits=plan.filter(r=>selected.has(r.index)).map(({point,level,status,to})=>({point,level,to,remove:status==='return'}));
+   args={...args,importDraft:{session:draft.session,revision:draft.revision,edits},mode:'add'};
+  }else if(args?.importDraft||args?.selectionRows)throw Error('导入需要 selectionId');
   const wantImage=args?.confirm?args.includeImage===true:args?.includeImage!==false;
   const res=await director.redrawProvinces({...args,confirm:args?.confirm??false,includeImage:wantImage});
   const {imageBase64,provinces=[],claims,subject,session,revision,view}=res as any;
-  const modified=args?.provinces!==undefined||Boolean(args?.annex);
+  const modified=args?.provinces!==undefined||Boolean(args?.annex||args?.selectionId);
   const items=()=>provinces.filter((p:any)=>view||args?.verbose===true||p.selected||
    ((!subject||subject===p.originalOwner)&&(p.occupied||p.bordersEnemy)))
    .sort((a:any,b:any)=>Number(Boolean(b.bordersEnemy))-Number(Boolean(a.bordersEnemy)))
@@ -199,7 +249,7 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
    ?politicalReceipt({...res,factions:director.currentTelemetry?.factions})
    :res.phase==='cancelled'
     ?{phase:res.phase,t:res.time}
-    :{phase:res.phase,session,revision,claimsCount:claims?.length??0,...(modified&&claims?.length?{claims}:{}),...(view?{view}:{}),...(!modified||view||args?.verbose?{items:items()}:{})};
+    :{phase:res.phase,session,revision,claimsCount:claims?.length??0,...(modified&&claims?.length?compactClaims(claims,args.verbose):{}),...(view?{view}:{}),...(!modified||view||args?.verbose?{items:items()}:{})};
   const img=imageBlock(imageBase64,wantImage);
   return{content:[{type:'text',text:JSON.stringify(compact)},...(img?[img]:[])]};
  },
@@ -208,7 +258,7 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
   const {imageBase64,counties,province,claims,pair,...rest}=res as any;
   const compact=res.phase==='confirmed'
    ?{phase:res.phase,t:res.time,claimsCount:claims?.length??0,videoDuration:(res as any).videoDuration,settlementDuration:(res as any).settlementDuration}
-   :{...rest,province,claimsCount:claims?.length??0,claims,items:counties??[]};
+   :{...rest,province,...compactClaims(claims??[],args.verbose),items:counties??[]};
   const img=imageBlock(imageBase64,args?.includeImage!==false);
   return{content:[{type:'text',text:JSON.stringify(compact)},...(img?[img]:[])]};
  },
@@ -235,10 +285,11 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
  async [battleMcpCommands.peace](args,{director}){
   const state=await director.separatePeace({country:args?.country,reason:args?.reason});
   const compact=sanitizeArbitrationPayload(state,{action:'status',includeCandidates:false});
+  if(state.factions&&state.fromSide)compact.remainingOnSide=state.factions[state.fromSide].filter((id:string)=>id!==state.subject);
   return{content:[{type:'text',text:JSON.stringify(compact)}]};
  },
  async nomos_direct_annex(args,{director}){
-  const res=await director.directAnnex({...args,includeImage:args?.includeImage===true});
+  const res=await director.directAnnex(annexInput(args));
   return politicalResult(res,args?.verbose===true);
  },
  async nomos_continue_battle(args,{director}){
@@ -262,6 +313,11 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
   return {content:[{type:'text',text:JSON.stringify(await director.renameCity(args))}]};
  },
  async nomos_merge_countries(args,{director}){
+  if(args?.newId&&Array.isArray(args.countries)&&args.countries.includes(args.newId)){
+   if(args.side||args.color||new Set(args.countries).size!==args.countries.length)throw Error('沿用主国时保留原阵营和配色，成员不能重复');
+   const res=await director.directAnnex(annexInput({...args,from:args.countries.filter((id:string)=>id!==args.newId),to:args.newId}));
+   return politicalResult(res,args.verbose===true);
+  }
   const res=await director.mergeCountries({...args,includeImage:args?.includeImage===true});
   return politicalResult(res,args?.verbose===true);
  },
@@ -290,14 +346,17 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
   const queries=filters.map(term=>({term,id:/^[a-z]{3}$/.test(term)?ISO_COUNTRY_META[term.toUpperCase()]?.[0]:undefined}));
   if(queries.length)list=list.filter(c=>queries.some(({term,id})=>id?c.id===id:[c.id,c.name,c.zhName].some(name=>name.toLowerCase().includes(term))));
   const {rows,...page}=pageOf(list,args,35,300);
-  return{content:[{type:'text',text:JSON.stringify({...page,countries:rows.map(c=>({id:c.id,zh:c.zhName,nb:c.neighbors}))})}]};
+  const verify=args.neighbors!=='candidates'&&rows.some(c=>c.neighbors.length);
+  const land=verify?await director.landNeighbors(rows.map(c=>c.id)):undefined;
+  return{content:[{type:'text',text:JSON.stringify({...page,neighborMode:args.neighbors==='candidates'?'candidates':'land',
+   countries:rows.map(c=>({id:c.id,zh:c.zhName,nb:land?.[c.id]??c.neighbors}))})}]};
  },
  async nomos_start_battle(args,{director}){
   const {fieldStrength:_fs,temperature:_t,temperatureMin:_tmin,surgeKm:_sk,camera:_cam,overlay:_ov,previewWidth:_pw,includeImage:_img,situation:_sit,...safeArgs}=args??{};
   const res=await director.startBattle({...safeArgs,overlay:false,includeImage:false});
   return{
    content:[
-    {type:'text',text:JSON.stringify({...battleOpening(res.telemetry,res.guidance,args?.verbose===true),...(res.music?.length?{musicCues:res.music.length}:{})})}
+    {type:'text',text:JSON.stringify({...battleOpening(res.telemetry,res.guidance,args?.verbose===true),factions:res.telemetry.factions,...(res.music?.length?{musicCues:res.music.length}:{})})}
    ]
   };
  },
@@ -306,7 +365,7 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
   const res=await director.resumeBattle({...safeArgs,overlay:false,includeImage:false,includeScriptCode:false});
   return{
    content:[
-    {type:'text',text:JSON.stringify({...battleOpening(res.telemetry,res.guidance,args?.verbose===true),scriptBytes:res.scriptBytes})}
+    {type:'text',text:JSON.stringify({...battleOpening(res.telemetry,res.guidance,args?.verbose===true),factions:res.telemetry.factions,scriptBytes:res.scriptBytes})}
    ]
   };
  },
@@ -377,7 +436,7 @@ export const battleToolHandlers:Record<BattleCommand,(args:any,context:BattleToo
   const {rows,...page}=pageOf(tracks,args,25,300);
   return{content:[{type:'text',text:JSON.stringify({
    ...page,
-   tracks:rows.map(t=>args?.compact!==false?`${t.shortRef??t.relPath}|${t.durationSec===undefined?'':Math.round(t.durationSec)}`:({
+   tracks:rows.map(t=>args?.compact!==false?`${t.relPath}|${t.durationSec===undefined?'':Math.round(t.durationSec)}`:({
     track:t.relPath,
     title:t.titleZh||t.file,
     ...(t.countryZh||t.iso3?{country:t.countryZh||t.iso3}:{}),

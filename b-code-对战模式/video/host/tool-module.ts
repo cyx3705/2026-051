@@ -19,7 +19,7 @@ function notesFor(names:readonly string[]){
  const notes:string[]=[];
  if(names.some(name=>markerTools.has(name)))notes.push(markerNote);
  if(names.some(name=>name==='nomos_start_battle'||name==='nomos_resume_battle'))notes.push(isolatedBattleNote);
- if(names.includes(orders))notes.push(`建议选 ${MIN_AI_CITY_TARGETS} 座不同城市，其中至少 ${MIN_AI_ROUND_EVENTS} 项加 title 和 text，省略 side、delaySeconds 自动选方排期。`);
+ if(names.includes(orders))notes.push(`返回的 red、blue 分别是当前由红方、蓝方控制的目标城市，可由对方进攻。建议选 ${MIN_AI_CITY_TARGETS} 座不同城市，其中至少 ${MIN_AI_ROUND_EVENTS} 项加 title 和 text，省略 side、delaySeconds 自动选方排期。`);
  if(names.includes(battleMcpCommands.finish))notes.push('可处理全局停战、带割地的改盟、单独媾和及投降草案。确认时可附图上标识，终局和约可用 continueAfter 转为阶段条约。');
  if(names.some(name=>name===battleMcpCommands.provinces||name===battleMcpCommands.counties||name===battleMcpCommands.cut))notes.push('预览只给实际绘制的标签发回对应坐标。临时代号仅与图像回执的 view 和当前草案版本配合使用。');
  if(names.includes('nomos_split_country'))notes.push('regions 可传 {point, level}（EPSG:3857 米）、区划名称或 country:ISO3。');
@@ -108,7 +108,13 @@ export interface BattleToolContext extends ToolContext {
 const bindings:ToolBinding[]=schemas
  .map(schema=>({...schema,async run(args,context){
   if(schema.name==='nomos_validate_script'){
-   const {validateScriptTool}=await import('./script-input.js');
+   const {validateScriptTool,ScriptInputError}=await import('./script-input.js');
+   if(args?.script===undefined&&args?.scriptPath===undefined){
+    const {director}=context as BattleToolContext;
+    if(!director.getDirectorSummary?.().hasActiveBattle)throw new ScriptInputError('invalid_arguments','当前无活动战局，请提供 script 或 scriptPath');
+    const {code}=await director.getScript();
+    return validateScriptTool({script:code});
+   }
    return validateScriptTool(args);
   }
   const {battleToolHandlers}=await import('./mcp-tools.js');

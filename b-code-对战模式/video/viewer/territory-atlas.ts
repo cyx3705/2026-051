@@ -8,9 +8,6 @@ async function fetchAtlas(body:string,fetcher:typeof apiFetch){
  if(!response.ok)throw Error('行政拓扑载入失败 '+await response.text());
  return new TerritoryTopology(await response.json());
 }
-export function loadLiveTerritoryAtlas(spec:AtlasRequest){
- return fetchAtlas(JSON.stringify(spec),apiFetch);
-}
 export function loadTerritoryAtlas(spec:AtlasRequest,fetcher=apiFetch){
  let cache=clients.get(fetcher);
  if(!cache)clients.set(fetcher,cache=new Map());

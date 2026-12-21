@@ -13,6 +13,32 @@ async function moduleFrom(path){
  return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
 }
 
+test('NOMOS-BATTLE-EPOCH-001 sends whole intersecting components and keeps the source for expansion',async()=>{
+ const {gridCountryPolygons}=await moduleFrom('../../video/viewer/combat-builder.ts');
+ const square=(x,y,size)=>[[x,y],[x+size,y],[x+size,y+size],[x,y+size],[x,y]];
+ const mainland=[square(100,0,30)],enclave=[square(0,0,10),square(2,2,3)],edge=[square(8,5,2)];
+ const source={A:[mainland,enclave],B:[edge]};
+ const local=gridCountryPolygons(source,[1,1,8,8]);
+ assert.deepEqual(local,{A:[enclave],B:[edge]});
+ assert.equal(local.A[0],enclave);
+ assert.deepEqual(gridCountryPolygons(source,[0,0,130,30]),source);
+});
+
+test('NOMOS-BATTLE-EPOCH-001 solver packets restore nested typed fields and reject invalid offsets',async()=>{
+ const {packSolverPacket,unpackSolverPacket}=await moduleFrom('../../video/contracts/solver-packet.ts');
+ const outer=Array.from({length:512},(_,i)=>[Math.PI+i,1/3-i]);
+ const packet={domain:[[outer]],countryPolygons:{A:[[outer]]},fields:[
+  new Float32Array([1.5,NaN]),null,{indices:new Int32Array([-1,2])},new Uint8Array([3]),Infinity,-Infinity,NaN
+ ]};
+ const packed=packSolverPacket(packet);
+ assert.ok(packed.size<outer.length*16+1024);
+ const restored=unpackSolverPacket(await packed.arrayBuffer());
+ assert.deepEqual(restored,packet);
+ assert.equal(restored.domain[0][0],restored.countryPolygons.A[0][0]);
+ const bad=await packSolverPacket({fields:[{array:'u8',byteLength:1,offset:-1}]}).arrayBuffer();
+ assert.throws(()=>unpackSolverPacket(bad),/Invalid export checkpoint array/);
+});
+
 function buildCoastBin(rings){
  let bytes=4;
  for(const ring of rings)bytes+=4+ring.length*16;

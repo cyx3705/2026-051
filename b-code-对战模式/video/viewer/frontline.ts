@@ -1,5 +1,6 @@
+import {projectPointHistory} from '../contracts/territory-replay.js';
 import {placeMapCanvas} from '../../../../2026-052-NomosCore/b-code-图引擎/src/map-compositor.js';
-import {historicalControlPolygons,rescaleDrivesForMetric,unionBounds} from './combat-builder.js';
+import {gridCountryPolygons,historicalControlPolygons,rescaleDrivesForMetric,unionBounds} from './combat-builder.js';
 import {inBattleDomain, resolveBattleOrders, type BattleOrderItem} from './battle-orders.js';
 import {apiFetch} from '../../../../2026-052-NomosCore/b-code-图引擎/src/api.js';
 import type {Drive, RenderedMessage, ColorsMessage, Probe, Scene, GridModel, RenderRequest, FractalModel, Bounds, ScenarioSituation, MapState, ControlRegionEntry, ExportWorkerInput, SolverExportCheckpoint, Point} from '../contracts/battle-types.js';
@@ -35,6 +36,17 @@ export interface EpochPlan {
  gridState?:Pick<GridModel,'drives'|'dynamics'>;
  territories?:{cumulativeBorders:Record<string,Point[][][]>;splitEntities:Record<string,SplitEntitySpec>;annexedCountries:Set<string>};
  regridHistory?:{startSimTime:number;scene:Scene;model:GridModel;regionEntries:ControlRegionEntry[]|(string|undefined)[]}[];
+}
+function epochWorkerInputs(plan:EpochPlan){
+ const previous=plan.prevFactions;
+ // Without a previous side the worker initializes from the new model.
+ // In particular, a peaceful annex needs no treaty geometry or control masks.
+ const project=previous&&(previous.red.length||previous.blue.length);
+ if(!project&&!plan.regionEntries.length)return {};
+ return {
+  countryPolygons:gridCountryPolygons(plan.countryPolygons,plan.model.bounds),
+  ...(project?{prevSubjectRings:plan.prevSubjectRings,prevFactions:previous,transition:plan.transition}:{})
+ };
 }
 export interface FrontlineExportCheckpoint {
  solver:SolverExportCheckpoint;
@@ -262,7 +274,7 @@ export const NomosFrontline=class {
   await this.prepareEpochGrid(plan.epochIndex);
   await this.solverRequest<{ok:true}>({
    type:'restore-export',batchExport:new URLSearchParams(location.search).has('batch'),saved:saved.solver,model:plan.model,
-   regionCodes:plan.regionEntries,countryPolygons:plan.countryPolygons,
+   regionCodes:plan.regionEntries,countryPolygons:gridCountryPolygons(plan.countryPolygons,plan.model.bounds),
   });
   this.workerReady=true;
   this.workerEpochsSent.clear();
@@ -440,7 +452,9 @@ this.activeFrontBounds=saved.activeFrontBounds??saved.frontBounds;
    fallbackPoint
   });
  }
+ pointProjection?:()=>unknown;
  clockAt(t=this.time):TimelineClockState{
+  if(this.scene?.transitions&&this.pointProjection)projectPointHistory(this.scene.transitions,this.pointProjection());
   return resolveTimelineClock(t,this.initialFactions,this.scene?.transitions||[],this.scene?.settlement,this.scene?.chronicles||[]);
  }
  getSimTime(t=this.time):number{return this.clockAt(t).simTime;}
@@ -497,7 +511,7 @@ this.activeFrontBounds=saved.activeFrontBounds??saved.frontBounds;
    time:simTime,
    model:nextModel,
    regionCodes:plan.regionEntries,
-   countryPolygons:plan.countryPolygons,
+   countryPolygons:gridCountryPolygons(plan.countryPolygons,nextModel.bounds),
    revision:this.colorRevision,
    gpuMode:!!this.gpu
   });
@@ -663,10 +677,7 @@ this.activeFrontBounds=saved.activeFrontBounds??saved.frontBounds;
      startSimTime:mid.startSimTime,
      model:mid.model,
      regionCodes:mid.regionEntries,
-     countryPolygons:mid.countryPolygons,
-     prevSubjectRings:mid.prevSubjectRings,
-     prevFactions:mid.prevFactions,
-     transition:mid.transition,
+     ...epochWorkerInputs(mid),
      time:this.epochPlans[idx+1]?.startSimTime??mid.startSimTime,
      revision:this.colorRevision||0,
      gpuMode:!!this.gpu,
@@ -685,10 +696,7 @@ this.activeFrontBounds=saved.activeFrontBounds??saved.frontBounds;
     startSimTime:plan.startSimTime,
     model:plan.model,
     regionCodes:plan.regionEntries,
-    countryPolygons:plan.countryPolygons,
-    prevSubjectRings:plan.prevSubjectRings,
-    prevFactions:plan.prevFactions,
-    transition:plan.transition,
+    ...epochWorkerInputs(plan),
     time:clock.simTime,
     revision:this.colorRevision||0,
     gpuMode:!!this.gpu,

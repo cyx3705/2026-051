@@ -1,3 +1,4 @@
+import {pointJurisdictions} from '../../../../2026-052-NomosCore/b-算子库/06-拓扑算子/point-projection.js';
 import type {Point} from '../../host/contracts/index.js';
 import type {FactionTransition,Settlement} from './settlement.js';
 import {semanticSettlement} from './battle-script.js';
@@ -95,7 +96,7 @@ function plan(entries:Entry[],codeFor:(name:string)=>string|undefined,overrides:
   const moves:Transfer[]=[];
   const annex=s.annex??(tr?.kind==='annex'&&tr.targetCountry?{from:tr.country,to:tr.targetCountry}:undefined);
   if(index>=publishFrom)for(const id of s.affectedIds??[])owner(id);
-  if(annex)moves.push([annex.from,annex.to,null]);
+  if(annex)for(const id of annex.sources??[annex.from])moves.push([id,annex.to,null]);
   for(const c of s.claims){
    if(!c.region)throw Error('行政拓扑缺少选区');
    if(c.region.startsWith('ring:')){
@@ -265,100 +266,50 @@ function applyBatch(batch:Entry[],state:TerritoryOwners,labels:Record<string,str
  return results;
 }
 
-function territoryParticipants(tr:FactionTransition,includeRendered=false){
- const s=tr.settlement;
- if(!s)return [];
- const annex=s.annex??(tr.kind==='annex'&&tr.targetCountry?{from:tr.country,to:tr.targetCountry}:undefined);
- return [...new Set([
-  ...(includeRendered||!s.topology?s.affectedIds??s.pair:[]),...(tr.merge?.countries??[]),
-  ...(tr.merge?[tr.merge.id]:[]),...(tr.split?[tr.country,tr.split.id]:[]),
-  ...(annex?[annex.from,annex.to]:[]),...s.claims.flatMap(c=>[c.from,c.to])
- ])];
-}
-
-type LiveSnapshot={history:FactionTransition[];spec:AtlasRequest;key:string;owners:TerritoryOwners};
-const semanticHistory=(prior:FactionTransition[])=>prior.every(tr=>tr.settlement?.topology&&
- (!tr.split||tr.split.regions?.length||tr.split.divider!==undefined));
-function expandLayers(spec:AtlasRequest,previous?:AtlasRequest,code?:string,layer?:string):AtlasRequest{
- return {...spec,
-  codes:[...new Set([...spec.codes,...(previous?.codes??[]),...(code?[code]:[])])].sort(),
-  layers:[...new Set([...spec.layers,...(previous?.layers??[]),...(layer?[layer]:[])])].sort()
+// Transient views of the published point-field partition. In particular,
+// JSON history, checkpoint identities and draft files never carry these views.
+const projections=new WeakMap<Settlement,{base:unknown;inputs:Polygons[]}>();
+export function projectPointHistory(transitions:readonly FactionTransition[],data:any){
+ if(!data?.countries||!transitions.some(tr=>tr.settlement?.pointTransfer))return;
+ const current:Record<string,Polygons>=Object.create(null);
+ const source=(id:string)=>{
+  const entry=data.countries.find((c:any)=>c.id===id);
+  if(!entry)return;
+  return entry.components?.length?entry.components.map(({first,count}:any)=>entry.rings.slice(first,first+count)):
+   entry.rings?.length?[entry.rings]:undefined;
  };
-}
-
-/** Live operations advance ownership in the connected group touched by the
- * instruction. A newly requested country or layer may refine its atlas, but
- * the last committed owner membership is carried onto the refined face IDs. */
-export class LiveTerritorySnapshots{
- private snapshots=new Map<Settlement,LiveSnapshot>();
-
- private history(transitions:FactionTransition[],time:number,countries:string[]){
-  const related=new Set(countries);
-  const prior:FactionTransition[]=[];
-  const ordered=transitions.filter(tr=>tr.settlement&&tr.time+tr.duration<=time+1e-6)
-   .sort((a,b)=>b.time-a.time||b.id.localeCompare(a.id));
-  for(const tr of ordered){
-   const ids=territoryParticipants(tr);
-   if(!ids.some(id=>related.has(id)))continue;
-   for(const id of ids)related.add(id);
-   prior.push(tr);
+ for(const tr of [...transitions].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id))){
+  const s=tr.settlement;
+  if(!s)continue;
+  const move=s.pointTransfer;
+  if(move){
+   const {sources,to,create}=move;
+   const previous=projections.get(s),inputs=[...sources,to].map(id=>current[id]);
+   if(!previous||previous.base!==data||inputs.some((parts,i)=>parts!==previous.inputs[i])){
+    const {before,after}=pointJurisdictions<Polygons[number]>(current,source,sources,to,create);
+    Object.defineProperty(s,'countryBorders',{configurable:true,value:after});
+    if(s.sequence){
+     const shapes:Record<string,Point[][]>=Object.create(null);
+     for(const id of sources)shapes[id]=before[id].flat();
+     if(create)shapes[to]=after[to].flat();
+     // Shape IDs are portable, the point buffers belong to this renderer.
+     const ids=Object.fromEntries(Object.keys(shapes).map(k=>[k,[]]));
+     Object.defineProperty(shapes,'toJSON',{value:()=>ids});
+     s.sequence.shapes=shapes;
+    }
+    projections.set(s,{base:data,inputs});
+   }
   }
-  return prior.reverse();
- }
-
- private find(prior:FactionTransition[]){
-  const previous=prior.at(-1)?.settlement;
-  const candidate=previous&&this.snapshots.get(previous);
-  return candidate?.history.length===prior.length&&prior.every((tr,i)=>tr.id===candidate.history[i].id&&
-   tr.settlement===candidate.history[i].settlement)?candidate:undefined;
- }
-
- private remember(history:FactionTransition[],spec:AtlasRequest,key:string,owners:TerritoryOwners){
-  const current=history.at(-1)!.settlement!;
-  for(const tr of history)this.snapshots.delete(tr.settlement!);
-  if(this.snapshots.size===4)this.snapshots.delete(this.snapshots.keys().next().value!);
-  this.snapshots.set(current,{history,spec,key,owners});
- }
-
- async regions(transitions:FactionTransition[],time:number,country:string,code:string,
-  codeFor:(id:string)=>string|undefined,load:LoadTopology){
-  const prior=this.history(transitions,time,[country]);
-  if(!prior.length||!semanticHistory(prior))return undefined;
-  const {entries}=collectEntries(prior),{spec,labels,operations,differences}=plan(entries,codeFor,{},entries.length);
-  if(!(country in labels))return undefined;
-  for(const level of [1,2]){
-   const layer=code+'-'+level;
-   const snapshot=this.find(prior),request=expandLayers(spec,snapshot?.spec,code,layer),key=JSON.stringify(request);
-   const topology=snapshot?.key===key?snapshot.owners.topology:await load(request);
-   const owners=snapshot?(snapshot.owners.topology===topology?snapshot.owners:snapshot.owners.rebase(topology,labels))
-    :new TerritoryOwners(topology,labels);
-   if(!snapshot)applyBatch(entries,owners,labels,operations,differences,new Map(),0,undefined,entries.length);
-   this.remember(prior,request,key,owners);
-   const rows=regionRows(topology,layer,id=>[...owners.select(country,[id])]);
-   if(rows.length)return rows;
+  if(s.countryBorders)Object.assign(current,s.countryBorders);
+  else if(s.topology){
+   // An archived instruction may not have been hydrated yet. Do not
+   // substitute native parts for a historical owner. A later complete
+   // point snapshot can supersede these unavailable references.
+   for(const id of s.affectedIds??s.pair)current[id]=[];
+  }else if(s.claims.length||s.annex){
+   current[s.pair[0]]=s.borders[0];
+   current[s.pair[1]]=s.borders[1];
   }
-  return [];
- }
-
- async materialize(transitions:FactionTransition[],next:FactionTransition,codeFor:(id:string)=>string|undefined,
-  load:LoadTopology,frozen:()=>Record<string,Polygons>|undefined){
-  if(!next.settlement?.topology)return;
-  const prior=this.history(transitions,next.time,territoryParticipants(next,true));
-  if(!semanticHistory(prior)){
-   await replayTerritories([next],undefined,codeFor,load,undefined,undefined,frozen());
-   return;
-  }
-  const {entries}=collectEntries([...prior,next]),last=entries.length-1;
-  const {spec,labels,operations,differences}=plan(entries,codeFor,{},last);
-  const snapshot=this.find(prior);
-  const request=expandLayers(spec,snapshot?.spec),key=JSON.stringify(request);
-  const topology=snapshot?.key===key?snapshot.owners.topology:await load(request);
-  const changed=new Set(operations[last].flatMap(([from,to])=>[from,to]));
-  const owners=snapshot?(topology===snapshot.owners.topology?snapshot.owners.fork(labels,changed):snapshot.owners.rebase(topology,labels))
-   :new TerritoryOwners(topology,labels);
-  const [result]=applyBatch(entries,owners,labels,operations,differences,new Map(),snapshot?last:0,undefined,last);
-  Object.assign(next.settlement!,result.geometry);
-  this.remember([...prior,next],request,key,owners);
  }
 }
 
@@ -375,7 +326,7 @@ export async function replayTerritories(transitions:FactionTransition[],terminal
   const {s}=entries[i];
   if(!s.topology||confirmed.has(s)){
    if(s.countryBorders)Object.assign(overrides,s.countryBorders);
-   else if(s.annex||s.claims.length){overrides[s.pair[0]]=s.borders[0];overrides[s.pair[1]]=s.borders[1];}
+   else if(!s.pointTransfer&&(s.annex||s.claims.length)){overrides[s.pair[0]]=s.borders[0];overrides[s.pair[1]]=s.borders[1];}
    i++;continue;
   }
   const unresolved=(entry:Entry)=>entry.tr?.split&&!entry.tr.split.regions?.length&&entry.tr.split.divider===undefined;

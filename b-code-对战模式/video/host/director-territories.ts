@@ -34,6 +34,10 @@ export class DirectorTerritories{
  private readonly path:string;
  private lastKey='';
  private geometryHashes=new WeakMap<Settlement,string>();
+ // Each immutable record is one gzip member. Concatenation still decodes to
+ // the same v1 JSON array, including in readers unaware of this optimization.
+ private compressed=new WeakMap<Settlement,{key:string;geometry:SettlementGeometryAsset;bytes:Buffer}>();
+ private closing?:Buffer;
  constructor(dir:string){this.path=join(dir,'current.territories.v1.gz');}
 
  private entries(script:BattleScript){
@@ -66,8 +70,8 @@ export class DirectorTerritories{
 
  async save(script:BattleScript){
   if(!script.settlement?.topology&&!script.transitions?.some(t=>t.settlement?.topology))return;
-  const records:RecordEntry[]=[];
-  for(const {s,key} of this.entries(script)){
+  const records:RecordEntry[]=[],rows=this.entries(script);
+  for(const {s,key} of rows){
    if(s===script.settlement&&restoreKnownStatusQuo({...script,settlement:{...s}}))break;
    const g=geometry(s);
    if(!complete(s,g))break;
@@ -76,7 +80,20 @@ export class DirectorTerritories{
   const key=records.at(-1)?.key;
   if(!key||key===this.lastKey)return;
   const temp=this.path+'.'+randomUUID()+'.tmp';
-  await writeFile(temp,await compress(JSON.stringify(records),{level:1}));
+  const chunks:Buffer[]=[];
+  for(const [i,record] of records.entries()){
+   const s=rows[i].s,prior=this.compressed.get(s),g=record.geometry;
+   if(prior&&prior.key===record.key&&prior.geometry.borders===g.borders&&
+      prior.geometry.countryBorders===g.countryBorders&&prior.geometry.shapes===g.shapes){
+    chunks.push(prior.bytes);
+   }else{
+    const bytes=await compress((i?',':'[')+JSON.stringify(record),{level:1});
+    chunks.push(bytes);
+    this.compressed.set(s,{...record,bytes});
+   }
+  }
+  chunks.push(this.closing??=await compress(']',{level:1}));
+  await writeFile(temp,Buffer.concat(chunks));
   await rename(temp,this.path);
   this.lastKey=key;
  }

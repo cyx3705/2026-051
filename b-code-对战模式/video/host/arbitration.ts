@@ -7,7 +7,7 @@ import type {Point} from '../../host/contracts/index.js';
 import {DATA,ROOT} from '../../host/src/paths.js';
 import type {AreaSelection,ArbitrationState,ArbitrationCommand,FactionSide,Settlement,WarFactions} from '../contracts/settlement.js';
 import {validateFrozenOccupation,type FrozenOccupationField} from '../contracts/frozen-control.js';
-import {statusQuoPreview} from '../contracts/settlement.js';
+import {pointHistory,statusQuoPreview} from '../contracts/settlement.js';
 import {hydrateFrozenSettlement,replayTerritories,type LoadTopology} from '../contracts/territory-replay.js';
 
 const DEFAULT_ARBITRATION_TIMEOUT_MS=Math.max(1000,Number(process.env.NOMOS_ARBITRATION_TIMEOUT_MS||120000));
@@ -23,17 +23,49 @@ export async function withFrozenDraft<T>(time:number,borders:FrozenBorders,run:(
  try{return await run(token);}finally{frozenDrafts.delete(token);}
 }
 
+// One director evaluation owns the response. Retain the host's immutable
+// preview until the viewer acknowledges exactly that session and revision.
+const previews=new Map<string,{state?:ArbitrationState}>();
+export async function withPreview<T>(run:(token:string)=>Promise<T>):Promise<T>{
+ const token=randomUUID();
+ const slot:{state?:ArbitrationState}={};
+ previews.set(token,slot);
+ try{
+  const result=await run(token);
+  const receipt=result as {previewReceipt?:string;session?:string;revision?:number};
+  if(receipt?.previewReceipt!==token)return result;
+  const state=slot.state;
+  if(!state||state.session!==receipt.session||state.revision!==receipt.revision)throw Error('预览回执已失效');
+  return state as T;
+ }finally{previews.delete(token);}
+}
+
 class GeometryWorker {
  private child;
  private pending?:{resolve:(s:any)=>void;reject:(e:Error)=>void;cleanup:()=>void};
  private killed=false;
+ private previous:FrozenBorders={};
  get isClosed(){return this.killed;}
  constructor(origin:string,private defaultTimeoutMs=DEFAULT_ARBITRATION_TIMEOUT_MS){
   this.child=spawn('python',['-X','utf8','-u',join(ROOT,'video','host','Settlement.py'),origin],{windowsHide:true,env:{...process.env,NOMOS_DATA_DIR:DATA},stdio:['pipe','pipe','inherit']});
   createInterface({input:this.child.stdout}).on('line',line=>{
    const sink=this.pending;this.pending=undefined;
    sink?.cleanup();
-   try{const result=JSON.parse(line);if(result.error)throw Error(result.error);sink?.resolve(result);}
+   try{
+    const result=JSON.parse(line);
+    if(result.error)throw Error(result.error);
+    if(result.unchangedCountries){
+     const p=result.preview,countries:FrozenBorders=p.countryBorders;
+     for(const id of result.unchangedCountries){
+      if(!Object.hasOwn(this.previous,id))throw Error('缺少上一版草案国界');
+      countries[id]=this.previous[id];
+     }
+     p.borders=[p.factions.red,p.factions.blue].map((side:string[])=>side.flatMap(id=>countries[id]??[]));
+     this.previous=countries;
+     delete result.unchangedCountries;
+    }
+    sink?.resolve(result);
+   }
    catch(e){sink?.reject(e as Error);}
   });
   const fail=(e:Error)=>{
@@ -69,7 +101,7 @@ class GeometryWorker {
   opts?.signal?.addEventListener('abort',onAbort,{once:true});
   this.pending={resolve,reject,cleanup};
   try{
-   this.child.stdin.write(JSON.stringify(cmd)+'\n');
+   this.child.stdin.write(JSON.stringify({...cmd as object,deltaPreview:true})+'\n');
   }catch(e){
    const sink=this.pending;this.pending=undefined;sink?.cleanup();
    this.close();
@@ -201,7 +233,7 @@ export class ArbitrationSessions {
    const startWorker=async(queryOptions?:typeof opts,front?:{frontline:Point[];occupation?:FrozenOccupationField})=>{
     const worker=new GeometryWorker(this.origin,this.timeoutMs);
     try{
-     const result=await worker.query({...snapshot,...front,occupation:snapshot.occupation??front?.occupation,territoryCodes,statusQuoOnly:false,mode,factions,pair},queryOptions);
+     const result=await worker.query({...snapshot,...front,pointHistory:pointHistory(script.transitions,cmd.time!),occupation:snapshot.occupation??front?.occupation,territoryCodes,statusQuoOnly:false,mode,factions,pair},queryOptions);
      return {worker,result};
     }catch(e){worker.close();throw e;}
    };
@@ -257,11 +289,12 @@ export class ArbitrationSessions {
    return entry.worker;
   };
   if(cmd.action==='status')return cmd.since===s.revision?{revision:s.revision}:s;
+  const pointClaims=()=>s.preview.claims.map(({geometry,...claim})=>claim);
   if(cmd.action==='hit'){
    if(entry.busy||s.phase!=='draft'||cmd.revision!==s.revision)throw Error('草案已更新，请重新点选');
    if(!validSelection(cmd.selection))throw Error('点选需要世界坐标和行政层级');
    entry.busy=true;
-   try{return await (await getWorker()).query({action:'hit',point:cmd.selection.point,level:cmd.selection.level,currentClaims:s.preview.claims},opts);}
+   try{return await (await getWorker()).query({action:'hit',point:cmd.selection.point,level:cmd.selection.level,currentClaims:pointClaims()},opts);}
    catch(e){
     if(entry.worker?.isClosed)this.sessions.delete(s.session);
     throw e;
@@ -270,10 +303,29 @@ export class ArbitrationSessions {
   }
   if(cmd.action==='counties'){
    if(entry.busy||s.phase!=='draft'||cmd.revision!==undefined&&cmd.revision!==s.revision)throw Error('草案已更新，请重新查看');
-   if(!validSelection(cmd.province,1))throw Error('请用世界坐标和层级 1 指定目标省份');
+   if(cmd.resolvePoints&&(!Array.isArray(cmd.resolvePoints)||cmd.resolvePoints.length>1000||
+      !cmd.resolvePoints.every(p=>validSelection(p))))throw Error('请提供至多 1000 个点和层级');
+   if(!cmd.selectionId&&!cmd.allCounties&&!cmd.resolvePoints?.length&&!validSelection(cmd.province,1))throw Error('请用世界坐标和层级 1 指定目标省份');
    entry.busy=true;
    try{
-    return await (await getWorker()).query({action:'counties',province:cmd.province,currentClaims:s.preview.claims},opts);
+    if(cmd.selectionId){
+     if(!/^[a-f0-9-]{36}$/.test(cmd.selectionId))throw Error('选区编号无效');
+     const url=new URL('/modes/country-photo/api/country-photo/video/selection',this.origin);
+     url.searchParams.set('id',cmd.selectionId);
+     const res=await fetch(url,{signal:opts?.signal??AbortSignal.timeout(20000)});
+     if(!res.ok)throw Error('无法读取拍照选区，请检查模式、选区 ID 和当前宿主');
+     const selection=await res.json() as {date?:string;edits:{level:number;destination:string;source?:string;geometry:Point[][][]}[]};
+     if(selection.date)throw Error('历史选区不能直接套用现代点场');
+     const photoEdits=selection.edits.map(({level,destination,source,geometry})=>{
+      if(!level)return {level,destination,source};
+      const ring=geometry.map(poly=>poly[0]).sort((a,b)=>b.length-a.length)[0];
+      const n=Math.min(24,ring.length-1);
+      const samples=Array.from({length:n},(_,i)=>ring[Math.floor(i*(ring.length-1)/n)]);
+      return {level,destination,samples,vertexCount:ring.length-1};
+     });
+     return await (await getWorker()).query({action:'counties',photoEdits},opts);
+    }
+    return await (await getWorker()).query({action:'counties',province:cmd.province,from:cmd.from,allCounties:cmd.allCounties,resolvePoints:cmd.resolvePoints,currentClaims:pointClaims()},opts);
    }catch(e){
     if(entry.worker?.isClosed)this.sessions.delete(s.session);
     throw e;
@@ -312,12 +364,22 @@ export class ArbitrationSessions {
         cmd.edits!==undefined&&(!Array.isArray(cmd.edits)||!cmd.edits.every(validEdit))||
         cmd.province!==undefined&&!validSelection(cmd.province,1))throw Error('割地编辑需要世界坐标和行政层级');
      const {action,editParcel,edits,editMode,province,from,to}=cmd;
-     const reply=await (await getWorker()).query({action,editParcel,edits,editMode,province,from,to,currentClaims:s.preview.claims},opts);
+     const currentClaims=s.preview.claims.map(c=>{
+      if(c.legacyAttachment)return c;
+      const {geometry,...identity}=c;
+      return identity;
+     });
+     const reply=await (await getWorker()).query({action,editParcel,edits,editMode,province,from,to,currentClaims},opts);
      await entry.hydrate(reply.preview);s.preview=reply.preview;
      if(reply.candidates)s.candidates=reply.candidates;
     }
    }else throw Error('未知仲裁操作');
    s.revision++;
+   const slot=cmd.previewRef&&previews.get(cmd.previewRef);
+   if(slot&&s.phase==='draft'){
+    slot.state={...s};
+    return {...s,previewReceipt:cmd.previewRef};
+   }
    if(cmd.closeReceipt&&!cmd.statusQuoOnly&&(s.phase==='confirmed'||s.phase==='cancelled')){
     return {session:s.session,revision:s.revision,phase:s.phase};
    }
