@@ -8,7 +8,7 @@ const only=process.argv[2];
 if(only&&!Object.hasOwn(manifest.moduleRoots,only))throw Error('未知模块 '+only);
 if(!only){
  await configure();
- execFileSync(process.execPath,['b-code-内核/build-field.mjs'],{cwd:core,stdio:'inherit'});
+ execFileSync(process.execPath,['b-算子库/tools/build-field.mjs'],{cwd:core,stdio:'inherit'});
 }
 for(const [id,path] of Object.entries(manifest.moduleRoots)){
  if(only&&id!==only)continue;
