@@ -5,10 +5,9 @@ import type {ViewerSnapshot} from '../../../2026-052-NomosCore/b-code-图引擎/
 type FieldKey=keyof typeof viewerLayers;
 type Directory=NonNullable<NonNullable<ViewerSnapshot['fieldCatalog']>['fieldDirectory']>;
 type Entry=Directory[number]['fields'][number]&{key?:FieldKey};
-type Pinned=Entry&{key:FieldKey};
+type Preview=ReturnType<typeof import('./field-preview.js').createFieldPreview>;
 const storageKey='nomos.map.subscriptions.v1';
-function readSubscriptions(entries:Entry[]):string[]{
- const available=entries.filter(f=>f.key);
+function readSubscriptions(available:Entry[]):string[]{
  try{
   const saved=JSON.parse(localStorage.getItem(storageKey)??'null');
   // Early subscriptions used render layer names. Resolve those using the
@@ -27,10 +26,9 @@ function button(text:string){
  return b;
 }
 
-// The directory owns only membership and order. The existing command bridge
-// remains the sole writer of visibility, even for a field that is not pinned.
+// Only membership and order persist here. A preview never writes viewer settings.
 export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:Map<string,HTMLElement>,
- openDirectory:()=>void,report:(message:string)=>void){
+ openDirectory:()=>void,report:(message:string)=>void,preview:Preview,decorate:(btn:HTMLButtonElement,label:string)=>void){
  let subscribed:string[]=[];
  const title=document.createElement('div');
  title.className='layer-group-head subscription-heading';
@@ -44,7 +42,9 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
  const empty=button('暂无订阅场 · 前往场目录');
  empty.className='subscription-empty';
  empty.onclick=openDirectory;
- home.append(title,matrix,empty);
+ const close=button('');
+ close.className='preview-close';close.hidden=true;
+ home.append(title,close,matrix,empty);
 
  const search=document.createElement('input');
  search.type='search';search.placeholder='搜索场名称或来源';
@@ -54,10 +54,33 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
  const none=document.createElement('p');
  none.textContent='没有匹配的场';none.hidden=true;none.setAttribute('role','status');
  const tip=document.createElement('small');
- tip.textContent='订阅只调整首页快捷开关，保留地图显示状态。';
+ tip.textContent='订阅只添加快捷入口。临时预览一次显示一个场，不改变原有开关。';
  catalog.classList.add('catalog-page');
  catalog.append(search,list,none,tip);
  const fields=new Map<string,Entry>();
+ const temporaryTiles=new Map<string,HTMLButtonElement>();
+ let selected:Entry|undefined,pending=false,revision=0;
+ function update(){
+  close.hidden=!selected;
+  close.textContent=selected?'关闭预览 · '+selected.label:'';
+  if(lastSnapshot)for(const sync of syncRows)sync(lastSnapshot);
+ }
+ function failed(error:Error){
+  revision++;selected=undefined;pending=false;
+  void preview.reset().catch(()=>{});
+  report(error.message);update();
+ }
+ function toggle(field?:Entry){
+  const version=++revision;
+  selected=field?.id===selected?.id?undefined:field;
+  pending=!!selected;
+  report('');update();
+  void preview.show(selected,selected?.key?viewerLayers[selected.key]:undefined).then(()=>{
+   if(version===revision){pending=false;update();}
+  }).catch(error=>{if(version===revision)failed(error);});
+ }
+ close.onclick=()=>toggle();
+ let lastSnapshot:ViewerSnapshot|undefined;
  let sorting=false;
  let last:ViewerSnapshot['fieldCatalog']|undefined;
  let syncRows:((s:ViewerSnapshot)=>void)[]=[];
@@ -73,7 +96,7 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
   showTiles();
  }
  function showTiles(){
-  const entries=subscribed.map(id=>fields.get(id)).filter((field):field is Pinned=>!!field?.key);
+  const entries=subscribed.map(id=>fields.get(id)).filter((field):field is Entry=>!!field);
   sort.hidden=entries.length<2;
   if(sort.hidden)sorting=false;
   sort.textContent=sorting?'完成':'排序';
@@ -83,7 +106,7 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
   empty.hidden=!!entries.length;
   matrix.replaceChildren();
   entries.forEach(({id,key,label},i)=>{
-   const tile=tiles.get(key)!;
+   const tile=key?tiles.get(key)!:temporaryTiles.get(id)!;
    if(!sorting){matrix.append(tile);return;}
    const item=document.createElement('div');
    item.className='field-order';item.dataset.field=id;
@@ -129,7 +152,7 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
    name.textContent=field.label;
    const info=[field.summary,field.unit,field.time].filter(Boolean);
    const binding=row.insertCell();
-   if(key){
+   {
     const box=document.createElement('input');
     box.type='checkbox';box.checked=subscribed.includes(id);
     box.setAttribute('aria-label','订阅'+field.label);
@@ -140,7 +163,7 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
     };
     binding.append(box);
     box.id='subscribe-'+id;name.htmlFor=box.id;
-   }else binding.textContent='—';
+   }
    const nameCell=row.insertCell();
    nameCell.append(name);
    const help=controls.find(c=>c.key===key)?.help;
@@ -155,14 +178,26 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
    }
    row.insertCell().textContent=owner;
    const state=row.insertCell();
-   if(!key)state.textContent=field.layer?'无控件':'无独立开关';
-   else syncRows.push(s=>{
-    const disabled=overlayDisabled(key,s);
-    const status=disabled?'不可用':s.settings[key]?'显示中':'可用';
-    if(state.textContent!==status){
-     state.textContent=status;
-     state.className=disabled?'unavailable':s.settings[key]?'visible-field':'';
-    }
+   const action=button('预览');
+   action.className='field-preview';
+   action.onclick=()=>toggle(field);
+   state.append(action);
+   const tile=temporaryTiles.get(id);
+   syncRows.push(s=>{
+    const active=selected?.id===id;
+    const disabled=!s.gpu||!!key&&overlayDisabled(key,s);
+    const visible=!!key&&s.settings[key];
+    const status=active?(pending?'加载中':'关闭'):(disabled?'不可用':visible?'显示中':'预览');
+    const stateKey=[active,disabled,visible,pending&&active].join('/');
+    if(action.dataset.state===stateKey)return;
+    action.dataset.state=stateKey;
+    action.textContent=status;
+    action.disabled=disabled&&!active;
+    action.title=(active?'关闭预览':visible?'已显示，临时预览':'临时预览')+field.label;
+    action.setAttribute('aria-label',(active?'关闭预览':'预览')+field.label);
+    action.setAttribute('aria-pressed',String(active));
+    state.className=disabled?'unavailable':visible||active?'visible-field':'';
+    if(tile){tile.disabled=action.disabled;tile.setAttribute('aria-pressed',String(active));}
    });
    return {row,match:[label,owner,field.label,id,name.title].join(' ').toLocaleLowerCase()};
   });
@@ -179,17 +214,27 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
   });
   section.append(heading,table);list.append(section);
  }
- return (s:ViewerSnapshot)=>{
+ function syncDirectory(s:ViewerSnapshot){
+  lastSnapshot=s;
   const current=s.fieldCatalog;
   const directory=current?.fieldDirectory;
   if(!fields.size||directory!==last?.fieldDirectory){
    last=current;
-   fields.clear();
+   fields.clear();temporaryTiles.clear();
    const keys=Object.keys(viewerLayers) as FieldKey[];
    for(const group of directory??[])for(const f of group.fields){
     const key=keys.find(k=>viewerLayers[k]===f.layer&&tiles.has(k));
-    fields.set(f.id,{...f,key});
+    const entry={...f,key};
+    fields.set(f.id,entry);
+    if(!key){
+     const tile=button('');
+     tile.className='choice';decorate(tile,f.label);
+     tile.title='临时预览'+f.label;
+     tile.onclick=()=>toggle(entry);
+     temporaryTiles.set(f.id,tile);
+    }
    }
+   if(selected&&!fields.has(selected.id))toggle();
    subscribed=readSubscriptions([...fields.values()]);
    syncRows=[];filterGroups.length=0;
    list.replaceChildren();
@@ -197,5 +242,6 @@ export function createFieldDirectory(home:HTMLElement,catalog:HTMLElement,tiles:
    filter();showTiles();
   }
   for(const sync of syncRows)sync(s);
- };
+ }
+ return Object.assign(syncDirectory,{failed});
 }

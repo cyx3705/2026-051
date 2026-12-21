@@ -1,3 +1,4 @@
+import {createFieldPreview} from './field-preview.js';
 import {createFieldDirectory} from './field-directory.js';
 import {viewerLayers} from '../contracts/panel-overlays.js';
 import {viewPresets} from '../contracts/view-presets.js';
@@ -11,10 +12,10 @@ type TimelinePosition={month:number;unit:typeof SPEEDS[number]['unit']};
 const QUICK_YEARS=[0,500,1000,1500,1914] as const;
 
 import type {ExtensionContext} from './extensions.js';
-export function mount({snapshot,execute,render,signal}:ExtensionContext){
- if(!render)return createMapTools(snapshot,execute,signal);
+export function mount({snapshot,execute,render,signal,map}:ExtensionContext){
+ if(!render)return createMapTools(snapshot,execute,signal,map);
 }
-export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:PanelCommand)=>Promise<unknown>,signal?:AbortSignal){
+export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:PanelCommand)=>Promise<unknown>,signal:AbortSignal,map:ExtensionContext['map']){
  const root=document.getElementById('mapToolsContent')!,tabs=document.createElement('nav');tabs.className='map-tool-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','地图工具栏目');root.append(tabs);
  // Inline SVGs keep layer icons consistent without platform emoji/fonts.
  const icons:Record<string,string>={background:'M3 5h18v14H3z M3 14l5-5 5 6 4-4 4 4',landscape:'M2 19l7-13 5 8 3-5 5 10z',height:'M3 18l6-12 4 8 3-5 5 9 M7 18h10',economy:'M4 20h16 M6 16v-4 M10 16v-8 M14 16v-6 M18 16v-11 M5 10l5-4 4 2 5-5',divides:'M4 4c15 0-9 8 6 8s-4 8 10 8',events:'M3 12c0-10 18-10 18 0s-18 10-18 0 M7 12c0-5 10-5 10 0s-10 5-10 0',cities:'M4 20V9h6v11 M10 20V4h6v16 M16 20v-9h4v9 M2 20h20',borders:'M3 20l5-16 8 16 5-16 M4 12h16',coastline:'M9 2c-8 8 10 12 0 20 M15 7h6 M15 12h5 M15 17h6',rivers:'M7 2c-9 8 17 9 3 20 M21 3c-8 1-2 7-8 8',contourDetail:'M3 18l4-7 3 3 3-11 3 10 3-4 3 9',grid:'M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18',roi:'M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 7h10v10H7z'};
@@ -262,9 +263,10 @@ export function createMapTools(snapshot:()=>ViewerSnapshot,execute:(command:Pane
   }
   root.append(group);
  });
+ const preview=createFieldPreview(map,signal,error=>syncDirectory.failed(error));
  const syncDirectory=createFieldDirectory(home,panels[1],tiles,()=>{
   activate(1);panels[1].querySelector('input')!.focus();
- },message=>{status.textContent=message;});
+ },message=>{status.textContent=message;},preview,(button,label)=>iconButton(button,'grid',label));
  activate(0);
  document.querySelector('.map-dock')!.append(status);
  window.addEventListener('pagehide',stop,{once:true,signal});

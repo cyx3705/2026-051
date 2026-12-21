@@ -216,6 +216,10 @@ body.render > :not(#viewport){display:none!important}
 .field-directory td:last-child{font-size:11px;color:var(--muted)}
 .field-directory td.visible-field{color:#265b45;font-weight:600}
 .field-directory td.unavailable{color:var(--seal)}
+.field-directory .field-preview,.map-dock .preview-close{font:inherit;color:var(--accent);background:none;border:1px solid var(--line);border-radius:4px;padding:3px 5px;cursor:pointer}
+.field-directory .field-preview[aria-pressed=true],.map-dock .preview-close{color:var(--paper-tile);background:var(--active-bg)}
+.field-directory .field-preview:disabled{color:var(--muted);cursor:default}
+.map-dock .preview-close{font-size:12px;margin:4px 0}
 .field-directory tbody tr:hover{background:var(--paper-sub)}
 .field-directory label{display:block;line-height:1.6}
 .field-directory input[type=checkbox]{width:15px;height:15px;vertical-align:middle;margin:0;accent-color:var(--active-bg)}
