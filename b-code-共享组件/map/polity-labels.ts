@@ -149,7 +149,11 @@ function labelCountries(data:Snapshot,paint?:TerritoryOverrideMap){
     }
     const customName=paint.ownerNames?.[id];
     const cacheKey=relevant&&shape._binPts?editCacheKey(shape._binPts,id,relevant):undefined;
-    return {...shape,id,name:names.get(id)??id,customName,edits:relevant,cacheKey};
+    // Atlas rings are enumerable lazy getters. Copying the entire record
+    // would unpack every country's vertices on the first territory edit.
+    const {bounds,evenOdd,components,_binPts,_binRingStarts,_binRingCounts}=shape;
+    return {id,name:names.get(id)??id,customName,edits:relevant,cacheKey,
+      bounds,evenOdd,components,_binPts,_binRingStarts,_binRingCounts};
   });
   painted.set(paint,{source:data,countries});
   return countries;
@@ -448,6 +452,31 @@ function shapeOuterBounds(c:Shape){
   }
   return [w,s,e,n];
 }
+// Label anchors in the same country query the same coastline many times.
+// Bound runs of edges by latitude, including the edge entering each run.
+// Each packed point array has its own ring layout, shared across renames.
+const labelBands=new WeakMap<Float32Array,Map<number,Float32Array>>();
+const bandStride=256*2;
+function latitudeBands(pts:Float32Array,start:number,end:number){
+  if(end-start<=bandStride)return;
+  let rings=labelBands.get(pts);
+  if(!rings)labelBands.set(pts,rings=new Map());
+  const old=rings.get(start);
+  if(old)return old;
+  const bands=new Float32Array(Math.ceil((end-start)/bandStride)*2);
+  for(let base=start,k=0;base<end;base+=bandStride){
+    let low=pts[base===start?end-1:base-1],high=low;
+    const stop=Math.min(base+bandStride,end);
+    for(let i=base+1;i<stop;i+=2){
+      const y=pts[i];
+      if(y<low)low=y;
+      if(y>high)high=y;
+    }
+    bands[k++]=low;bands[k++]=high;
+  }
+  rings.set(start,bands);
+  return bands;
+}
 function parentOf(countries:Shape[],box:Box){
   let cache=owners.get(countries);
   if(!cache)owners.set(countries,cache=new WeakMap());
@@ -468,9 +497,14 @@ function parentOf(countries:Shape[],box:Box){
       let inside=false;
       for(let r=part.first;r<part.first+part.count;r++){
         const start=c._binRingStarts[r]*2,end=start+c._binRingCounts[r]*2;
-        for(let i=start,j=end-2;i<end;j=i,i+=2){
-          const a=pts[j+1],b=pts[i+1];
-          if((a>y)!==(b>y)&&x<pts[j]+(pts[i]-pts[j])*(y-a)/(b-a))inside=!inside;
+        const bands=latitudeBands(pts,start,end);
+        for(let base=start,k=0;base<end;base+=bandStride,k+=2){
+          if(bands&&(y<bands[k]||y>=bands[k+1]))continue;
+          const stop=Math.min(base+bandStride,end);
+          for(let i=base,j=base===start?end-2:base-2;i<stop;j=i,i+=2){
+            const a=pts[j+1],b=pts[i+1];
+            if((a>y)!==(b>y)&&x<pts[j]+(pts[i]-pts[j])*(y-a)/(b-a))inside=!inside;
+          }
         }
       }
       if(inside){cache.set(box,c.id);return c.id;}

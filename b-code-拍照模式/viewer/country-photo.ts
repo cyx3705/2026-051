@@ -441,7 +441,9 @@ export function mountCountryPhoto(button:HTMLButtonElement,panel:HTMLElement,req
      return hit&&{...hit,lineSource:linework.source};
     };
     let hit:Awaited<ReturnType<typeof identify>>;
-    for(const radius of level===1?[260_000,720_000]:[85_000,250_000]){
+    // Start with a local window for small provinces. The native picker
+    // requires the complete face and rejects rings outside the window.
+    for(const radius of level===1?[80_000,260_000,720_000]:[85_000,250_000]){
      if(hit)break;
      hit=await identify(await searchBorders(point,level,radius,source,signal));
     }

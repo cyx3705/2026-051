@@ -13,6 +13,7 @@ const {outputFiles}=await build({stdin:{contents:`
  export {DensityTexture} from './demographic-fields'
  export {GlobalFieldWindows} from './global-field-windows'
  export {CountryFillGPU} from './country-fill-gpu'
+ export {packCountryBatches} from './country-geometry'
  export {photoMap} from '../../../2026-051-NomosModules/b-code-拍照模式/viewer/photo-map'
  export {NomosLineFields} from './line-fields'
  export {GlobeCamera} from './globe'
@@ -180,6 +181,58 @@ try{
      if(Math.max(rgba[i+3],rgba[i+7],rgba[i+11],rgba[i+15])<90)throw Error('edited border lost at scale '+scale+' row '+i/16)
     }
    }
+   // Exercise the real interactive attachments. Restoring an earlier zoom
+   // must preserve fill and frontier pixels, and never survive an undo.
+   const live=await testGPU.CountryFillGPU.create(undefined,true)
+   try{
+    live.init(countries)
+    const partition={...grade,owner:'C',origin:[x,y],
+     vertices:new Float32Array([0,-90000,90000,-90000,90000,90000,0,-90000,90000,90000,0,90000])}
+    let subdivision
+    const render=(scale,paint,zoomMotion=true)=>{
+     live.render({x,y,scale},128,128,1,{regionFill:true,regionBorderOverlay:true,liveComposite:true,
+      zoomMotion,paintCountries:countries,countryPaintMap:paint,politySubdivision:subdivision,
+      regionReferenceFrame:{canvas:blank,nationalFade:true,styled:true,spatial:!!paint&&scale>=1024}},'','',false)
+     const ctx=document.createElement('canvas').getContext('2d')
+     ctx.drawImage(live.canvas,0,0)
+     ctx.drawImage(live.referenceSurface.canvas,128,0)
+     if(live.gl.getError())throw Error('invalid atlas attachment')
+     return ctx.getImageData(0,0,256,128).data
+    }
+    for(const paint of [undefined,countryPaintMap]){
+     subdivision=paint?partition:undefined
+     const before=render(1250,paint)
+     render(850,paint)
+     render(590,paint)
+     const builds=live.builds
+     const after=render(1250,paint)
+     if(live.builds!==builds||!before.every((v,i)=>v===after[i]))throw Error('zoom return rebuilt or changed the map')
+     if(live.zoomHistory.reduce((n,c)=>n+c.bytes,0)>96*1024*1024)throw Error('zoom atlas budget')
+    }
+    render(850,countryPaintMap)
+    const undone=render(1250,undefined)
+    if(live.zoomHistory.length||undone[(64*256+128+63)*4+3])throw Error('stale border after undo')
+    // Force a triangle across a page boundary and compare with the
+    // identical mesh in a single VBO, including its national outline.
+    subdivision=undefined
+    const original=testGPU.packCountryBatches(countries,undefined,true)
+    live.initPacked(original)
+    const expected=render(1250,undefined)
+    const settled=render(1250,undefined,false)
+    const offset=16383-original.batches.at(-1).ringFirst[0],vertices=new Float32Array(16*1024*1024+2)
+    vertices.set(original.vertices,offset*2)
+    const batches=original.batches.map(b=>({...b,quadFirst:b.quadFirst+offset,
+     ringFirst:b.ringFirst.map(i=>i+offset)}))
+    const commit=await live.stagePacked({...original,vertices,batches},new AbortController().signal)
+    commit()
+    const paged=render(1250,undefined)
+    if(!expected.some(Boolean)||!expected.every((v,i)=>v===paged[i]))throw Error('paged territory differs')
+    if(live.baseVertices.pages?.resident.size!==2)throw Error('unexpected geometry page uploads')
+    render(590,undefined)
+    render(1250,undefined)
+    const restored=render(1250,undefined,false)
+    if(!settled.every((v,i)=>v===restored[i])||live.zoomHistory.length)throw Error('zoom did not settle to the full blend')
+   }finally{live.dispose()}
   }finally{fill.dispose()}
   return {borders,colors,polePixels,corner,raw,density,building,control,cleared}
  })
