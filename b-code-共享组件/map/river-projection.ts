@@ -98,14 +98,14 @@ export class RiverProjection {
     this.busy=true;
     try{
       if(!this.workers.length){
-        const count=navigator.hardwareConcurrency>=16?4:navigator.hardwareConcurrency>=8?2:1;
+        const count=navigator.hardwareConcurrency>=8?2:1;
         for(let i=0;i<count;i++)this.workers.push(new WorkerPool(this.script,1,{type:'module'}));
       }
       const count=this.workers.length;
       const parts=changed?partitionRivers(sources,count,minSpan):this.partitions;
       const replies=await Promise.all(this.workers.map((worker,i)=>{
         const job:ProjectionJob={frame,unit,displayQuality:state.displayQuality};
-        if(changed)job.sources=riverDelta(parts[i],this.partitions[i]??[]);
+        if(changed||!worker.resident)job.sources=riverDelta(parts[i],worker.resident?this.partitions[i]??[]:[]);
         return worker.run<{groups:PackedCurves[]}>({...job});
       }));
       this.partitions=parts;
