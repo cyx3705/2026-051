@@ -1,5 +1,5 @@
 import {polityPartitionStyle} from '../map/polity-style.js';
-import {fieldRender,globeVectorView,NomosGlobeUniforms,prepareWebGLPrograms,apiFetch,compilePolityField,type FieldSource,claimed,controlled,admitted}
+import {fieldRender,globePoseKey,globeVectorView,NomosGlobeUniforms,prepareWebGLPrograms,apiFetch,compilePolityField,type FieldSource,claimed,controlled,admitted}
  from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {fieldDay,layerGrid,type GridDescriptor,type GridWindow}
  from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
@@ -19,22 +19,30 @@ type Release=()=>void;
 export function createFieldPreview(map:NomosMap,life:AbortSignal,fail:(error:Error)=>void){
  let active:AbortController|undefined;
  let canvas:HTMLCanvasElement,gl:WebGL2RenderingContext;
- let setup:Promise<Record<'geometry'|'grid',WebGLProgram>>|undefined;
- async function initialize(){
+ let limit:number;
+ type Pass='geometry'|'points'|'grid';
+ const programs=new Map<Pass,Promise<WebGLProgram>>();
+ function initialize(){
   const surface=document.createElement('canvas');
-  const ctx=surface.getContext('webgl2',{depth:false,failIfMajorPerformanceCaveat:true});
+  const ctx=surface.getContext('webgl2',{depth:false,antialias:false,premultipliedAlpha:true,
+   preserveDrawingBuffer:true,failIfMajorPerformanceCaveat:true});
   if(!ctx)throw Error('临时显示需要硬件 WebGL2');
+  programs.clear();
   canvas=surface;gl=ctx;
+  limit=Math.min(4096,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
   surface.addEventListener('webglcontextlost',()=>{
-   setup=undefined;
+   if(canvas!==surface)return;
+   programs.clear();
    if(active&&!life.aborted)fail(Error('临时显示 GPU 上下文丢失'));
   },{once:true,signal:life});
-  const programs=prepareWebGLPrograms(gl,life);
-  const {geometry,grid}=fieldRender.temporary;
-  const result={geometry:programs.link(geometry.vertex,geometry.fragment),grid:programs.link(grid.vertex,grid.fragment)};
-  await programs.ready();
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
-  return result;
+ }
+ async function compile(pass:Pass){
+  const batch=prepareWebGLPrograms(gl,life);
+  const shader=fieldRender.temporary[pass];
+  const program=batch.link(shader.vertex,shader.fragment);
+  await batch.ready();
+  return program;
  }
  function reset(){
   active?.abort();active=undefined;
@@ -52,15 +60,23 @@ export function createFieldPreview(map:NomosMap,life:AbortSignal,fail:(error:Err
   await map.previewLayer();
   signal.throwIfAborted();
   const release=(fn:Release)=>signal.addEventListener('abort',fn,{once:true});
-  const programs=await (setup??=initialize().catch(e=>{setup=undefined;throw e;}));
+  const point=field?.preview==='dated-points';
+  const pass=point?'points':geometry||field?.preview==='polity-subdivision'?'geometry':'grid';
+  if(!gl||gl.isContextLost())initialize();
+  if(!programs.has(pass)){
+   const pending=compile(pass);
+   programs.set(pass,pending);
+   pending.catch(()=>{if(programs.get(pass)===pending)programs.delete(pass);});
+  }
+  const program=await programs.get(pass)!;
   signal.throwIfAborted();
   const date=(frame:Frame)=>{
    const stamp=frame.state.historyDate||'2000-01-01';
    return stamp.length===4?stamp+'-01-01':stamp.slice(0,10);
   };
-  let draw:Draw;
-  const point=field?.preview==='dated-points';
-  if(point||geometry||field?.preview==='polity-subdivision'){
+  let draw:Draw,last='';
+  const dynamic=!!geometry;
+  if(pass!=='grid'){
    let records:ArrayBuffer|undefined;
    if(point){
     if(!map.map.readFieldPoints)throw Error('未接入点数据读取接口');
@@ -79,21 +95,32 @@ export function createFieldPreview(map:NomosMap,life:AbortSignal,fail:(error:Err
     });
    }
    signal.throwIfAborted();
-   draw=geometryPass(gl,programs.geometry,release,records,geometry);
+   draw=geometryPass(gl,program,release,records,geometry);
   }else{
    const {layers}=await map.map.getLayers({signal});
    signal.throwIfAborted();
    const descriptor=layers.find(l=>l.id===field!.id&&l.available);
    if(!descriptor)throw Error('该场尚未提供空间坐标、几何或格网窗口');
-   draw=gridPass(gl,programs.grid,release,descriptor,map,signal,fail);
+   draw=gridPass(gl,program,release,descriptor,map,signal,fail,()=>{last='';map.invalidate();});
   }
   release(map.registerLayer('overlay',frame=>{
    if(frame.deterministic||frame.state.exportMode||signal.aborted)return;
    try{
-    const w=Math.max(1,Math.round(frame.width*frame.dpr)),h=Math.max(1,Math.round(frame.height*frame.dpr));
-    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-    gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);
-    draw(frame,date(frame));
+    const {width,height,dpr,camera,globeFrame}=frame;
+    const scale=Math.min(dpr,limit/width,limit/height,Math.sqrt(2_000_000/(width*height)));
+    const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
+    const day=date(frame);
+    const pose=globeFrame?globePoseKey(globeFrame):[camera.x,camera.y,camera.scale];
+    const key=[w,h,width,height,day,globeFrame?.fovY,pose].join('|');
+    if(dynamic||key!==last){
+     // Shrink first so a rotation cannot allocate a full square buffer.
+     if(canvas.height>h)canvas.height=h;
+     if(canvas.width!==w)canvas.width=w;
+     if(canvas.height!==h)canvas.height=h;
+     gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);
+     draw(frame,day);
+     last=key;
+    }
     frame.ctx.drawImage(canvas,0,0,frame.width,frame.height);
    }catch(e){fail(e as Error);}
   }));
@@ -101,10 +128,18 @@ export function createFieldPreview(map:NomosMap,life:AbortSignal,fail:(error:Err
  return {show,reset};
 }
 
+function locations(gl:WebGL2RenderingContext,p:WebGLProgram){
+ const cache=new Map<string,WebGLUniformLocation|null>();
+ return (key:string)=>{
+  if(!cache.has(key))cache.set(key,gl.getUniformLocation(p,key));
+  return cache.get(key)!;
+ };
+}
+
 function geometryPass(gl:WebGL2RenderingContext,p:WebGLProgram,release:(fn:Release)=>void,
  records?:ArrayBuffer,meshes?:(day:string)=>Geometry[]):Draw{
  const buffers=new Map<ArrayBuffer|Float32Array,WebGLBuffer>();
- const loc=(k:string)=>gl.getUniformLocation(p,k);
+ const loc=locations(gl,p);
  const vao=gl.createVertexArray();
  release(()=>{gl.deleteVertexArray(vao);for(const b of buffers.values())gl.deleteBuffer(b);});
  function bind(data:ArrayBuffer|Float32Array){
@@ -115,7 +150,6 @@ function geometryPass(gl:WebGL2RenderingContext,p:WebGLProgram,release:(fn:Relea
   }else gl.bindBuffer(gl.ARRAY_BUFFER,b);
  }
  gl.useProgram(p);gl.bindVertexArray(vao);
- gl.uniform1i(loc('dated'),+!!records);
  if(records){
   bind(records);
   for(const i of [1,2,3])gl.enableVertexAttribArray(i);
@@ -124,15 +158,13 @@ function geometryPass(gl:WebGL2RenderingContext,p:WebGLProgram,release:(fn:Relea
   gl.vertexAttribIPointer(3,2,gl.INT,28,20);
  }else{
   gl.enableVertexAttribArray(0);
-  // WebGL validates disabled integer inputs even on the floating mesh path.
-  gl.vertexAttribI4ui(1,0,0,0,0);gl.vertexAttribI4ui(2,0,0,0,0);gl.vertexAttribI4i(3,0,0,0,0);
  }
  return (f,date)=>{
   gl.useProgram(p);gl.bindVertexArray(vao);
   NomosGlobeUniforms.bind(gl,p,f.globeFrame);
   const x=f.globeFrame?.camMercX??f.camera.x,y=f.globeFrame?.camMercY??f.camera.y;
   gl.uniform2f(loc('resolution'),f.width,f.height);gl.uniform1f(loc('pixel'),f.camera.scale);
-  gl.uniform1f(loc('diameter'),6*f.dpr);
+  gl.uniform1f(loc('diameter'),6*gl.drawingBufferHeight/f.height);
   if(records){
    gl.uniform1i(loc('day'),fieldDay(date));gl.uniform1i(loc('dots'),1);
    gl.uniform2f(loc('offset'),x,y);
@@ -156,12 +188,12 @@ function geometryPass(gl:WebGL2RenderingContext,p:WebGLProgram,release:(fn:Relea
 }
 
 function gridPass(gl:WebGL2RenderingContext,p:WebGLProgram,release:(fn:Release)=>void,
- descriptor:GridDescriptor,map:NomosMap,signal:AbortSignal,fail:(e:Error)=>void):Draw{
+ descriptor:GridDescriptor,map:NomosMap,signal:AbortSignal,fail:(e:Error)=>void,invalidate:()=>void):Draw{
  const {tile}=layerGrid;
  type Box=ReturnType<typeof fieldRender.temporary.windowFor>;
  let request:AbortController|undefined,requested='',ready:{box:Box;date?:string;keys:number}|undefined;
  const textures=['samples','coverage','keys'].map(()=>gl.createTexture());
- const loc=(key:string)=>gl.getUniformLocation(p,key);
+ const loc=locations(gl,p);
  function bind(i:number){
   gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,textures[i]);
  }
@@ -205,7 +237,7 @@ function gridPass(gl:WebGL2RenderingContext,p:WebGLProgram,release:(fn:Release)=
     bind(2);gl.texSubImage2D(gl.TEXTURE_2D,0,0,i*keys,tile,keys,gl.RED_INTEGER,gl.UNSIGNED_INT,table);
    }
   });
-  ready={box,date,keys};map.invalidate();
+  ready={box,date,keys};invalidate();
  }
  return (f,day)=>{
   const date=descriptor.time==='timeline'?day:undefined;
