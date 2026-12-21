@@ -27,6 +27,11 @@ export class FrontlineGPU{
  texA:WebGLTexture;
  texB:WebGLTexture;
  texEnv:WebGLTexture;
+ private texBase:WebGLTexture;
+ private texTraffic:WebGLTexture;
+ private texHeat:WebGLTexture;
+ private heatUntil?:Float32Array;
+ private uploadedHeat?:Float32Array;
  texGuide:WebGLTexture;
  texSea:WebGLTexture;
  private terrainTexture:WebGLTexture;
@@ -146,7 +151,7 @@ export class FrontlineGPU{
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
    return t;
   };
-  this.texA=mkTex();this.texB=mkTex();this.texEnv=mkTex();this.texGuide=mkTex();
+  this.texA=mkTex();this.texB=mkTex();this.texEnv=mkTex();this.texBase=mkTex();this.texTraffic=mkTex();this.texHeat=mkTex();this.texGuide=mkTex();
   this.texSea=gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D,this.texSea);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -187,9 +192,9 @@ export class FrontlineGPU{
   const gl=this.gl,surface=this.surfaceProgram;
   if(!gl.getProgramParameter(surface,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(surface)||'front surface link');
   this.surfaceUniforms=Object.fromEntries([
-   'fieldA','fieldB','envField','domainMask','controlTexture','highlightTexture','seaField','simulationTime','terrain','terrainScale',
+   'fieldA','fieldB','envField','ambientField','trafficField','heatUntilField','diagnostic','mobilityStrength','temperatureGain','domainMask','controlTexture','highlightTexture','seaField','simulationTime','terrain','terrainScale',
    'useDomainMask','hasControl','hasHighlight','drawDomainOutline','hasSea','uGlowStyle',
-   'resolution','center','maskOffset','span','gridSpan','pixel','opacity','colors',
+   'resolution','center','maskOffset','span','gridSpan','gridNW','pixel','opacity','colors',
    'stripePeriod','stripeWidth','cellMetres','metricScale',
   ].map(name=>[name,gl.getUniformLocation(surface,name)]));
  }
@@ -315,6 +320,14 @@ export class FrontlineGPU{
   }else{
    gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array([0]));
   }
+  this.heatUntil=this.uploadedHeat=undefined;
+  for(const [texture,plane] of [[this.texBase,model.ambient],[this.texTraffic,model.trafficWeight]] as const){
+   gl.bindTexture(gl.TEXTURE_2D,texture);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,this.width,this.height,0,gl.RED,gl.FLOAT,
+    plane instanceof Float32Array?plane:plane?Float32Array.from(plane):null);
+  }
+  gl.bindTexture(gl.TEXTURE_2D,this.texHeat);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,this.width,2*this.height,0,gl.RED,gl.FLOAT,null);
   this.fieldUploaded=false;
   this.uploadGuidance(model.guidance);
  }
@@ -339,7 +352,8 @@ export class FrontlineGPU{
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RG32F,guidance.width,guidance.height,0,gl.RG,gl.FLOAT,data);
  }
 
- uploadField(packed:Float32Array,paint?:Float32Array,highlightAt=0,revision?:number,time=0){
+ uploadField(packed:Float32Array,paint?:Float32Array,highlightAt=0,revision?:number,time=0,heatUntil?:Float32Array){
+  this.heatUntil=heatUntil;
   this.simulationTime=time;
   if(!this.width||!this.height)return;
   const gl=this.gl;
@@ -425,7 +439,7 @@ export class FrontlineGPU{
   }
  }
 
- render(camera:Camera,wCss:number,hCss:number,dpr:number,scene:Scene,fractalModel:FractalModel,fractalOn:boolean,strength:number,intensity:number,sourceStrength:number,useDomainMask:boolean,gFrame:GlobeFrame|null=null,regionState?:MapState){
+ render(camera:Camera,wCss:number,hCss:number,dpr:number,scene:Scene,fractalModel:FractalModel,fractalOn:boolean,strength:number,intensity:number,sourceStrength:number,useDomainMask:boolean,gFrame:GlobeFrame|null=null,regionState?:MapState,layer="control",mobilityStrength=1,temperatureGain=1){
   if(!this.fieldUploaded)return;
   const gl=this.gl;
   const [x0,y0,x1,y1]=scene.bounds;
@@ -500,6 +514,19 @@ export class FrontlineGPU{
   gl.uniform1i(u.fieldB,1);
   gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.texEnv);
   gl.uniform1i(u.envField,2);
+  gl.uniform1i(u.diagnostic,layer==='mobility'?1:layer==='temperature'?2:0);
+  gl.uniform1f(u.mobilityStrength,mobilityStrength);
+  gl.uniform1f(u.temperatureGain,temperatureGain);
+  gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,this.texBase);
+  gl.uniform1i(u.ambientField,8);
+  gl.activeTexture(gl.TEXTURE10);gl.bindTexture(gl.TEXTURE_2D,this.texTraffic);
+  gl.uniform1i(u.trafficField,10);
+  gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,this.texHeat);
+  gl.uniform1i(u.heatUntilField,9);
+  if(layer==='temperature'&&this.heatUntil&&this.uploadedHeat!==this.heatUntil){
+   gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,this.width,2*this.height,gl.RED,gl.FLOAT,this.heatUntil);
+   this.uploadedHeat=this.heatUntil;
+  }
   gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.maskTex);
   gl.uniform1i(u.domainMask,3);
   gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.paintTextures[0]);
@@ -539,6 +566,7 @@ export class FrontlineGPU{
   gl.uniform2f(u.maskOffset,maskOrigin.x-origin.x,maskOrigin.y-origin.y);
   gl.uniform2f(u.span,maskWidth*maskOrigin.scale,maskHeight*maskOrigin.scale);
   gl.uniform2f(u.gridSpan,x1-x0,y1-y0);
+  gl.uniform2f(u.gridNW,x0,y1);
   gl.uniform1f(u.cellMetres,Math.min((x1-x0)/Math.max(1,this.width-1),(y1-y0)/Math.max(1,this.height-1)));
   gl.uniform1f(u.metricScale,this.metric||1);
   gl.uniform1f(u.stripePeriod,pitch*6/Math.SQRT2);

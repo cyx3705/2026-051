@@ -1,46 +1,5 @@
 import type {Control} from '../contracts/viewer-controls.js';
 
-export function temperatureRange(change:(key:'frontTemperature'|'frontTemperatureMin',value:number)=>Promise<unknown>){
- const element=document.createElement('div');
- element.className='control-widget range temperature-range';
- element.setAttribute('role','group');element.setAttribute('aria-label','战线温度');
- element.innerHTML='<div class="ruler-head"><span>战线温度</span><output class="ruler-value"></output></div>'+
-  '<div class="value-bar"><div class="ruler-rail"><div class="ruler-fill"></div><div class="ruler-ticks" aria-hidden="true"></div></div>'+
-  '<div class="ruler-thumb lower"></div><div class="ruler-thumb upper"></div>'+
-  '<input type="range" class="lower" aria-label="最低温度"><input type="range" class="upper" aria-label="最高温度"></div>';
- const [low,high]=element.querySelectorAll('input'),value=element.querySelector('output')!;
- const ticks=element.querySelector('.ruler-ticks')!;
- for(let i=0;i<9;i++)ticks.append(document.createElement('i'));
- let editing=false,pending=0;
- function paint(){
-  const min=low.valueAsNumber,max=high.valueAsNumber;
-  element.style.setProperty('--low',min*20+'%');
-  element.style.setProperty('--high',max*20+'%');
-  element.style.setProperty('--mid',(min+max)*10+'%');
-  value.textContent=min.toFixed(1)+' – '+max.toFixed(1);
-  low.setAttribute('aria-valuemax',String(max));high.setAttribute('aria-valuemin',String(min));
- }
- for(const input of [low,high]){
-  input.min='0';input.max='5';input.step='0.1';
-  input.onpointerdown=()=>{editing=true;};
-  input.onpointerup=input.onpointercancel=input.onblur=()=>{editing=false;};
-  input.oninput=()=>{
-   if(low.valueAsNumber>high.valueAsNumber)input.value=input===low?high.value:low.value;
-   paint();
-  };
-  input.onchange=async()=>{
-   pending++;
-   try{await change(input===low?'frontTemperatureMin':'frontTemperature',input.valueAsNumber);}
-   finally{pending--;}
-  };
- }
- return {element,sync(min:number,max:number,disabled:boolean){
-  low.disabled=high.disabled=disabled;
-  element.classList.toggle('is-disabled',disabled);
-  if(!editing&&!pending){low.value=String(min);high.value=String(max);paint();}
- }};
-}
-
 // Presentation shared by the viewer and host; state stays with the viewer.
 export function controlWidget(c:Control<string>,change:(value:string|number|boolean)=>void){
  let previewing=false;
@@ -85,7 +44,7 @@ export function controlWidget(c:Control<string>,change:(value:string|number|bool
  if(c.help)element.title=c.help;
  function paint(value:string|number|boolean){
   if(!valEl)return;
-  const v=Number(value),text=c.key==='frontSurgeKm'?(v>=101?'不限':v+' 公里'):c.key==='frontSpeed'?v.toFixed(2)+'×':c.key==='sourceStrength'?Math.round(v*100)+'%':c.key==='regionYear'?`公元 ${Math.round(v)} 年`:c.key==='battleTime'?v.toFixed(1):v.toFixed(2);
+  const v=Number(value),text=c.key==='frontSurgeKm'?(v>=101?'不限':v+' 公里'):c.key==='frontTemperature'?v.toFixed(1)+'×':c.key==='frontSpeed'?v.toFixed(2)+'×':c.key==='sourceStrength'?Math.round(v*100)+'%':c.key==='regionYear'?`公元 ${Math.round(v)} 年`:c.key==='battleTime'?v.toFixed(1):v.toFixed(2);
   valEl.textContent=text;
   const min=Number(input!.min),max=Number(input!.max);
   element.style.setProperty('--fill',(max===min?100:Math.max(0,Math.min(100,(v-min)/(max-min)*100)))+'%');

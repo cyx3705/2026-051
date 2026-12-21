@@ -70,12 +70,12 @@ test('resistance uses the terrain context, widths, relief barrier and traffic si
    precision highp float;
    uniform highp sampler2D mask;
    out vec4 color;
-   ${combinedGLSL.frontlineResistance}
+   ${combinedGLSL.mobility}
    void main(){
      vec3 l=texelFetch(mask,ivec2(32),0).rgb;
-     float low=cf_frontlineResistance_stage_grid(0.,0.,0.,1.,0.,0.,0.,l.g,0.);
-     float high=cf_frontlineResistance_stage_grid(1200.,0.,0.,1.,0.,0.,0.,l.g,0.);
-     float allLines=cf_frontlineResistance_stage_grid(1200.,0.,0.,1.,0.,0.,l.r,l.g,l.b);
+     float low=cf_mobility_stage_grid(0.,0.,0.,1.,0.,0.,0.,l.g,0.);
+     float high=cf_mobility_stage_grid(1200.,0.,0.,1.,0.,0.,0.,l.g,0.);
+     float allLines=cf_mobility_stage_grid(1200.,0.,0.,1.,0.,0.,l.r,l.g,l.b);
      color=gl_FragCoord.x<1.?vec4(l,1.):vec4(low,high,allLines,1.);
    }`)
    function sample(){

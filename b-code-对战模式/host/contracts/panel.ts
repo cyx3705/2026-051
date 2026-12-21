@@ -11,7 +11,7 @@ export interface ViewerSettings {
  heightOverlay:boolean; landscapeOverlay:boolean; economyOverlay:boolean; boundaryOverlay:boolean; frontfieldOverlay:boolean; trafficOverlay:boolean; eventsOverlay:boolean;
  displayQuality:number; bendStrength:number; fractalIntensity:number; sourceStrength:number; phaseShift:number;
  terrainFractal:boolean;
- frontSurgeKm:number; frontSpeed:number; frontFieldStrength:number; frontTemperature:number; frontTemperatureMin:number; frontLayer:'control'|'evidence'|'river'|'divide'|'city'|'mobility'|'speed'; frontGlowStyle:'1'|'2'|'3'|'4'|'5'; situationBoxStyle:'1'|'2'|'3'|'4';
+ frontSurgeKm:number; frontSpeed:number; frontFieldStrength:number; frontTemperature:number; frontLayer:'control'|'temperature'|'river'|'divide'|'city'|'mobility'|'speed'; frontGlowStyle:'1'|'2'|'3'|'4'|'5'; situationBoxStyle:'1'|'2'|'3'|'4';
 }
 export function viewerHistoricalSettings(saved:Record<string,unknown>):Pick<ViewerSettings,'regionTimeline'|'regionYear'>|undefined {
  const {regionYear,regionTimeline}=saved;

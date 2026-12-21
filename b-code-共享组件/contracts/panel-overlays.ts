@@ -4,7 +4,7 @@ import type {BlendKey} from '../../../2026-052-NomosCore/b-code-图引擎/contra
 export const demographicOwner={id:'demographics',overlays:['populationOverlay','buildingOverlay','ethnicityOverlay'] as const};
 export const overlayOwners=[demographicOwner];
 export function overlayDisabled(key:keyof ViewerSettings,s:ViewerSnapshot){
- if(key==='resistanceOverlay'){
+ if(key==='mobilityOverlay'||key==='frontTemperatureOverlay'){
   const catalog=s.fieldCatalog;
   const fields=catalog?.fieldDirectory?.flatMap(g=>g.fields);
   const field=fields?.find(f=>f.layer===viewerLayers[key]);
@@ -31,4 +31,4 @@ export const overlayFields={
 } as const satisfies Record<typeof MAP_OVERLAY_KEYS[number],BlendKey>;
 
 // Map controls include displays without a blend slider.
-export const viewerLayers={...overlayFields,resistanceOverlay:'resistance'} as const;
+export const viewerLayers={...overlayFields,mobilityOverlay:'mobility',frontTemperatureOverlay:'frontTemperature'} as const;

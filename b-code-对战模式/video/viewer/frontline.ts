@@ -59,7 +59,11 @@ export const NomosFrontline=class {
  declare fieldStrength: number;
  declare temperature: number;
  surgeKm?:number;
- temperatureMin:number|undefined=0;
+ temperatureMin:number|undefined=1;
+ private get temperatureGain(){
+  // Replays with distinct endpoints still display the unscaled field.
+  return this.temperatureMin===undefined||this.temperatureMin===this.temperature?this.temperature:1;
+ }
  declare colorPending: any;
  declare colorRevision: any;
  declare colors: ColorsMessage;
@@ -201,7 +205,7 @@ export const NomosFrontline=class {
  uploadExportField(){
   const colors=this.colors;
   if(!colors?.field||colors===this.uploadedColors)return;
-  this.gpu?.uploadField(colors.field,colors.controlPaint,colors.highlightAt,colors.paintRevision,colors.time);
+  this.gpu?.uploadField(colors.field,colors.controlPaint,colors.highlightAt,colors.paintRevision,colors.time,colors.heatUntil);
   this.uploadedColors=colors;this.gpuControlKey='';
  }
  private solverRequest<T>(message:{type:'read-field'|'save-round'|'restore-round'}|{type:'capture-export';includeRegions?:boolean}|Omit<Extract<ExportWorkerInput,{type:'restore-export'}>,'reply'>){
@@ -757,11 +761,11 @@ this.activeFrontBounds=saved.activeFrontBounds??saved.frontBounds;
    const isGlobe=state.projection==='globe'&&!!state.globe;
    const gFrame:GlobeFrame|null=isGlobe?(state.globeFrame??state.globe.frame(w,h,state.globeLighting,state.sunLon)):null;
    const camKey=gFrame?`${globePoseKey(gFrame!)},${state.globeLighting||'studio'},${state.globeLighting==='solar'?`${state.sunLon},${surfaceExposure(gFrame).toFixed(3)}`:''}`:`${camera.x},${camera.y},${camera.scale}`;
-   const key=[this.colors.versions?.owner,camKey,w,h,dpr,state.fractalDpr,state.fractalModel?.guidance?.identity,state.combatVisible,state.regionInteracting?1:0,this.fractalDisplay!==false,this.fractalStrength,this.fractalIntensity,this.sourceStrength,state.glowStyle??state.frontGlowStyle??'3'].join(':');
+   const key=[this.layer,this.fieldStrength,this.temperatureGain,this.colors.versions?.owner,camKey,w,h,dpr,state.fractalDpr,state.fractalModel?.guidance?.identity,state.combatVisible,state.regionInteracting?1:0,this.fractalDisplay!==false,this.fractalStrength,this.fractalIntensity,this.sourceStrength,state.glowStyle??state.frontGlowStyle??'3'].join(':');
    const surfaceKey=key+':'+state.terrainFrame?.revision;
    if(this.gpuControlKey!==surfaceKey){
     const start=performance.now();
-    this.gpu.render(camera,w,h,dpr,this.scene,this.fractalModel,this.fractalDisplay!==false,this.fractalStrength,this.fractalIntensity,this.sourceStrength,true,gFrame,state);
+    this.gpu.render(camera,w,h,dpr,this.scene,this.fractalModel,this.fractalDisplay!==false,this.fractalStrength,this.fractalIntensity,this.sourceStrength,true,gFrame,state,this.layer,this.fieldStrength,this.temperatureGain);
     this.gpuControlKey=surfaceKey;this.lastRasterMs=performance.now()-start;
    }
    if(state.liveComposite){
@@ -796,7 +800,7 @@ this.activeFrontBounds=saved.activeFrontBounds??saved.frontBounds;
  }
  drawControlView(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,camera:any,w:number,h:number,gFrame:GlobeFrame|null=null,state?:MapState){
   if(!this.active||!this.scene||this.scene.peacetime||!this.gpu||!this.colors?.field)return;
-  this.gpu.render(camera,w,h,1,this.scene,this.fractalModel,this.fractalDisplay!==false,this.fractalStrength,this.fractalIntensity,this.sourceStrength,true,gFrame,state);
+  this.gpu.render(camera,w,h,1,this.scene,this.fractalModel,this.fractalDisplay!==false,this.fractalStrength,this.fractalIntensity,this.sourceStrength,true,gFrame,state,this.layer,this.fieldStrength,this.temperatureGain);
   this.gpuControlKey='';
   ctx.drawImage(this.gpu.canvas,0,0,w,h);
  }
@@ -862,7 +866,7 @@ this.activeFrontBounds=saved.activeFrontBounds??saved.frontBounds;
   const layer=this.layer;
   const dpr=Math.max(1,Math.hypot(ctx.getTransform().a,ctx.getTransform().b));
   this.requestRender(camera,state,dpr);
-  if(layer==='control')this.drawControl(ctx,camera,state,dpr);
+  if(layer==='control'||layer==='temperature'||layer==='mobility')this.drawControl(ctx,camera,state,dpr);
   ctx.restore();
   this.perf.draw.push(performance.now()-frameStart);this.perf.lag.push(Math.max(0,this.time-(this.renderTime??this.colors?.time??this.time))*1000);
   if(frameStart-(this.perfReportAt||0)>1000){

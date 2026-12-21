@@ -20,7 +20,7 @@ import {apiFetch} from '../../../../2026-052-NomosCore/b-code-图引擎/src/api.
 import {EARTH_R,MERCATOR_WORLD_WIDTH as worldWidth,wrapLon,type GlobeFrame} from '../../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
 import type {CombatToolMode} from './combat-arrows.js';
 import type {ResolvedTargetCity} from './battle-orders.js';
-import {controlWidget,temperatureRange} from '../../host/viewer/control-widget.js';
+import {controlWidget} from '../../host/viewer/control-widget.js';
 import {controls} from '../../host/contracts/viewer-controls.js';
 import type {PanelCommand,ViewerSnapshot} from '../../host/contracts/panel.js';
 import {battleToolGroups} from '../contracts/tool-groups.js';
@@ -79,7 +79,6 @@ export interface RecordHost{
  targetCamera:{x:number;y:number;scale:number}={x:0,y:0,scale:1000};
  camVel:{x:number;y:number;lnScale:number}={x:0,y:0,lnScale:0};
  lastRecordTick=0;
- temperatureRange:ReturnType<typeof temperatureRange>;
  private scrubbing=false;
  private seeking=false;
  private queuedTime?:number;
@@ -190,15 +189,18 @@ export interface RecordHost{
   slider.addEventListener('pointercancel',release);
   slider.addEventListener('change',release);
   this.timeline.element.dataset.battleTool='seek';transport.append(this.timeline.element);
-  const fieldKey='frontFieldStrength';
-  const field=controlWidget(controls.find(c=>c.key===fieldKey)!,value=>void this.execute({kind:'setting',key:fieldKey,value} as PanelCommand).catch(e=>{this.error=e.message;this.update();}));
-  this.widgets.push({key:fieldKey,widget:field});
-  this.temperatureRange=temperatureRange((key,value)=>this.execute({kind:'setting',key,value}).catch(e=>{this.error=e.message;this.update();}));
-  field.element.dataset.battleTool=fieldKey;this.temperatureRange.element.dataset.battleTool='temperature';
-  const surgeKey='frontSurgeKm';
-  const surge=controlWidget(controls.find(c=>c.key===surgeKey)!,value=>void this.execute({kind:'setting',key:surgeKey,value:Number(value)}).catch(e=>{this.error=e.message;this.update();}));
-  this.widgets.push({key:surgeKey,widget:surge});surge.element.dataset.battleTool=surgeKey;
-  parameters.append(field.element,this.temperatureRange.element,surge.element);
+  for(const key of ['frontFieldStrength','frontTemperature','frontSurgeKm'] as const){
+   const widget=controlWidget(controls.find(c=>c.key===key)!,value=>void this.execute({kind:'setting',key,value:Number(value)} as PanelCommand).catch(e=>{this.error=e.message;this.update();}));
+   this.widgets.push({key,widget});
+   widget.element.dataset.battleTool=key==='frontTemperature'?'temperature':key;
+   parameters.append(widget.element);
+  }
+  const display=controlWidget({key:'frontLayer',label:'战线场显示',kind:'select',
+   options:[['control','控制区'],['mobility','机动性'],['temperature','温度']]},
+   value=>void this.execute({kind:'setting',key:'frontLayer',value} as PanelCommand).catch(e=>{this.error=e.message;this.update();}));
+  this.widgets.push({key:'frontLayer',widget:display});
+  display.element.dataset.battleTool='frontLayer';
+  parameters.append(display.element);
   const file=document.createElement('input');file.type='file';file.accept='.nomos,.json,.txt';file.multiple=true;file.hidden=true;
   this.scenarioLoadBtn=document.createElement('button');this.scenarioLoadBtn.type='button';this.scenarioLoadBtn.textContent='载入场景';
   this.scenarioLoadBtn.title='选择剧本文件；有同名 .assets.json 时请一并选择';
@@ -688,7 +690,6 @@ export interface RecordHost{
     b.disabled=this.busy||this.saving||this.seeking||frozen||(!s.combat.loaded&&!s.combat.active);
    }
   });
-  this.temperatureRange.sync(s.settings.frontTemperatureMin,s.settings.frontTemperature,this.busy||this.saving||frozen);
   for(const {key,widget} of this.widgets)widget.sync(s.settings[key],(key==='frontSpeed'?!s.combat.loaded&&!s.combat.active:key==='arrows'?false:frozen)||this.busy||this.saving);
   if(!this.scrubbing&&!this.seeking&&this.queuedTime===undefined){
    const available=s.combat.loaded&&(s.combat.active||!!s.combat.showcase);

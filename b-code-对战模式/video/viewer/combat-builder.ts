@@ -857,17 +857,17 @@ function buildMaritimeTheater(
 }
 
 const fieldGrids=new WeakMap<typeof apiFetch,Map<string,Promise<EuropeFrontField>>>();
-function coalitionFrontField(bounds:Bounds,w:number,h:number,fetcher:typeof apiFetch,trafficRevision:string|undefined,landscapeModel:0|1){
+function coalitionFrontField(bounds:Bounds,w:number,h:number,fetcher:typeof apiFetch,trafficRevision:string|undefined,landscapeModel:0|1,kind:'mobility'|'frontTemperature'='mobility'){
  let grids=fieldGrids.get(fetcher);
  if(!grids)fieldGrids.set(fetcher,grids=new Map());
- const key=[w,h,...bounds,trafficRevision,landscapeModel].join('/');
- const field=grids.get(key)??computeFrontField(bounds,w,h,fetcher,trafficRevision,landscapeModel).catch(error=>{
+ const key=[kind,w,h,...bounds,trafficRevision,landscapeModel].join('/');
+ const field=grids.get(key)??computeFrontField(bounds,w,h,fetcher,trafficRevision,landscapeModel,kind).catch(error=>{
   grids.delete(key);
   throw error;
  });
  grids.delete(key);
  grids.set(key,field);
- if(grids.size>2)grids.delete(grids.keys().next().value!);
+ if(grids.size>4)grids.delete(grids.keys().next().value!);
  return field;
 }
 
@@ -1219,6 +1219,7 @@ export async function buildCombatCoalition(
  const trafficRevision=options.trafficRevision;
  const landscapeModel=options.landscapeModel??1;
  const computedField=options.skipField?null:await coalitionFrontField(bounds,w,h,fetcher,trafficRevision,landscapeModel);
+ const ambient=options.skipField?undefined:(await coalitionFrontField(bounds,w,h,fetcher,undefined,0,'frontTemperature')).values;
  const evidence=computedField?Array.from(computedField.values):new Array(w*h).fill(0);
  if(seaMask&&landDomain){
   for(let y=0;y<h;y++){
@@ -1248,7 +1249,8 @@ export async function buildCombatCoalition(
   width:w,height:h,dt:.1,metric,domain,
   ...(seaMask?{sea:Array.from(seaMask)}:{}),
   phi,
-  evidence,
+  evidence,...(ambient?{ambient:Array.from(ambient)}:{}),
+  ...(computedField?.trafficWeight?{trafficWeight:Array.from(computedField.trafficWeight)}:{}),
   nearest,drives:[],
   dynamics:{
    seed,stableSeconds:3,temperature:1,correlationGroundMetres:10000,correlationSeconds:1.3,thermalSpeedGroundMetresPerSecond:2600,
@@ -1591,13 +1593,14 @@ export function projectExpandedGridFields(
  nextModel:GridModel,
  prevDomain?:ArrayLike<number>,
  prevChanged?:Float32Array,
- prevAffected?:Uint8Array
-):{phi:Float32Array;unbA:Float32Array;unbB:Float32Array;changed:Float32Array;affected:Uint8Array}{
+ prevAffected?:Uint8Array,
+ prevHeat?:Float32Array
+):{heatUntil:Float32Array;phi:Float32Array;unbA:Float32Array;unbB:Float32Array;changed:Float32Array;affected:Uint8Array}{
  const w=nextModel.width,h=nextModel.height,n=w*h,b=nextModel.bounds;
  const dx=(b[2]-b[0])/Math.max(1,w-1),dy=(b[3]-b[1])/Math.max(1,h-1);
  const pdx=(prevBounds[2]-prevBounds[0])/Math.max(1,prevW-1),pdy=(prevBounds[3]-prevBounds[1])/Math.max(1,prevH-1);
  const phi=new Float32Array(n),unbA=new Float32Array(n),unbB=new Float32Array(n);
- const changed=new Float32Array(n).fill(-100),affected=new Uint8Array(n);
+ const changed=new Float32Array(n).fill(-100),affected=new Uint8Array(n),heatUntil=new Float32Array(2*n);
  const dom=nextModel.domain;
  for(let gy=0;gy<h;gy++){
   const wy=b[3]-gy*dy,py=(prevBounds[3]-wy)/pdy,rpy=Math.round(py);
@@ -1618,6 +1621,10 @@ export function projectExpandedGridFields(
    const pi=rpy*prevW+rpx;
    if(prevChanged)changed[i]=prevChanged[pi];
    if(prevAffected)affected[i]=prevAffected[pi];
+   if(prevHeat){
+    heatUntil[i]=prevHeat[pi];
+    heatUntil[n+i]=prevHeat[prevW*prevH+pi]??0;
+   }
   }
  }
 
@@ -1628,7 +1635,7 @@ export function projectExpandedGridFields(
   field.set(tmpModel.phi);
  }
  nextModel.phi=Array.from(phi);
- return{phi,unbA,unbB,changed,affected};
+ return{phi,unbA,unbB,changed,affected,heatUntil};
 }
 
 function buildSyntheticCountryEntry(id:string,name:string,polys:Point[][][]){

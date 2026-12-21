@@ -614,7 +614,7 @@ export function createRecordBridge(deps: RecordBridgeDeps) {
     if (c.phaseShift !== undefined) state.phaseShift = c.phaseShift;
     if (c.bendScale !== undefined) state.bendScale = c.bendScale;
     if (c.crossSamples !== undefined) state.crossSamples = c.crossSamples;
-    if (c.frontLayer && (['control', 'evidence', 'river', 'divide', 'city', 'mobility', 'speed'] as const).includes(c.frontLayer as any)) {
+    if (c.frontLayer && (['control', 'temperature', 'river', 'divide', 'city', 'mobility', 'speed'] as const).includes(c.frontLayer as any)) {
       frontline.layer = c.frontLayer as ViewerSettings['frontLayer'];
     }
     state.bendStrength = c.range ?? state.bendStrength;

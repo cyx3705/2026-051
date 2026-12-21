@@ -3,6 +3,7 @@ import type {CityAttackArrow} from '../contracts/battle-types.js';
 export interface TickCache{
  tick:number;
  field:Float32Array;
+ heatUntil?:Float32Array;
  occupation?:Float32Array;
  controlPaint?:Float32Array;
  paintRevision?:number;
@@ -50,6 +51,7 @@ export function sampleTick(s0:TickCache,s1:TickCache|undefined,frac:number,time:
   layers:{},
   versions:{owner:version},
   field:outField,
+  heatUntil:s0.heatUntil?.slice(),
   occupation,
   controlPaint:s0.controlPaint?.slice(),
   paintRevision:s0.paintRevision,

@@ -30,7 +30,7 @@ export const battleToolCatalog: Record<keyof typeof battleToolGroups, {tab:strin
   ['frontFocus','定位交战区','将镜头移至当前战区。'],
   ['frontFieldStrength','战线场强度','调节地理场对战线的影响强度。'],
   ['frontSurgeKm','最大涌动距离','设置温度在半个振荡周期内造成的最大地面行程。'],
-  ['temperature','战线温度','分别拖动下限和上限，调整战线温度区间。'],
+  ['temperature','战线温度增益','1× 为标准值，0× 关闭温度对战线涌动的影响。'],
  ]},
  fractal:{tab:'战线样式',tools:[
   ['frontGlowStyle','战线发光样式','在熔金锋刃、余烬环境光、铜版墨金、阵营光谱与定向激波之间切换前沿发光方案，需要 WebGL。'],

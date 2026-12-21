@@ -45,6 +45,7 @@ export interface Probe {
   owner: string;
   attraction: number;
   mobility: number;
+  temperature?: number;
   time: number;
 }
 
@@ -75,6 +76,7 @@ export interface ColorsMessage {
   versions: Record<string, number>;
   metrics: Record<string, number>;
   field?: Float32Array;
+  heatUntil?: Float32Array;
   occupation?: Float32Array;
   controlPaint?: Float32Array;
   paintRevision?: number;
@@ -256,6 +258,8 @@ export interface Dynamics {
 }
 
 export interface GridModel extends BaseGridModel {
+  ambient?: Float32Array | number[];
+  trafficWeight?: Float32Array | number[];
   sea?: number[] | Uint8Array;
   participants?: [string, string];
   factions?: WarFactions;
@@ -297,7 +301,7 @@ export interface GridSnapshot {
   surgeKm?: number;
   nextSurgeTick?: number;
   heatS?: Float32Array;
-  heatC?: Float32Array;
+  heatUntil?: Float32Array;
 }
 
 export interface SolverExportCheckpoint {
@@ -307,6 +311,7 @@ export interface SolverExportCheckpoint {
   tick: number;
   initial: Float32Array;
   initialChanged?: Float32Array;
+  initialHeat?: Float32Array;
   initialAffected?: Uint8Array;
   drives: Drive[];
   model: GridSnapshot;

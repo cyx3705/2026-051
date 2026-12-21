@@ -37,7 +37,7 @@ test('viewerSettingsToDefaults maps all supported fields and omits undefined key
   globeLighting:'solar',
   globeAtmosphere:false,
   sunLon:45,
-  frontLayer:'evidence',
+  frontLayer:'temperature',
   borders:true,
   waterOverlay:false,
   cities:true,
@@ -60,7 +60,7 @@ test('viewerSettingsToDefaults maps all supported fields and omits undefined key
   frontTugDensity:0.5
  });
 
- assert.deepEqual(full.dynamics,{fieldStrength:1.2,temperature:2.4,temperatureMin:.3});
+ assert.deepEqual(full.dynamics,{fieldStrength:1.2,temperature:2.4,temperatureMin:2.4});
  assert.deepEqual(full.view,{
   boundaryYear:1900,
   boundaryScale:1400,
@@ -85,7 +85,7 @@ test('viewerSettingsToDefaults maps all supported fields and omits undefined key
   contourDetail:false,
   terrainFractal:false,
   phaseShift:-0.1,
-  frontLayer:'evidence'
+  frontLayer:'temperature'
  });
 
  const sparse=viewerSettingsToDefaults({displayQuality:1.8});
@@ -224,11 +224,22 @@ test('MAP-SETTINGS-001 GATE: frontline preferences survive browser and host rest
  browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--ignore-gpu-blocklist']});
  const page=await openPage(false);
  await page.evaluate(async()=>{
-  for(const [key,value] of Object.entries({frontSpeed:1.45,frontTemperature:4.3,
-   frontTemperatureMin:2.6,frontLayer:'mobility',combatVisible:true,arrows:true,terrainFractal:false})){
+  for(const [key,value] of Object.entries({frontSpeed:1.45,frontLayer:'mobility',combatVisible:true,arrows:true,terrainFractal:false})){
    await window.nomos.execute({kind:'setting',key,value});
   }
  });
+ const gain=page.locator('[data-battle-tool="temperature"]');
+ assert.equal(await gain.locator('input[type=range]').count(),1);
+ assert.equal(await gain.locator('.ruler-thumb').count(),1);
+ const slider=gain.getByRole('slider',{name:'战线温度增益',includeHidden:true});
+ const posted=page.waitForResponse(r=>new URL(r.url()).pathname==='/modes/battle/api/viewer-settings'&&r.request().method()==='POST');
+ await slider.evaluate(input=>{
+  input.value='4.3';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ assert.ok((await posted).ok());
+ assert.equal(await gain.locator('.ruler-value').textContent(),'4.3×');
  const field=page.getByRole('slider',{name:'战线场强度',includeHidden:true});
  const previous=(await inspect(page)).frontFieldStrength;
  const preview=await field.evaluate(input=>{
@@ -244,8 +255,8 @@ test('MAP-SETTINGS-001 GATE: frontline preferences survive browser and host rest
  await field.dispatchEvent('change');
  assert.ok((await saved).ok());
  const expected={frontSpeed:1.45,frontFieldStrength:1.35,frontTemperature:4.3,
-  frontTemperatureMin:2.6,frontLayer:'mobility',combatVisible:true,arrows:true,terrainFractal:false};
- const displayed={...expected};
+  frontLayer:'mobility',combatVisible:true,arrows:true,terrainFractal:false};
+ const displayed={...expected,frontTemperatureMin:4.3};
  assert.deepEqual(await read(),expected);
  await page.reload();
  await page.waitForFunction(()=>window.nomosMode&&window.nomos.state.combatVisible);
@@ -263,6 +274,7 @@ test('MAP-SETTINGS-001 GATE: frontline preferences survive browser and host rest
  await start();
  const fresh=await openPage(false);
  assert.deepEqual(await inspect(fresh),displayed);
+ await fresh.context().close();
  const reopened=await openPage(true);
  assert.deepEqual(await inspect(reopened),displayed);
  assert.deepEqual(await read(),{...expected,grid:true});

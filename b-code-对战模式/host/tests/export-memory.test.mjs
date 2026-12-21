@@ -40,6 +40,38 @@ test('a 30-minute 1440p export shares available RAM even with nine requested lan
  assert.equal(retry(first,'invalid input',32768),null);
 });
 
+test('NOMOS-MAP-FIELD-004 realized advance warms a contested front and a held snapshot replays through cooldown',async()=>{
+ const {NomosFrontModel}=await load('../../video/viewer/frontline-model.ts');
+ const width=15,height=9,n=width*height,i=4*width+7;
+ const run=split=>{
+  const drive={kind:'attack',pointPush:true,guaranteed:true,x:21000,y:12000,sectorMetres:30000,start:0,duration:1.5,rampSeconds:.1};
+  const m=new NomosFrontModel({participants:['A','B'],width,height,dt:.05,metric:1,bounds:[0,0,42000,24000],
+   domain:new Uint8Array(n).fill(1),nearest:Int32Array.from({length:n},(_,j)=>j),
+   phi:Float32Array.from({length:n},(_,j)=>(j%width-7)*3000),evidence:new Float32Array(n).fill(.55),ambient:new Float32Array(n).fill(.2),
+   dynamics:{seed:47,stableSeconds:3,temperature:1,correlationSeconds:1.3,thermalSpeedGroundMetresPerSecond:0},
+   campaign:{enabled:false},drives:[
+    {...drive,actor:'A',headingDegrees:0,pressureGroundMetresPerSecond:800*split},
+    {...drive,actor:'B',headingDegrees:180,pressureGroundMetresPerSecond:800*(1-split)}]});
+  const sample=tick=>{while(m.tick<tick)m.step();return m.probe(drive.x,drive.y).temperature;};
+  const base=sample(0),hot=sample(30),saved=m.captureSnapshot(),advance=-m.phi[i];
+  assert.ok(hot>base);
+  assert.equal(sample(70),hot);
+  const held=saved.heatUntil[n+i];
+  assert.ok(held>=3.5&&held<=5.5);
+  const coolTick=Math.round((held+saved.heatUntil[i])*.5/m.data.dt);
+  const cooled=sample(coolTick);
+  assert.ok(cooled<hot&&cooled>base);
+  assert.equal(sample(340),base);
+  m.restoreSnapshot(30,saved);
+  assert.equal(sample(70),hot);
+  assert.equal(sample(coolTick),cooled);
+  return {hot,advance};
+ };
+ const [stalled,slow,fast]=[.5,.7,1].map(run);
+ assert.ok(stalled.advance===0&&slow.advance>0&&fast.advance>slow.advance);
+ assert.ok(stalled.hot<slow.hot&&slow.hot<fast.hot);
+});
+
 test('30 minutes of solver history stays bounded and reproduces a rewind to an evicted snapshot',async()=>{
  const [{NomosFrontModel},{ControlZoneTracker},{trimExportHistory}]=await Promise.all([
   load('../../video/viewer/frontline-model.ts'),load('../../video/viewer/control-zones.ts'),load('../../video/viewer/export-history.ts')

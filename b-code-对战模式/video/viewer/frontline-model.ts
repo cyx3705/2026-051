@@ -1,4 +1,4 @@
-import {evaluateMobility} from '../../../../2026-052-NomosCore/b-code-图引擎/contracts/field.js';
+import {evaluateMobility,frontTemperature_advance,frontTemperature_value,frontTemperature_cooling,frontTemperature_wave,frontTemperature_inertia,frontTemperature_charge,frontTemperature_hold} from '../../../../2026-052-NomosCore/b-code-图引擎/contracts/field.js';
 import {computeAdaptiveSurgeKm,computeGeographicDistanceMetres,geographicLatitudeScale} from '../contracts/battle-script.js';
 import type {CudaSubsteps,SubstepResult} from './frontline-cuda.js';
 import {CITY_ATTACK_ARROW_FADE,CITY_ATTACK_ARROW_HOLD,type CityAttackArrow,type CityAttackBranchProgress,type CityAttackHold,type CityAttackPath,type GridModel,type GridSnapshot,type Drive,type SnapshotDrive} from '../contracts/battle-types.js';
@@ -9,21 +9,6 @@ import {analyzeFrontlineComponents,propagateFrontlineComponents} from './front-c
 
 const smooth=(x:number)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
 function seededRand(seed:number){let s=seed>>>0||1;return()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^(s>>>15),1|s);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};}
-// A seeded, continuous value field in projected world coordinates. Raising the
-// interpolated quantile to the fourth power concentrates heat in sparse patches.
-export function thermalWeight(x:number,y:number,seed:number){
- const ix=Math.floor(x),iy=Math.floor(y);
- const lattice=(a:number,b:number)=>{
-  let h=Math.imul(a,0x1f1f1f1f)^Math.imul(b,0x5f356495)^seed;
-  h=Math.imul(h^(h>>>16),0x7feb352d);
-  h=Math.imul(h^(h>>>15),0x846ca68b);
-  return ((h^(h>>>16))>>>0)/4294967296;
- };
- const u=smooth(x-ix),v=smooth(y-iy);
- const top=lattice(ix,iy)*(1-u)+lattice(ix+1,iy)*u;
- const bottom=lattice(ix,iy+1)*(1-u)+lattice(ix+1,iy+1)*u;
- return (top*(1-v)+bottom*v)**4;
-}
 export type LocalDrive = {actor:number;cos:number;sin:number;spatial:Float32Array;w:number;pressureResistance?:boolean};
 type SeaLanding={idx:number;gx:number;gy:number;time:number};
 type CityAttackRoute={path:CityAttackPath;corridor:{cos:number;sin:number;spatial:Float32Array};landing?:SeaLanding};
@@ -81,15 +66,21 @@ class FrontModel{
  declare dy: number;
  declare h: number;
  private baseHeatS:Float32Array;
- private baseHeatC:Float32Array;
  heatVersion=0;
  nextSurgeTick=0;
  private adaptiveHeatActive=false;
  private theaterSpanKm=0;
  private surgeFrontCompId:Int32Array;
  private surgeCellCompId:Int32Array;
- declare heatWeight: Float32Array;
- declare heatC: Float32Array;
+ declare ambient: Float32Array;
+ declare trafficWeight: Float32Array;
+ // Two planes: cooling ends, then holding ends. Old snapshots have only the first.
+ declare heatUntil: Float32Array;
+ private copyHeat(heat?:Float32Array){
+  const times=new Float32Array(2*this.n);
+  if(heat)times.set(heat);
+  return times;
+ }
  declare heatS: Float32Array;
  declare initial: Float32Array;
  private response?:{movement:Float32Array;arrow:Float32Array;pressure:Float32Array;curve:Float64Array};
@@ -158,6 +149,7 @@ class FrontModel{
  private driveCompletedAt: Float64Array = new Float64Array(0);
  epochStartTick=0;
  initialChanged?:Float32Array;
+ initialHeat?:Float32Array;
  initialAffected?:Uint8Array;
 
  constructor(m:GridModel){this.data=m;this.w=m.width;this.h=m.height;this.n=this.w*this.h;this.dx=(m.bounds[2]-m.bounds[0])/(this.w-1)/m.metric;this.dy=(m.bounds[3]-m.bounds[1])/(this.h-1)/m.metric;this.cell=Math.min(this.dx,this.dy);this.domain=Uint8Array.from(m.domain);this.sea=m.sea?.length===this.n?Uint8Array.from(m.sea):null;this.initial=Float32Array.from(m.phi);
@@ -186,7 +178,11 @@ class FrontModel{
   this.spatial=m.drives.map((c,idx)=>c.cityPush?new Float32Array(0):this.driveWeights(c,idx));
   this.citySpatial=m.drives.map(c=>c.cityPush&&!c.cityAttack?this.cityDriveSectors(c):null);
   this.syncDriveMeta();
-  this.heatWeight=new Float32Array(this.n);this.heatS=new Float32Array(this.n);this.heatC=new Float32Array(this.n);
+  if(m.ambient&&m.ambient.length!==this.n)throw Error('战线底温格网尺寸不匹配');
+  this.ambient=m.ambient?Float32Array.from(m.ambient):new Float32Array(this.n);
+  if(m.trafficWeight&&m.trafficWeight.length!==this.n)throw Error('战线交通权重格网尺寸不匹配');
+  this.trafficWeight=m.trafficWeight?Float32Array.from(m.trafficWeight):new Float32Array(this.n);
+  this.heatS=new Float32Array(this.n).fill(1);
   this.cityMask=new Uint8Array(this.n);
   if(m.cities?.length){
    const b=m.bounds;
@@ -197,22 +193,8 @@ class FrontModel{
    }
   }
   this.pocketAge=new Float32Array(this.n);this.compId=new Int32Array(this.n);this.bfsQueue=new Int32Array(ac);this.perimStamp=new Int32Array(this.n);this.bfsCells=new Int32Array(ac);this.perimCells=new Int32Array(ac);
-  const patchSize=3*m.dynamics.correlationGroundMetres;
-  const invCorr=1/m.dynamics.correlationGroundMetres,seed=m.dynamics.seed;
-  for(let k=0;k<ac;k++){
-   const i=this.active[k],x=(i%this.w)*this.dx*invCorr,y=Math.floor(i/this.w)*this.dy*invCorr;
-   // Multi-octave isotropic fractal turbulence solved BEFORE mobility(river/divide), city, and domain coupling.
-   const hs=Math.sin(x*1.3+y*.71+seed)+.52*Math.sin(x*2.71-y*2.13+seed*1.37)+.27*Math.sin(x*5.47+y*4.39-seed*.73)+.14*Math.sin(x*10.9-y*8.63+seed*2.11);
-   const hc=Math.cos(x*.83-y*1.12+seed*.61)+.52*Math.cos(x*2.93+y*1.87-seed*1.19)+.27*Math.cos(x*5.83-y*4.71+seed*1.73)+.14*Math.cos(x*11.3+y*8.91-seed*.43);
-   this.heatWeight[i]=thermalWeight((m.bounds[0]+(i%this.w)*this.dx*m.metric)/patchSize,
-    (m.bounds[3]-Math.floor(i/this.w)*this.dy*m.metric)/patchSize,seed);
-   const resistance=m.evidence[i];
-   const seaDamp=this.sea?.[i]?.15:1;
-   const amplitude=(resistance>=0&&resistance<.2?smooth((resistance-.16)/.04):1)*seaDamp;
-   this.heatS[i]=hs*.86*amplitude;
-   this.heatC[i]=hc*.86*amplitude;
-  }
-  this.baseHeatS=this.heatS;this.baseHeatC=this.heatC;
+  // The limiter bounds displacement independently of local wave phase.
+  this.baseHeatS=this.heatS;
   this.theaterSpanKm=computeGeographicDistanceMetres([m.bounds[0],m.bounds[1]],[m.bounds[2],m.bounds[3]])/1000;
   this.surgeFrontCompId=new Int32Array(this.n);
   this.surgeCellCompId=new Int32Array(this.n);
@@ -232,17 +214,17 @@ class FrontModel{
   this.updateSurgeLimit();
  }
  private updateSurgeLimit(){
-  if(!this.baseHeatS||!this.phi)return; // Mobility and temperature are initialized before the seeded waves and initial phi.
+  if(!this.baseHeatS||!this.phi)return; // Mobility and temperature are initialized before the initial front.
   const {dynamics:d,metric,bounds}=this.data;
   const limit=d.surgeKm;
   if(limit===undefined||limit>=101){
-   if(this.heatS!==this.baseHeatS||this.heatC!==this.baseHeatC){
-    this.heatS=this.baseHeatS;this.heatC=this.baseHeatC;this.heatVersion++;
+   if(this.heatS!==this.baseHeatS){
+    this.heatS=this.baseHeatS;this.heatVersion++;
    }
    this.adaptiveHeatActive=false;return;
   }
-  const cappedS=new Float32Array(this.n),cappedC=new Float32Array(this.n);
-  const max=d.temperatureStrength??1,min=d.temperatureMin??max;
+  const cappedS=new Float32Array(this.n);
+  const max=d.temperatureStrength??1;
   let useAdaptive=false;
   let compSurge:Float64Array|undefined;
   if(limit>0&&this.theaterSpanKm>300){
@@ -270,13 +252,13 @@ class FrontModel{
    for(let i=row*this.w,end=i+this.w;i<end;i++){
     const localKm=useAdaptive&&compSurge&&this.surgeCellCompId[i]>=0?compSurge[this.surgeCellCompId[i]]:limit;
     const speedLimit=localKm===limit?uniformLimit:(1000*localKm/(Math.PI*d.correlationSeconds*metric))/latScale;
-    const speed=(min+(max-min)*this.heatWeight[i])*d.temperature*d.thermalSpeedGroundMetresPerSecond*1.35*movement[i];
-    const amplitude=speed*Math.hypot(this.baseHeatS[i],this.baseHeatC[i]);
+    const speed=max*d.temperature*d.thermalSpeedGroundMetresPerSecond*1.35*movement[i];
+    const amplitude=speed*this.baseHeatS[i];
     const scale=amplitude>speedLimit?speedLimit/amplitude:1;
-    cappedS[i]=this.baseHeatS[i]*scale;cappedC[i]=this.baseHeatC[i]*scale;
+    cappedS[i]=this.baseHeatS[i]*scale;
    }
   }
-  this.heatS=cappedS;this.heatC=cappedC;this.adaptiveHeatActive=useAdaptive;this.heatVersion++;
+  this.heatS=cappedS;this.adaptiveHeatActive=useAdaptive;this.heatVersion++;
  }
  syncDriveMeta(){
   const m=this.data,drives=m.drives,len=drives.length,p0=m.participants?.[0]??'austria';
@@ -495,19 +477,20 @@ class FrontModel{
   let bc=0;for(let k=0;k<ac;k++){const v=p[active[k]],s=v<0;if((v<=20000&&v>=-20000)||s!==(p[lIdx[k]]<0)||s!==(p[rIdx[k]]<0)||s!==(p[uIdx[k]]<0)||s!==(p[dIdx[k]]<0))band[bc++]=k;}
   this.bandCount=bc;this.next.set(p);
  }
- setEpochInitialState(startTick:number,phi:Float32Array,changed?:Float32Array,affected?:Uint8Array){
+ setEpochInitialState(startTick:number,phi:Float32Array,changed?:Float32Array,affected?:Uint8Array,heatUntil?:Float32Array){
   this.epochStartTick=startTick;
   this.initial=phi.slice();
   this.initialChanged=changed?.slice();
+  this.initialHeat=heatUntil?.slice();
   this.initialAffected=affected?.slice();
   this.snapshots.clear();
   this.reset();
  }
- reset(){this.phi=this.initial.slice();this.next=new Float32Array(this.n);this.changed=this.initialChanged?this.initialChanged.slice():new Float32Array(this.n).fill(-100);this.affected=this.initialAffected?this.initialAffected.slice():new Uint8Array(this.n);this.tick=this.epochStartTick;this.time=this.tick*this.data.dt;this.counterDrives=[];this.counterBuilt?.fill(0);this.pocketAge?.fill(0);this.nextPocketTick=0;this.nextSurgeTick=this.epochStartTick;this.pocketDrives=[];this.nextPocketDriveSeq=0;this.driveCompletedAt=new Float64Array(this.data.drives.length).fill(NaN);this.cityAttacks.clear();this.cityAttackScopes.clear();this.cityAttackHolds=[];this.updateSurgeLimit();this.rebuildBand();}
+ reset(){this.heatUntil=this.copyHeat(this.initialHeat);this.phi=this.initial.slice();this.next=new Float32Array(this.n);this.changed=this.initialChanged?this.initialChanged.slice():new Float32Array(this.n).fill(-100);this.affected=this.initialAffected?this.initialAffected.slice():new Uint8Array(this.n);this.tick=this.epochStartTick;this.time=this.tick*this.data.dt;this.counterDrives=[];this.counterBuilt?.fill(0);this.pocketAge?.fill(0);this.nextPocketTick=0;this.nextSurgeTick=this.epochStartTick;this.pocketDrives=[];this.nextPocketDriveSeq=0;this.driveCompletedAt=new Float64Array(this.data.drives.length).fill(NaN);this.cityAttacks.clear();this.cityAttackScopes.clear();this.cityAttackHolds=[];this.updateSurgeLimit();this.rebuildBand();}
  captureSnapshot():GridSnapshot{
   const copyDrives=(drives:SnapshotDrive[])=>drives.map(({drive,actor,seedIdx,visualLen})=>({drive:{...drive},actor,seedIdx,visualLen}));
   return {
-   phi:this.phi.slice(),changed:this.changed.slice(),affected:this.affected.slice(),
+   heatUntil:this.heatUntil.slice(),phi:this.phi.slice(),changed:this.changed.slice(),affected:this.affected.slice(),
    counterDrives:copyDrives(this.counterDrives),counterBuilt:this.counterBuilt.slice(),
    pocketAge:this.pocketAge.slice(),nextPocketTick:this.nextPocketTick,
    pocketDrives:copyDrives(this.pocketDrives),nextPocketDriveSeq:this.nextPocketDriveSeq,
@@ -518,7 +501,7 @@ class FrontModel{
    fieldStrength:this.data.dynamics.fieldStrength??1,
    temperatureStrength:this.data.dynamics.temperatureStrength??1,temperatureMin:this.data.dynamics.temperatureMin,surgeKm:this.data.dynamics.surgeKm,
    nextSurgeTick:this.nextSurgeTick,
-   ...(this.adaptiveHeatActive?{heatS:this.heatS.slice(),heatC:this.heatC.slice()}:{})
+   ...(this.adaptiveHeatActive?{heatS:this.heatS.slice()}:{})
   };
  }
  restoreSnapshot(tick:number,s:GridSnapshot,prepared?:Pick<FrontModel,'counterDrives'|'pocketDrives'>){
@@ -526,8 +509,9 @@ class FrontModel{
   if(s.fieldStrength!==undefined&&s.fieldStrength!==this.data.dynamics.fieldStrength)this.setFieldStrength(s.fieldStrength);
   if(s.temperatureStrength!==undefined){this.data.dynamics.surgeKm=s.surgeKm;this.data.dynamics.temperatureMin=s.temperatureMin;this.setTemperature(s.temperatureStrength);}
   this.nextSurgeTick=s.nextSurgeTick??tick;
-  if(s.heatS&&s.heatC){
-   this.heatS=s.heatS.slice();this.heatC=s.heatC.slice();this.adaptiveHeatActive=true;this.heatVersion++;
+  this.heatUntil=this.copyHeat(s.heatUntil);
+  if(s.heatS&&s.heatUntil){
+   this.heatS=s.heatS.slice();this.adaptiveHeatActive=true;this.heatVersion++;
   }else{
    this.updateSurgeLimit();
   }
@@ -1154,7 +1138,7 @@ class FrontModel{
   const dx=this.dx,dy=this.dy,inv2dx=1/(2*dx),inv2dy=1/(2*dy),invDx=1/dx,invDy=1/dy,invDx2=invDx*invDx,invDy2=invDy*invDy;
   const diffCoeff=Math.min(0.004*this.cell*this.cell/dt,2200);
   const active=this.active,band=this.bandK,bc=this.bandCount,lIdx=this.leftIdx,rIdx=this.rightIdx,uIdx=this.upIdx,dIdx=this.downIdx;
-  const hS=this.heatS,hC=this.heatC,tempSpeed=effTemp*dyn.thermalSpeedGroundMetresPerSecond*1.35,invCorrSec=1/dyn.correlationSeconds;
+  const hS=this.heatS,tempSpeed=effTemp*dyn.thermalSpeedGroundMetresPerSecond*1.35,invCorrSec=1/dyn.correlationSeconds;
   const floorSpeed=dyn.temperatureMin===undefined?tempSpeed:dyn.temperature*dyn.temperatureMin*dyn.thermalSpeedGroundMetresPerSecond*1.35;
   const speedRange=tempSpeed-floorSpeed;
   const dActor=this.driveActor,spatial=this.spatial,changed=this.changed,affected=this.affected;
@@ -1191,11 +1175,12 @@ class FrontModel{
   const audit=!!gpu&&this.cuda.verify;
   const planes=(!gpu||audit)?this.responsePlanes():undefined;
   const mob=planes?.movement,amob=planes?.arrow;
-  if(planes)for(let s=0;s<sub;s++){const p=this.phi,next=this.next;const phase=(t+s*dt)*invCorrSec,sn=Math.sin(phase),cs=Math.cos(phase),subTime=this.time+s*dt;
+  const [west,,,north]=m.bounds,stepX=this.dx*m.metric,stepY=this.dy*m.metric;
+  if(planes)for(let s=0;s<sub;s++){const p=this.phi,next=this.next;const phase=(t+s*dt)*invCorrSec,subTime=this.time+s*dt;
    for(let k0=0;k0<bc;k0++){const k=band[k0],i=active[k],v=p[i];
     const l=p[lIdx[k]],r=p[rIdx[k]],u=p[uIdx[k]],d=p[dIdx[k]];
     const lap=(l+r-2*v)*invDx2+(u+d-2*v)*invDy2;
-    let speed=0,counterSpeed=0,pocketSpeed=0;
+    let speed=0,counterSpeed=0,pocketSpeed=0,pressure=0;
     const candidates=blocks[i>>>5];
     if(candidates.length){
      const gx=(r-l)*inv2dx,gy=(u-d)*inv2dy,invLen=1/(Math.sqrt(gx*gx+gy*gy)||1);
@@ -1212,17 +1197,22 @@ class FrontModel{
       else if(breached)factor=al > 0 ? .28+.72*Math.pow(al,1.3) : .28;
       else factor=al > 0 ? .08+.92*Math.pow(al,1.8) : .08;
       const impulse=drive.actor*drive.w*2.4*sp*factor;
+      pressure+=Math.abs(impulse);
       if(j<localAttCount)speed+=impulse;
       else if(j<pocketStart)counterSpeed+=impulse;
       else pocketSpeed+=impulse;
      }
     }
     const mi=mob[i],ami=amob[i],pmi=ami>0.28?ami:0.28;
-    speed=speed*ami+pocketSpeed*pmi+counterSpeed*mi+(floorSpeed+speedRange*this.heatWeight[i])*(hS[i]*sn+hC[i]*cs)*mi;
-    if(war)speed+=actor*warSpeed*(.12+.88*mi);
+    const x=west+(i%this.w)*stepX,y=north-Math.floor(i/this.w)*stepY;
+    const duration=frontTemperature_cooling(x,y),wave=frontTemperature_wave(x,y,phase,dyn.seed);
+    const heat=frontTemperature_value(this.ambient[i],this.heatUntil[i],subTime,mi,this.trafficWeight[i],duration,this.heatUntil[this.n+i]);
+    const push=speed*ami+pocketSpeed*pmi+counterSpeed*mi+actor*warSpeed*(.12+.88*mi);
+    speed=push+(floorSpeed+speedRange*heat)*heat*hS[i]*wave*mi;
     // Defense attenuates opposing motion continuously; it never paints ownership.
+    let resistance=0;
     if(defCount){
-     let resistance=0;for(let dj=0;dj<defCount;dj++){const j=defIdx[dj];if(speed*dActor[j]<0){const r0=.85*weights[j]*spatial[j][i];if(r0>resistance)resistance=r0;}}
+     for(let dj=0;dj<defCount;dj++){const j=defIdx[dj];if(speed*dActor[j]<0){const r0=.85*weights[j]*spatial[j][i];if(r0>resistance)resistance=r0;}}
      speed*=1-resistance;
     }
     const bx=(v-l)*invDx,fx=(r-v)*invDx,by=(v-u)*invDy,fy=(d-v)*invDy;
@@ -1253,17 +1243,24 @@ class FrontModel{
      }
     }
     const nv=v-dt*speed*grad+dt*diffCoeff*lap+macroPush;next[i]=nv;
+    const inertia=frontTemperature_inertia(push*(1-resistance),v-nv,dt,grad);
+    const charge=frontTemperature_charge(pressure,Math.abs(v),this.cell,wave,inertia);
+    if(charge>0){
+     const hold=Math.fround(frontTemperature_hold(x,y,dyn.seed,subTime+dt));
+     this.heatUntil[i]=frontTemperature_advance(this.heatUntil[i],this.heatUntil[this.n+i],subTime,dt,hold,duration,wave,inertia,charge);
+     this.heatUntil[this.n+i]=hold;
+    }
     if((v<0)!==(nv<0)){changed[i]=subTime+dt*Math.abs(v)/(Math.abs(v)+Math.abs(nv));affected[i]=1;}
    }this.phi=next;this.next=p;}
   if(!gpu||audit){this.relaxEikonal();}
   if(gpu){
    if(audit){
     for(let i=0;i<this.n;i++){
-     if(!Object.is(this.phi[i],gpu.field[i])||!Object.is(changed[i],gpu.changed[i])||affected[i]!==gpu.affected[i])
+     if(!Object.is(this.phi[i],gpu.field[i])||!Object.is(changed[i],gpu.changed[i])||affected[i]!==gpu.affected[i]||this.heatUntil[i]!==gpu.heatUntil[i]||this.heatUntil[this.n+i]!==gpu.heatUntil[this.n+i])
       throw Error('CUDA state mismatch at tick '+this.tick+' cell '+i);
     }
    }else{
-    this.phi=gpu.field;this.changed=gpu.changed;this.affected=gpu.affected;
+    this.heatUntil=gpu.heatUntil;this.phi=gpu.field;this.changed=gpu.changed;this.affected=gpu.affected;
    }
   }
   this.extend();
@@ -1382,7 +1379,7 @@ class FrontModel{
   }
   return [minX,minY,maxX,maxY];
  }
- probe(x,y){const b=this.data.bounds,ix=Math.max(0,Math.min(this.w-1,Math.round((x-b[0])/(b[2]-b[0])*(this.w-1)))),iy=Math.max(0,Math.min(this.h-1,Math.round((b[3]-y)/(b[3]-b[1])*(this.h-1)))),i=iy*this.w+ix;return {time:this.time,level:this.phi[i],owner:!this.domain[i]?'neutral':this.phi[i]<0?(this.data.factions?.red?.[0]??this.data.participants?.[0]??'austria'):(this.data.factions?.blue?.[0]??this.data.participants?.[1]??'hungary'),attraction:this.data.evidence[i],mobility:this.mobility[i],controlClass:!this.domain[i]?0:(this.phi[i]<0?1:4)+(!this.affected[i]?0:this.time-this.changed[i]>=this.data.dynamics.stableSeconds?1:2)};}
+ probe(x,y){const b=this.data.bounds,ix=Math.max(0,Math.min(this.w-1,Math.round((x-b[0])/(b[2]-b[0])*(this.w-1)))),iy=Math.max(0,Math.min(this.h-1,Math.round((b[3]-y)/(b[3]-b[1])*(this.h-1)))),i=iy*this.w+ix;return {time:this.time,level:this.phi[i],owner:!this.domain[i]?'neutral':this.phi[i]<0?(this.data.factions?.red?.[0]??this.data.participants?.[0]??'austria'):(this.data.factions?.blue?.[0]??this.data.participants?.[1]??'hungary'),attraction:this.data.evidence[i],mobility:this.mobility[i],temperature:frontTemperature_value(this.ambient[i],this.heatUntil[i],this.time,this.mobility[i],this.trafficWeight[i],frontTemperature_cooling(b[0]+ix*this.dx*this.data.metric,b[3]-iy*this.dy*this.data.metric),this.heatUntil[this.n+i]),controlClass:!this.domain[i]?0:(this.phi[i]<0?1:4)+(!this.affected[i]?0:this.time-this.changed[i]>=this.data.dynamics.stableSeconds?1:2)};}
  contours(values=this.phi){// Marching squares, shared edge keys and asymptotic center saddle choice.
   const w=this.w,h=this.h,p=values,stride=w+2,totalEdges=2*stride*(h+2);
   if(!this.msLink0||this.msLink0.length<totalEdges){

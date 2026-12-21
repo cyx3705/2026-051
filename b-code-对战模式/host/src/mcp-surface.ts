@@ -127,7 +127,6 @@ export class UnifiedNomosMcp {
       projection:vs.projection,
       frontFieldStrength:vs.frontFieldStrength,
       frontSurgeKm:vs.frontSurgeKm,
-      frontTemperatureMin:vs.frontTemperatureMin,
       frontTemperature:vs.frontTemperature
      };
     }catch{}

@@ -16,7 +16,7 @@ try{
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
  page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,200),m.location().url)})
  page.on('response',r=>{if(r.status()>=400)console.error(r.status(),r.url().slice(0,200))})
- page.setDefaultTimeout(30000)
+ page.setDefaultTimeout(60000)
  const dock=page.locator('.map-dock')
  const tab=name=>dock.getByRole('tab',{name})
  const tile=name=>dock.getByRole('button',{name,exact:true})
@@ -34,9 +34,9 @@ try{
  const before=await layers()
  await capture('sub-home')
  await tab('场目录').click()
- await subscribe('战线阻力场').waitFor({state:'attached'})
+ await subscribe('战线机动性场').waitFor({state:'attached'})
  await capture('sub-directory')
- const visibleGroup=()=>dock.getByText('组合场 · 2',{exact:true}).evaluate(el=>{
+ const visibleGroup=()=>dock.getByText('组合场 · 3',{exact:true}).evaluate(el=>{
   const r=el.getBoundingClientRect(),list=el.closest('.field-directory').getBoundingClientRect()
   return r.top>=list.top&&r.bottom<=list.bottom
  })
@@ -50,7 +50,9 @@ try{
  const combined=dock.getByRole('table',{name:'组合场'})
  assert.equal(await raw.getByText('人口场 · 格内人数').count(),0)
  assert.equal(await raw.getByText('人口密度场').count(),1)
- assert.equal(await combined.getByRole('checkbox').count(),2)
+ assert.equal(await combined.getByRole('checkbox').count(),3)
+ assert.equal(await subscribe('战线阻力场').count(),0)
+ assert.equal(await subscribe('战线温度场').count(),1)
  assert.equal(await raw.getByText('政权场',{exact:true}).count(),0)
  assert.equal(await combined.getByRole('checkbox',{name:'订阅政权场',exact:true}).count(),1)
  assert.ok(await subscribe('人口密度场').isChecked())
@@ -77,31 +79,31 @@ try{
  await subscribe('高度场').uncheck()
  const search=dock.getByRole('searchbox')
  await search.fill('战线')
- assert.equal(await dock.getByRole('checkbox').count(),1)
- await subscribe('战线阻力场').check()
- await combined.getByRole('row').filter({hasText:'战线阻力场'}).getByText('依赖场').click()
+ assert.equal(await dock.getByRole('checkbox').count(),2)
+ await subscribe('战线机动性场').check()
+ await combined.getByRole('row').filter({hasText:'战线机动性场'}).getByText('依赖场').click()
  await capture('sub-filter')
  assert.deepEqual(await layers(),before)
  assert.equal(await page.evaluate(()=>!!window.nomosMap.renderer.gpu.resistanceAtlas),false)
  await tab('我的图层').click()
  assert.equal(await tile('高度场').count(),0)
- assert.equal(await tile('战线阻力场').getAttribute('aria-pressed'),'false')
+ assert.equal(await tile('战线机动性场').getAttribute('aria-pressed'),'false')
  await tile('排序').click()
- await tile('前移战线阻力场').click()
+ await tile('前移战线机动性场').click()
  await tile('完成').click()
  const order=()=>choices.evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))
  const expected=await order()
- assert.equal(expected.at(-2),'战线阻力场')
+ assert.equal(expected.at(-2),'战线机动性场')
  await capture('sub-mixed')
- await tile('战线阻力场').click()
+ await tile('战线机动性场').click()
  await page.waitForFunction(()=>window.nomosMap.renderer.state.resistanceOverlay===true)
  await page.waitForFunction(()=>!!window.nomosMap.renderer.gpu.resistanceAtlas)
  await page.waitForFunction(()=>{
   const gpu=window.nomosMap.renderer.gpu
-  return gpu.gl.getUniform(gpu.program,gpu.uniforms.outputLayer)===8
+  return gpu.uniforms.showFrontTemperature&&gpu.gl.getUniform(gpu.program,gpu.uniforms.showFrontTemperature)===false
  })
- assert.deepEqual(await layers(),{...before,resistance:true})
- await tile('战线阻力场').click()
+ assert.deepEqual(await layers(),{...before,mobility:true})
+ await tile('战线机动性场').click()
  await page.waitForFunction(()=>window.nomosMap.renderer.state.resistanceOverlay===false)
  await page.waitForFunction(()=>{
   const gpu=window.nomosMap.renderer.gpu
@@ -109,9 +111,23 @@ try{
  })
  await page.reload({waitUntil:'domcontentloaded'})
  await page.waitForFunction(()=>!!window.nomosMap&&!document.getElementById('mapStartup')?.open)
- await tile('战线阻力场').waitFor()
+ await tile('战线机动性场').waitFor()
  assert.deepEqual(await order(),expected)
  await tab('我的图层').press('ArrowRight')
+ await subscribe('战线温度场').check()
+ await tab('我的图层').click()
+ await tile('战线温度场').click()
+ await page.waitForFunction(()=>{
+  const gpu=window.nomosMap.renderer.gpu
+  return gpu.uniforms.showFrontTemperature&&gpu.gl.getUniform(gpu.program,gpu.uniforms.showFrontTemperature)===true
+ })
+ await tile('战线机动性场').click()
+ await page.waitForFunction(()=>window.nomosMap.renderer.state.mobilityOverlay&&!window.nomosMap.renderer.state.frontTemperatureOverlay)
+ await tile('战线温度场').click()
+ await page.waitForFunction(()=>!window.nomosMap.renderer.state.mobilityOverlay&&window.nomosMap.renderer.state.frontTemperatureOverlay)
+ await tile('战线温度场').click()
+ await page.waitForFunction(()=>!window.nomosMap.renderer.state.resistanceOverlay)
+ await tab('场目录').click()
  await search.fill('不存在的场')
  await dock.getByText('没有匹配的场').waitFor()
  await search.fill('')
@@ -128,8 +144,31 @@ try{
  await page.reload({waitUntil:'domcontentloaded'})
  await tile('人口密度场').waitFor()
  assert.deepEqual(await order(),['人口密度场','内水场'])
+ // A restored solar globe must survive the first actual front-field draw.
+ // Linking and reading uniforms alone missed a GPU process crash here.
+ const saved=await page.request.post(host.url+'/viewer-settings',{data:{
+  projection:'globe',globeLighting:'solar',mapStyle:'etching',layers:{mobility:true,frontTemperature:false}
+ }})
+ assert.ok(saved.ok())
+ await page.reload({waitUntil:'domcontentloaded'})
+ await page.waitForFunction(()=>{
+  const gpu=window.nomosMap?.renderer.gpu
+  return !!(gpu?.lastTerrainKey?.includes('GSRN')&&gpu.resistanceAtlas&&
+   !gpu.resistanceLines.moreUploads&&!gpu.resistanceLines.fadingTiles)
+ })
+ await page.evaluate(async()=>{
+  const {gl}=window.nomosMap.renderer.gpu
+  const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
+  if(!fence)throw Error('无法等待战线场首帧')
+  gl.flush()
+  const deadline=performance.now()+10000
+  while(performance.now()<deadline&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)await new Promise(requestAnimationFrame)
+  const complete=gl.getSyncParameter(fence,gl.SYNC_STATUS)===gl.SIGNALED
+  gl.deleteSync(fence)
+  if(!complete||gl.isContextLost()||gl.getError())throw Error('战线场首帧绘制失败')
+ })
  assert.deepEqual(errors,[])
- console.log('PASS registry groups, density source, point counts, subscriptions, order, WebGL resistance, reload, empty state and legacy subscriptions')
+ console.log('PASS registry groups, density source, point counts, subscriptions, order, WebGL mobility and temperature, reload, empty state and legacy subscriptions')
 }finally{
  await browser?.close()
  await host?.close()

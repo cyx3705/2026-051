@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 const root=resolve(import.meta.dirname,'../../../2026-052-NomosCore')
 const {ensureHostHandle}=createRequire(resolve(root,'package.json'))('@nomos/core/host-client')
 const src=resolve(root,'b-code-图引擎/src')
-const bundle=await build({stdin:{contents:"export {NomosGPU} from './gpu.ts';export {NomosLineFields} from './line-fields.ts'",resolveDir:src,loader:'ts'},tsconfig:resolve(src,'../tsconfig.json'),
+const bundle=await build({stdin:{contents:"export {NomosGPU} from './gpu.ts'",resolveDir:src,loader:'ts'},tsconfig:resolve(src,'../tsconfig.json'),
   bundle:true,format:'iife',globalName:'engine',write:false})
 const runtimeDir=await mkdtemp(resolve(tmpdir(),'nomos-field-'))
 let host,browser
@@ -42,12 +42,9 @@ try{
     let readbacks=0
     gl.readPixels=(...args)=>{readbacks++;return read(...args)}
     const raf=()=>new Promise(r=>requestAnimationFrame(r))
-    await gpu.loadGlobal()
-    await gpu.ensureResistanceAtlas()
-    new engine.NomosLineFields(document.createElement('canvas'),()=>{},()=>{})
+    // Prepare the terrain, resistance atlas and line textures on the same GL context.
+    await gpu.prepareFieldFrame(camera,state)
     const intervals=[]
-    await gpu.loadTerrainViewport(camera,state)
-    await gpu.ensureProgram(state,false)
     const initial=gpu.draws
     for(let i=0;i<45;i++){
       intervals.push(await raf())

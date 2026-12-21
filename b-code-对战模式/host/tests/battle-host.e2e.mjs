@@ -172,6 +172,22 @@ async function checkActiveBattle(page){
    return ctx.getImageData(0,0,width,height).data;
   };
   const dark=draw(90),mid=draw(140),bright=draw(175);
+  const mode=f.layer;
+  try{
+   f.layer='mobility';const movement=draw(140);
+   f.layer='temperature';
+   const gain=f.temperature,minimum=f.temperatureMin;
+   let heat;
+   try{
+    f.temperature=f.temperatureMin=1;heat=draw(140);
+    f.temperature=f.temperatureMin=0;const zero=draw(140);
+    if(!heat.some((v,i)=>v!==zero[i]))throw Error('Temperature gain did not change the overlay');
+   }finally{f.temperature=gain;f.temperatureMin=minimum;}
+   if(f.modelData.trafficRevision&&!f.modelData.trafficWeight?.some(v=>v>0))
+    throw Error('Missing road weights in the battle grid');
+   if(!f.modelData.ambient?.length||!f.colors.heatUntil?.length||!movement.some((v,i)=>v!==heat[i]))
+    throw Error('Missing or identical battle field overlays');
+  }finally{f.layer=mode;}
   let shaded=0,matched=0,red=0,blue=0;
   const luma=(p,i)=>.30*p[i]+.59*p[i+1]+.11*p[i+2];
   for(let i=0;i<dark.length;i+=4){

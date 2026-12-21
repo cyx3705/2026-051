@@ -129,6 +129,7 @@ async function ensureEpochTick(ep:EpochWorkerState,targetTick:number,checkToken:
  const entry:TickCache={
   tick:targetTick,
   field:tr.packField(),
+  heatUntil:m.heatUntil.slice(),
   bounds:m.frontBounds(),
   activeBounds:m.activeFrontBounds(),
   tugs:collectTugs(m,targetTick*dt),
@@ -171,7 +172,7 @@ async function handleMessage(msg:WorkerInput|ExportWorkerInput){
     if(!ep||occupationError)throw Error(occupationError||'Export solver is not ready');
     const saved:SolverExportCheckpoint={
      epochIndex:activeEpochIndex,startTick:ep.startTick,tick:model.tick,
-     initial:model.initial,initialChanged:model.initialChanged,initialAffected:model.initialAffected,
+     initial:model.initial,initialHeat:model.initialHeat,initialChanged:model.initialChanged,initialAffected:model.initialAffected,
      drives:model.data.drives,model:model.captureSnapshot(),zones:tracker.captureExportCheckpoint(),
      cache:[slotA,slotB],regions:msg.includeRegions?ep.regions:undefined,
     };
@@ -181,7 +182,7 @@ async function handleMessage(msg:WorkerInput|ExportWorkerInput){
     const {saved}=msg,grid={...msg.model,drives:saved.drives};
     if(saved.model.phi.length!==grid.width*grid.height)throw Error('Export checkpoint grid changed');
     const nextModel=createModel(grid);
-    nextModel.setEpochInitialState(saved.startTick,saved.initial,saved.initialChanged,saved.initialAffected);
+    nextModel.setEpochInitialState(saved.startTick,saved.initial,saved.initialChanged,saved.initialAffected,saved.initialHeat);
     nextModel.restoreSnapshot(saved.tick,saved.model);
     nextModel.snapshots.set(saved.tick,saved.model);
     const regions=saved.regions??(msg.regionCodes.length?await loadControlRegions(grid,msg.regionCodes,msg.countryPolygons):noRegions);
@@ -278,15 +279,15 @@ async function handleMessage(msg:WorkerInput|ExportWorkerInput){
   stack.push({startTick,state:prevEp});
   const nextGm:GridModel=msg.model;
   nextGm.drives=rescaleDrivesForMetric(prevEp.model.data.drives,prevEp.model.data.metric,nextGm.metric);
-  const {fieldStrength,temperatureStrength,temperatureMin,surgeKm}=prevEp.model.data.dynamics;
-  nextGm.dynamics={...nextGm.dynamics,fieldStrength,temperatureStrength,temperatureMin,surgeKm};
+  const {seed,fieldStrength,temperatureStrength,temperatureMin,surgeKm}=prevEp.model.data.dynamics;
+  nextGm.dynamics={...nextGm.dynamics,seed,fieldStrength,temperatureStrength,temperatureMin,surgeKm};
   const proj=projectExpandedGridFields(
    prevEp.model.data.bounds,prevEp.model.w,prevEp.model.h,
    prevEp.model.phi.slice(),prevEp.tracker.unbreachedA.slice(),prevEp.tracker.unbreachedB.slice(),
-   nextGm,prevEp.model.domain,prevEp.model.changed.slice(),prevEp.model.affected.slice()
+   nextGm,prevEp.model.domain,prevEp.model.changed.slice(),prevEp.model.affected.slice(),prevEp.model.heatUntil
   );
   const nextModel=createModel(nextGm);
-  nextModel.setEpochInitialState(startTick,proj.phi,proj.changed,proj.affected);
+  nextModel.setEpochInitialState(startTick,proj.phi,proj.changed,proj.affected,proj.heatUntil);
   nextModel.carryCityAttackProgress(prevEp.model);
   const nextTracker=new ControlZoneTracker(nextModel,undefined,native?.frames);
   let nextRegions=noRegions;

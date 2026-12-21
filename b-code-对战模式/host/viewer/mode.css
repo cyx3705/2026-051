@@ -157,13 +157,6 @@
   body:has(#battleControls) .map-dock{top:76px;bottom:auto;max-height:calc(46dvh - 78px);overflow:auto}
   #operatorDock:has(.combat-controls){max-height:50dvh}
 }
-.temperature-range .ruler-fill{left:var(--low);width:calc(var(--high) - var(--low))}
-.temperature-range .ruler-thumb.lower{left:var(--low)}
-.temperature-range .ruler-thumb.upper{left:var(--high)}
-.temperature-range input.lower{clip-path:inset(0 calc(100% - var(--mid)) 0 0)}
-.temperature-range input.upper{clip-path:inset(0 0 0 var(--mid))}
-.temperature-range:has(input.lower:focus-visible) .ruler-thumb.lower,
-.temperature-range:has(input.upper:focus-visible) .ruler-thumb.upper{outline:2px solid var(--ink)}
 .combat-situation{
   position:fixed;
   left:50%;

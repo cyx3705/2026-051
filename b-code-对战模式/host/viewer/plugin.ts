@@ -86,7 +86,7 @@ async function saveViewerPreferences(patch:Partial<ViewerSettings>){
  const response=await apiFetch('/viewer-settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
  if(!response.ok)throw Error('无法保存模式设置');
 }
-const FRONT_DYNAMICS_KEYS=['frontFieldStrength','frontTemperature','frontTemperatureMin','frontSurgeKm'] as const;
+const FRONT_DYNAMICS_KEYS=['frontFieldStrength','frontTemperature','frontSurgeKm'] as const;
 let fractalReady:Promise<void>|undefined;
 function sharedMapReady(){
  return fractalReady??=apiFetch('/frontline-fractal').then(async response=>{
@@ -130,16 +130,16 @@ function regionPalette(){
 
 const datasetsReady=gpu.loadGlobal();
 let frontStarting=false;
-const numericSettings:Partial<Record<keyof ViewerSettings,[number,number]>>={displayQuality:[DISPLAY_QUALITY_MIN,DISPLAY_QUALITY_MAX],bendStrength:[0,4],fractalIntensity:[0,2],sourceStrength:[0,1],phaseShift:[-.5,.5],globePitch:[0,62],sunLon:[-180,180],regionYear:[0,2000],frontSpeed:[.5,2],frontFieldStrength:[0,2.5],frontTemperature:[0,5],frontTemperatureMin:[0,5],frontSurgeKm:[0,101]};
-const enumSettings={projection:['globe','flat'],globeLighting:['studio','solar'],frontLayer:['control','evidence','river','divide','city','mobility','speed'],frontGlowStyle:['1','2','3','4','5'],situationBoxStyle:['1','2','3','4']};
+const numericSettings:Partial<Record<keyof ViewerSettings,[number,number]>>={displayQuality:[DISPLAY_QUALITY_MIN,DISPLAY_QUALITY_MAX],bendStrength:[0,4],fractalIntensity:[0,2],sourceStrength:[0,1],phaseShift:[-.5,.5],globePitch:[0,62],sunLon:[-180,180],regionYear:[0,2000],frontSpeed:[.5,2],frontFieldStrength:[0,2.5],frontTemperature:[0,5],frontSurgeKm:[0,101]};
+const enumSettings={projection:['globe','flat'],globeLighting:['studio','solar'],frontLayer:['control','temperature','river','divide','city','mobility','speed'],frontGlowStyle:['1','2','3','4','5'],situationBoxStyle:['1','2','3','4']};
 const booleanSettings=['borders','regionTimeline','waterOverlay','cities','heightOverlay','landscapeOverlay','economyOverlay','boundaryOverlay','frontfieldOverlay','trafficOverlay','eventsOverlay','combatVisible','arrows','contourDetail','grid','roi','globeAtmosphere',...TERRAIN_DETAIL_KEYS];
 function saveSettings(...keys:(keyof ViewerSettings)[]){
  const values=snapshot().settings;
  return saveViewerPreferences(Object.fromEntries(keys.map(key=>[key,values[key]])));
 }
 function preferredFrontDynamics(){
- const {fieldStrength=1,temperature=1,temperatureMin=0,surgeKm=101}=viewerSettingsToBattleDynamics(savedViewerSettings);
- return {fieldStrength,temperature,temperatureMin:Math.min(temperature,temperatureMin),surgeKm};
+ const {fieldStrength=1,temperature=1,surgeKm=101}=viewerSettingsToBattleDynamics(savedViewerSettings);
+ return {fieldStrength,temperature,temperatureMin:temperature,surgeKm};
 }
 function restoreFrontDynamics(){
  if(!frontline)return;
@@ -411,10 +411,8 @@ async function execute(command:PanelCommand){
     await shared.edit('dynamics',{fieldStrength:value});
     await saveViewerPreferences({frontFieldStrength:value});
    }else{
-    const temperature=key==='frontTemperature'?value:frontline.temperature;
-    const temperatureMin=Math.min(temperature,key==='frontTemperatureMin'?value:frontline.temperatureMin??frontline.temperature);
-    await shared.edit('dynamics',{temperature,temperatureMin});
-    await saveViewerPreferences({frontTemperature:temperature,frontTemperatureMin:temperatureMin});
+    await shared.edit('dynamics',{temperature:value,temperatureMin:value});
+    await saveViewerPreferences({frontTemperature:value});
    }
    return;
   }
@@ -423,7 +421,7 @@ async function execute(command:PanelCommand){
 
  if(!command||typeof command!=='object')throw Error('无效命令');
  if(frontline?.scene?.settlement&&command.kind==='situation')throw Error('已确认停战');
- if(frontline?.frozen&&(command.kind==='setting'&&['combatVisible','frontFieldStrength','frontTemperature','frontTemperatureMin','frontSurgeKm'].includes(command.key)||command.kind==='seek'||command.kind==='import'||command.kind==='situation'||command.kind==='action'&&command.name==='frontPlay'))throw Error('请先确认或取消仲裁');
+ if(frontline?.frozen&&(command.kind==='setting'&&['combatVisible','frontFieldStrength','frontTemperature','frontSurgeKm'].includes(command.key)||command.kind==='seek'||command.kind==='import'||command.kind==='situation'||command.kind==='action'&&command.name==='frontPlay'))throw Error('请先确认或取消仲裁');
  if(command.kind==='exportView'){if(frontline?.scene?.generic)throw Error('此交战请使用右下角结束录制保存视频。');return exportView();}
  if(command.kind==='action'){
   const name=command.name;
@@ -454,14 +452,9 @@ async function execute(command:PanelCommand){
  }
  if(key==='frontSurgeKm'){frontline.setTemperature(frontline.temperature,frontline.temperatureMin,value);playback.recordLiveDynamicChange({surgeKm:value});draw();await saveSettings(key);return;}
  if(key==='frontFieldStrength'){frontline.setFieldStrength(value);playback.recordLiveDynamicChange({fieldStrength:value});draw();await saveSettings(key);return;}
- if(key==='frontTemperatureMin'){
-  frontline.setTemperature(frontline.temperature,value);
-  playback.recordLiveDynamicChange({temperatureMin:frontline.temperatureMin});
-  draw();await saveSettings('frontTemperature','frontTemperatureMin');return;
- }
  if(key==='frontTemperature'){
-  frontline.setTemperature(value,frontline.temperatureMin??frontline.temperature);
-  playback.recordLiveDynamicChange({temperature:value,temperatureMin:frontline.temperatureMin});draw();await saveSettings('frontTemperature','frontTemperatureMin');return;
+  frontline.setTemperature(value,value);
+  playback.recordLiveDynamicChange({temperature:value,temperatureMin:value});draw();await saveSettings(key);return;
  }
  if(key==='frontLayer'){if(frontline.scene?.generic&&['river','divide','city'].includes(value as string))throw Error('通用交战尚未接入此证据图层');frontline.layer=value;draw();await saveSettings(key);return;}
  if(key==='frontGlowStyle'){state.frontGlowStyle=String(value) as ViewerSettings['frontGlowStyle'];draw();await saveSettings(key);return;}
@@ -483,7 +476,7 @@ async function execute(command:PanelCommand){
 }
 function snapshot():ViewerSnapshot{
  const front=frontline??idleFrontSettings();
- const settings={projection:state.projection,globeLighting:state.globeLighting,...Object.fromEntries([...booleanSettings,...Object.keys(numericSettings).filter(k=>k!=='frontSpeed'&&k!=='frontFieldStrength'&&k!=='frontTemperature'&&k!=='frontTemperatureMin'&&k!=='frontSurgeKm')].map(k=>[k,state[k]])),frontSpeed:frontline?.remote&&shared?.active?shared.rate:front.speed,frontFieldStrength:front.fieldStrength,frontTemperature:front.temperature,frontTemperatureMin:front.temperatureMin??front.temperature,frontSurgeKm:front.surgeKm??101,frontLayer:front.layer,frontGlowStyle:String(state.frontGlowStyle??'3'),situationBoxStyle:String(state.situationBoxStyle??'1')} as ViewerSettings;
+ const settings={projection:state.projection,globeLighting:state.globeLighting,...Object.fromEntries([...booleanSettings,...Object.keys(numericSettings).filter(k=>k!=='frontSpeed'&&k!=='frontFieldStrength'&&k!=='frontTemperature'&&k!=='frontSurgeKm')].map(k=>[k,state[k]])),frontSpeed:frontline?.remote&&shared?.active?shared.rate:front.speed,frontFieldStrength:front.fieldStrength,frontTemperature:front.temperature,frontSurgeKm:front.surgeKm??101,frontLayer:front.layer,frontGlowStyle:String(state.frontGlowStyle??'3'),situationBoxStyle:String(state.situationBoxStyle??'1')} as ViewerSettings;
  settings.regionFill=state.combatVisible;
  return {settings,camera:{...camera},text:{...text,status:$('status').textContent,error:$('error').textContent,frontError:frontline?.error||''},gpu:!!gpu,waterOverlayAvailable:hasWebglLines,historicalRegions:historicalRegionsCatalog,cameraInteracting:mapCameraInteracting(),busy:frontStarting,
   combat:{active:!!state.combatActive,loaded:!!frontline?.scene,showcase:!!frontline?.scene?.showcase&&state.combatVisible,playing:frontline?.remote&&shared?.active?shared.advancing:!!frontline?.playing,time:front.time,duration:frontline?.scene?.scenario.duration??300,title:frontline?.scene?.title,participants:state.combatPair||frontline?.scene?.participants}};
@@ -770,7 +763,7 @@ window.addEventListener('keydown',e=>{
    if(frontline){
     frontline.active=state.dataset==='europe'&&state.combatVisible&&state.combatActive;
     const drawFront=frontline.active&&!frontline.scene?.peacetime&&!peace&&(!renderMode||!frontline.gpu)&&!state.frontfieldOverlay;
-    if(frameState.liveComposite&&(!drawFront||frontline.layer!=='control'||!frontline.colors?.field))frontline.hideControl();
+    if(frameState.liveComposite&&(!drawFront||!['control','mobility','temperature'].includes(frontline.layer)||!frontline.colors?.field))frontline.hideControl();
     if(drawFront){
      gpu.planes?.flush();
      frameState.terrainFrame={canvas:gpu.canvas,revision:gpu.draws,width:gpu.canvas.width,height:gpu.canvas.height};

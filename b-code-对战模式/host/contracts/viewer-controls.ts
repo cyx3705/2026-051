@@ -24,9 +24,9 @@ export const controls:Control[]=[
  {key:'frontSpeed',label:'交战播放速度',kind:'range',min:.5,max:2,step:.05},
  {key:'frontFieldStrength',label:'战线场强度',kind:'range',min:0,max:2.5,step:.05,commitOnChange:true},
  {key:'frontSurgeKm',label:'最大涌动距离',kind:'range',min:0,max:101,step:1,commitOnChange:true,help:'温度在半个振荡周期内造成的最大地面行程。0 公里关闭涌动，最右端不限。'},
- {key:'frontTemperature',label:'战线温度',kind:'range',min:0,max:5,step:.1},
+ {key:'frontTemperature',label:'战线温度增益',kind:'range',min:0,max:5,step:.1,commitOnChange:true,help:'1× 为标准值，0× 关闭温度对战线涌动的影响。'},
  {key:'frontGlowStyle',label:'战线发光样式',kind:'select',options:[['1','熔金锋刃'],['2','余烬环境光'],['3','铜版墨金'],['4','阵营光谱'],['5','定向激波']]},
  {key:'situationBoxStyle',label:'事件标注样式',kind:'select',options:[['1','铜版羊皮札记'],['2','玄墨烫金战报'],['3','折角军邮铭牌'],['4','磨砂战术微标']]},
  {key:'arrows',label:'交战箭头',kind:'check'},
- {key:'frontLayer',label:'战线场显示',kind:'select',options:[['control','三层控制区'],['evidence','综合吸引场'],['river','河流吸引场'],['divide','分水岭吸引场'],['city','城市吸引场'],['mobility','机动率（亮色更快）'],['speed','速度诊断（探针）']]}
+ {key:'frontLayer',label:'战线场显示',kind:'select',options:[['control','三层控制区'],['temperature','战线温度场'],['river','河流吸引场'],['divide','分水岭吸引场'],['city','城市吸引场'],['mobility','战线机动性场'],['speed','速度诊断（探针）']]}
 ];

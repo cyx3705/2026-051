@@ -8,12 +8,10 @@ export function viewerSettingsToBattleDynamics(saved:Record<string,unknown>|null
  const fieldStrength=num('frontFieldStrength',0,2.5);
  const temperature=num('frontTemperature',0,5);
  const surgeKm=num('frontSurgeKm',0,101);
- const temperatureMin=num('frontTemperatureMin',0,5);
  return {
   ...(fieldStrength!==undefined?{fieldStrength}:{}),
   ...(surgeKm!==undefined?{surgeKm}:{}),
-  ...(temperatureMin!==undefined?{temperatureMin}:{}),
-  ...(temperature!==undefined?{temperature}:{})
+  ...(temperature!==undefined?{temperature,temperatureMin:temperature}:{})
  };
 }
 

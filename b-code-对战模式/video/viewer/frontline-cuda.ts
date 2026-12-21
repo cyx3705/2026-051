@@ -1,7 +1,7 @@
 import type {LocalDrive,NomosFrontModel} from './frontline-model.js';
 
 type View = Uint8Array | Int32Array | Float32Array | Float64Array;
-export interface SubstepResult { field:Float32Array; changed:Float32Array; affected:Uint8Array; bandWords:Uint32Array }
+export interface SubstepResult { heatUntil:Float32Array; field:Float32Array; changed:Float32Array; affected:Uint8Array; bandWords:Uint32Array }
 
 // Each session has one native context. Its mapped host view is stable between ticks.
 export class CudaSubsteps {
@@ -27,15 +27,16 @@ export class CudaSubsteps {
    // keep the old CUDA page-locked mirrors alive through cached models.
    if(this.owner&&this.owner.phi===this.mirror.field){
     this.owner.phi=this.owner.phi.slice();
+    this.owner.heatUntil=this.owner.heatUntil.slice();
     this.owner.changed=this.owner.changed.slice();
     this.owner.affected=this.owner.affected.slice();
    }
-   const mirror=this.send([Int32Array.of(4,m.n,m.activeCount,m.w),m.active,m.leftIdx,m.rightIdx,m.upIdx,m.downIdx,m.macroNbrs,
-    Int32Array.from(m.macroNbrCount),Float64Array.from(m.data.evidence),Float64Array.of(strength),m.heatS,m.heatC,m.heatWeight,m.outside,m.outsideNearest]);
+   const mirror=this.send([Int32Array.of(8,m.n,m.activeCount,m.w),m.active,m.leftIdx,m.rightIdx,m.upIdx,m.downIdx,m.macroNbrs,
+    Int32Array.from(m.macroNbrCount),Float64Array.from(m.data.evidence),Float64Array.of(strength),m.heatS,m.ambient,m.trafficWeight,m.outside,m.outsideNearest]);
    const words=Math.ceil(m.activeCount/32);
-   if(!mirror||mirror.byteLength!==9*m.n+4*words)throw Error('Invalid CUDA host mirror');
+   if(!mirror||mirror.byteLength!==17*m.n+4*words)throw Error('Invalid CUDA host mirror');
    this.mirror={field:new Float32Array(mirror,0,m.n),changed:new Float32Array(mirror,4*m.n,m.n),
-    bandWords:new Uint32Array(mirror,8*m.n,words),affected:new Uint8Array(mirror,8*m.n+4*words,m.n)};
+    heatUntil:new Float32Array(mirror,8*m.n,2*m.n),bandWords:new Uint32Array(mirror,16*m.n,words),affected:new Uint8Array(mirror,16*m.n+4*words,m.n)};
    this.owner=m;this.heatVersion=m.heatVersion;this.strength=strength;this.slots.clear();this.invalidate();
   }else{
    if(this.strength!==strength){
@@ -43,7 +44,7 @@ export class CudaSubsteps {
     this.strength=strength;
    }
    if(this.heatVersion!==m.heatVersion){
-    this.send([Int32Array.of(6),m.heatS,m.heatC]);
+    this.send([Int32Array.of(6),m.heatS]);
     this.heatVersion=m.heatVersion;
    }
   }
@@ -62,12 +63,12 @@ export class CudaSubsteps {
   }
   const params=new Float64Array(5*drives.length);
   drives.forEach((d,i)=>params.set([d.actor,d.w,d.cos,d.sin,d.pressureResistance?1:0],5*i));
-  const phases=new Float64Array(3*sub);
-  for(let s=0;s<sub;s++){const phase=(phaseTime+s*dt)*invCorr;phases.set([Math.sin(phase),Math.cos(phase),m.time+s*dt],3*s);}
+  const {bounds,metric,dynamics}=m.data;
   const ix=1/m.dx,iy=1/m.dy;
-  const arrays:View[]=[Int32Array.of(2,m.bandCount,sub,attack,pockets,defense,drives.length,updates.length/2,shields.length,+!this.resident),
-   Float64Array.of(m.dx,m.dy,dt,1/(2*m.dx),1/(2*m.dy),ix,iy,ix*ix,iy*iy,floorSpeed,warSpeed,m.cell,diff,speedRange),phases,params,slots,...updates];
-  if(!this.resident)arrays.push(m.phi,m.affected,m.changed);
+  const arrays:View[]=[Int32Array.of(7,m.bandCount,sub,attack,pockets,defense,drives.length,updates.length/2,shields.length,+!this.resident),
+   Float64Array.of(m.dx,m.dy,dt,1/(2*m.dx),1/(2*m.dy),ix,iy,ix*ix,iy*iy,floorSpeed,warSpeed,m.cell,diff,speedRange,
+    bounds[0],bounds[3],m.dx*metric,m.dy*metric,dynamics.seed,phaseTime,invCorr,m.time),params,slots,...updates];
+  if(!this.resident)arrays.push(m.phi,m.affected,m.changed,m.heatUntil);
   this.send(arrays);
   this.resident=true;
   return this.mirror;

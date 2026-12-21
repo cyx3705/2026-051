@@ -2131,7 +2131,7 @@ function rosterCountryId(country:string){
     fps:params.fps??60,
     resolution:params.resolution||[2560,1440],
     includeIntro:params.includeIntro??true
-   },{temperatureMin:0,...persisted.dynamics});
+   },{temperatureMin:persisted.dynamics.temperature??1,...persisted.dynamics});
    let maxSeq=Math.max(this.seq,musicSeqBox.n);
    for(const arr of [script.orders,script.situations,script.dynamicsChanges,script.cameras,script.music||[],script.chronicles||[]]){
     for(const item of arr){const m=/-(\d+)$/.exec(item.id||'');if(m)maxSeq=Math.max(maxSeq,Number(m[1]));}

@@ -75,6 +75,7 @@ template <class T> struct Device
 struct Params
 {
     double dx, dy, dt, halfDx, halfDy, ix, iy, ix2, iy2, temp, war, cell, diff, tempRange;
+    double west, north, stepX, stepY, seed, phaseTime, invCorr, time;
 };
 struct Drive
 {
@@ -82,13 +83,14 @@ struct Drive
 };
 struct Phase
 {
-    double sn, cs, time;
+    double angle, time;
 };
 struct Grid
 {
     const int *active, *left, *right, *up, *down, *neighbors, *count;
-    const float *mob, *arrow, *pressureTransmission, *heatS, *heatC, *heatWeight;
+    const float *mob, *arrow, *pressureTransmission, *heatS, *ambient, *trafficWeight;
     const double *curvature;
+    int width;
 };
 struct Launch
 {
@@ -112,7 +114,7 @@ __global__ void buildShield(Grid grid, Launch b, int end, float *values)
 }
 
 __global__ void substep(Grid g, Launch b, Params a, Phase phase, const float *p, float *next, unsigned char *affected,
-                        float *changes, float *visibleChanges, unsigned char *visibleAffected)
+                        float *changes, float *visibleChanges, unsigned char *visibleAffected, float *heatUntil, float *visibleHeat)
 {
     const int lane = blockIdx.x * blockDim.x + threadIdx.x;
     if (lane >= b.bc || !(b.band[lane / 32] & (1u << (lane % 32))))
@@ -122,7 +124,7 @@ __global__ void substep(Grid g, Launch b, Params a, Phase phase, const float *p,
     const double lap = (l + r - 2 * v) * a.ix2 + (u + d - 2 * v) * a.iy2;
     const double gx = (r - l) * a.halfDx, gy = (u - d) * a.halfDy, len = sqrt(gx * gx + gy * gy),
                  invLen = 1 / (len == 0 ? 1 : len);
-    double speed = 0, tug = 0, pocket = 0;
+    double speed = 0, tug = 0, pocket = 0, pressure = 0;
     for (int j = 0; j < b.defense; j++)
     {
         float sp = b.spatial[j][i];
@@ -143,6 +145,7 @@ __global__ void substep(Grid g, Launch b, Params a, Phase phase, const float *p,
         else
             factor = angle > 0 ? .08 + .92 * pow(angle, 1.8) : .08;
         const double force = drive.actor * drive.w * 2.4 * sp * factor;
+        pressure += fabs(force);
         if (j < b.attack)
             speed += force;
         else if (j < b.pockets)
@@ -151,10 +154,12 @@ __global__ void substep(Grid g, Launch b, Params a, Phase phase, const float *p,
             pocket += force;
     }
     const double mi = g.mob[i], am = g.arrow[i];
-    speed =
-        speed * am + pocket * fmax(am, .28) + tug * mi + (a.temp + a.tempRange * g.heatWeight[i]) * (g.heatS[i] * phase.sn + g.heatC[i] * phase.cs) * mi;
-    if (a.war != 0)
-        speed += a.war * (.12 + .88 * mi);
+    using Heat = nomos::response::Field_frontTemperature;
+    const double x = a.west + (i % g.width) * a.stepX, y = a.north - (i / g.width) * a.stepY;
+    const double duration = Heat::cooling(x, y), wave = Heat::wave(x, y, phase.angle, a.seed);
+    const double heat = Heat::value(g.ambient[i], heatUntil[i], phase.time, mi, g.trafficWeight[i], duration, heatUntil[b.n+i]);
+    const double push = speed * am + pocket * fmax(am, .28) + tug * mi + a.war * (.12 + .88 * mi);
+    speed = push + (a.temp + a.tempRange * heat) * heat * g.heatS[i] * wave * mi;
     double resist = 0;
     for (int j = b.defense; j < b.drives; j++)
         if (speed * b.drive[j].actor < 0)
@@ -191,6 +196,14 @@ __global__ void substep(Grid g, Launch b, Params a, Phase phase, const float *p,
     }
     const double nv = v - a.dt * speed * grad + a.dt * a.diff * lap + macro;
     next[i] = float(nv);
+    const double inertia = Heat::inertia(push * (1 - resist), v - nv, a.dt, grad);
+    const double charge = Heat::charge(pressure, fabs(v), a.cell, wave, inertia);
+    if (charge > 0) {
+        const float hold = float(Heat::hold(x, y, a.seed, phase.time + a.dt));
+        const float until = float(Heat::advance(heatUntil[i], heatUntil[b.n+i], phase.time, a.dt, hold, duration, wave, inertia, charge));
+        heatUntil[i] = visibleHeat[i] = until;
+        heatUntil[b.n+i] = visibleHeat[b.n+i] = hold;
+    }
     if ((v < 0) != (nv < 0))
     {
         changes[i] = float(phase.time + a.dt * fabs(v) / (fabs(v) + fabs(nv)));
@@ -289,7 +302,7 @@ struct Mirror {
             napi_delete_reference(env, ref);
             ref = nullptr;
         }
-        const size_t bytes = size_t(n)*9 + words*sizeof(unsigned);
+        const size_t bytes = size_t(n)*17 + words*sizeof(unsigned);
         check(cudaHostAlloc(&host, bytes, cudaHostAllocMapped));
         napi_value buffer;
         if (napi_create_external_arraybuffer(env, host, bytes,
@@ -312,7 +325,7 @@ struct Solver
     Device<int> indices, cellLanes, outside;
     Device<unsigned> band;
     bool resident = false;
-    Device<float> fields, phi, next, shield, previous, changeTimes;
+    Device<float> fields, phi, next, shield, previous, changeTimes, heatUntil;
     Device<double> curvature, evidence;
     Device<Drive> drives;
     Device<unsigned char> affected;
@@ -369,7 +382,7 @@ struct Solver
     }
     void updateHeat(Reader &in) {
         require(n > 0, "missing grid");
-        const size_t bytes = 2ull*n*sizeof(float);
+        const size_t bytes = n*sizeof(float);
         check(cudaMemcpy(fields.p + 3ull*n, in.take(bytes), bytes, cudaMemcpyHostToDevice));
     }
     void tick(Reader &in)
@@ -385,8 +398,6 @@ struct Solver
         require(upload || resident, "missing resident field");
         Params params;
         std::memcpy(&params, in.take(sizeof(params)), sizeof(params));
-        std::vector<Phase> phases(sub);
-        std::memcpy(phases.data(), in.take(sizeof(Phase) * sub), sizeof(Phase) * sub);
         drives.read(in, count);
         require(updates >= 0 && updates <= count, "invalid drive updates");
         std::vector<int> ids(count);
@@ -414,7 +425,8 @@ struct Solver
         const int words = (ac + 31) / 32;
         auto visible = reinterpret_cast<float *>(mirror.device);
         auto visibleChanges = visible + n;
-        auto bandMask = reinterpret_cast<unsigned *>(visibleChanges + n);
+        auto visibleHeat = visibleChanges + n;
+        auto bandMask = reinterpret_cast<unsigned *>(visibleHeat + 2*n);
         auto visibleAffected = reinterpret_cast<unsigned char *>(bandMask + words);
         if (upload) {
             auto values = in.take(n*sizeof(float));
@@ -431,16 +443,20 @@ struct Solver
             auto flags = in.take(n);
             affected.reserve(n);
             check(cudaMemcpy(affected.p, flags, n, cudaMemcpyHostToDevice));
-            std::memcpy(mirror.host + 8ull*n + 4ull*words, flags, n);
+            std::memcpy(mirror.host + 16ull*n + 4ull*words, flags, n);
             auto history = in.take(n*sizeof(float));
             changeTimes.reserve(n);
             check(cudaMemcpy(changeTimes.p, history, n*sizeof(float), cudaMemcpyHostToDevice));
             std::memcpy(mirror.host + 4ull*n, history, n*sizeof(float));
+            auto heat = in.take(2ull*n*sizeof(float));
+            heatUntil.reserve(2ull*n);
+            check(cudaMemcpy(heatUntil.p, heat, 2ull*n*sizeof(float), cudaMemcpyHostToDevice));
+            std::memcpy(mirror.host + 8ull*n, heat, 2ull*n*sizeof(float));
         }
         auto idx = indices.p;
         auto f = fields.p;
         Grid grid{idx, idx + ac, idx + 2 * ac, idx + 3 * ac, idx + 4 * ac, idx + 5 * ac, idx + 13 * ac,
-                  f, f + n, f + 2 * n, f + 3 * n, f + 4 * n, f + 5 * n, curvature.p};
+                  f, f + n, f + 2 * n, f + 3 * n, f + 4 * n, f + 5 * n, curvature.p, width};
         band.reserve(words);
         if (upload && ac) {
             findBand<<<(ac+127)/128,128>>>(grid, phi.p, ac, band.p, bandMask);
@@ -455,7 +471,8 @@ struct Solver
         auto src = phi.p, dst = next.p;
         for (int s = 0; bc && s < sub; s++)
         {
-            substep<<<(ac + 127) / 128, 128>>>(grid, launch, params, phases[s], src, dst, affected.p, changeTimes.p, visibleChanges, visibleAffected);
+            const Phase phase{(params.phaseTime + s * params.dt) * params.invCorr, params.time + s * params.dt};
+            substep<<<(ac + 127) / 128, 128>>>(grid, launch, params, phase, src, dst, affected.p, changeTimes.p, visibleChanges, visibleAffected, heatUntil.p, visibleHeat);
             check(cudaGetLastError());
             std::swap(src, dst);
         }
@@ -502,7 +519,7 @@ static napi_value dispatch(napi_env env, napi_callback_info info)
         Reader in{static_cast<unsigned char *>(data), size};
         const int op = in.integer();
         napi_value result;
-        if (op == 4) {
+        if (op == 8) {
             solver.init(in);
             result = solver.mirror.bind(env, solver.n, (solver.ac+31)/32);
         } else if (op == 5) {
@@ -511,7 +528,7 @@ static napi_value dispatch(napi_env env, napi_callback_info info)
         } else if (op == 6) {
             solver.updateHeat(in);
             napi_get_undefined(env, &result);
-        } else if (op == 2) {
+        } else if (op == 7) {
             solver.tick(in);
             napi_get_undefined(env, &result);
         } else {
