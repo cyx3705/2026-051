@@ -55,6 +55,7 @@ export interface RecordHost{
   redSelection:string[]=[];blueSelection:string[]=[];diplomacy?:MapDiplomacy;claimEditor?:ReturnType<typeof arbitrationPanel>;
   countryGPU:CountryFillGPU|null=null;lastState:any=null;
   frameUploads=true;
+  fieldPlanes?:Parameters<typeof CountryFillGPU.create>[2];
   private countryGPUWarmup?:Promise<CountryFillGPU|null>;
   historicalYear:number|null=null;datasetKey='';binBuffer:ArrayBuffer|null=null;workerDatasetKey='';
   private lifetime=new AbortController();
@@ -286,7 +287,7 @@ export interface RecordHost{
  }
  prewarmCountryGPU(started?:Promise<CountryFillGPU|null>){
   return this.countryGPUWarmup??=started??import('../../../../2026-052-NomosCore/b-code-图引擎/src/country-fill-gpu.js')
-   .then(({CountryFillGPU})=>CountryFillGPU.create(undefined,this.frameUploads)).catch(()=>null);
+   .then(({CountryFillGPU})=>CountryFillGPU.create(undefined,this.frameUploads,this.fieldPlanes)).catch(()=>null);
  }
  private historicalDate?:string;
  // Reuse the host's triangulation, but upload it to our own WebGL surface.

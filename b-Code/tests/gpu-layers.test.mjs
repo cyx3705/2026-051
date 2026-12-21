@@ -9,7 +9,7 @@ test('NOMOS-MAP-GPU-001 WebGL2 converts field windows, densities, control and po
 const src=resolve(import.meta.dirname,'../../../2026-052-NomosCore/b-code-图引擎/src')
 const {outputFiles}=await build({stdin:{contents:`
  export {PHASE_UPLOAD} from './gpu-shader'
- export {TextureTransfer} from './webgl-programs'
+ export {TextureTransfer,GPUFieldPlanes} from './webgl-programs'
  export {DensityTexture} from './demographic-fields'
  export {GlobalFieldWindows} from './global-field-windows'
  export {CountryFillGPU} from './country-fill-gpu'
@@ -257,6 +257,55 @@ try{
     live.receiveLand(next,mask)
     const changed=render(1250,undefined,false,next)
     if(changed.every((v,i)=>v===earlyPixels[i]))throw Error('stale land mask')
+    // A high-DPI overlay may exceed the terrain buffer in both directions.
+    // Compare final pixels with an independent renderer and an asymmetric coast.
+    const host=document.createElement('canvas')
+    host.width=83;host.height=97
+    const device=host.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true})
+    const pool=new testGPU.GPUFieldPlanes(device)
+    const shared=await testGPU.CountryFillGPU.create(undefined,true,pool)
+    const reference=pool.target()
+    const clear=(target,w,h,r,g,b,a)=>{
+     device.bindFramebuffer(device.FRAMEBUFFER,target.write(w,h))
+     device.clearColor(r,g,b,a)
+     device.clear(device.COLOR_BUFFER_BIT)
+    }
+    const reject=fn=>{try{fn()}catch{return}throw Error('accepted stale or foreign plane')}
+    try{
+     shared.initPacked(original)
+     clear(pool.terrain,83,97,0,1,0,1)
+     pool.publishTerrain()
+     clear(reference,128,128,0,0,0,0)
+     const edges=reference.publish('top-left')
+     clear(pool.land,128,128,0,0,0,1)
+     device.enable(device.SCISSOR_TEST)
+     device.scissor(0,0,128,81)
+     device.clearColor(1,1,1,1)
+     device.clear(device.COLOR_BUFFER_BIT)
+     device.disable(device.SCISSOR_TEST)
+     const coast=pool.land.publish('top-left')
+     reject(()=>coast.bind(live.gl,0))
+     brush.clearRect(0,81,128,47)
+     const expected=render(1250,undefined,false,{...fallback})
+     pool.batch(()=>shared.render({x,y,scale:1250},128,128,1,{
+      [Symbol.for('nomos.frameLand')]:{plane:coast},regionFill:true,regionBorderOverlay:true,
+      liveComposite:true,paintCountries:countries,
+      regionReferenceFrame:{plane:edges,nationalFade:true,styled:true}
+     },'','',false))
+     shared.plane.bind(device,0)
+     const ctx=document.createElement('canvas').getContext('2d')
+     ctx.drawImage(shared.canvas,0,0);ctx.drawImage(shared.referenceSurface.canvas,128,0)
+     const pixels=ctx.getImageData(0,0,256,128).data
+     if(!expected.every((v,i)=>v===pixels[i]))throw Error('shared view changed pixels')
+     ctx.drawImage(host,0,0)
+     if(ctx.getImageData(0,0,1,1).data[1]!==255)throw Error('terrain overwritten by overlay')
+     clear(pool.land,128,128,1,1,1,1)
+     reject(()=>coast.bind(device,0))
+     clear(reference,81,60,0,0,0,0)
+     reject(()=>edges.bind(device,0))
+     if(device.getError())throw Error('shared plane GL error')
+    }finally{shared.dispose();reference.dispose();pool.dispose()}
+    if(device.isContextLost())throw Error('borrower destroyed shared context')
    }finally{live.dispose()}
   }finally{fill.dispose()}
   return {borders,colors,polePixels,corner,raw,density,building,control,cleared}

@@ -11,12 +11,12 @@ export function territoryBounds({rings}:HistoricalTerritory):Bounds{
  return bounds;
 }
 
-export function createHistoricalBorderRenderer(){
+export function createHistoricalBorderRenderer(planes?:Parameters<typeof CountryFillGPU.create>[2]){
  let gpuTask:Promise<CountryFillGPU>|undefined,loaded:HistoricalBoundaryPeriod|undefined;
- return async (ctx:CanvasRenderingContext2D,camera:Camera,state:MapState,timeline:HistoricalTimeline,date:string)=>{
+ const render=async (ctx:CanvasRenderingContext2D,camera:Camera,state:MapState,timeline:HistoricalTimeline,date:string)=>{
   const period=historicalBoundaryAt(timeline,date);
   if(!period)return;
-  const gpu=await (gpuTask??=CountryFillGPU.create());
+  const gpu=await (gpuTask??=CountryFillGPU.create(undefined,false,planes));
   if(loaded!==period){
    gpu.init(period.territories.map(territory=>({...territory,bounds:territoryBounds(territory)})));
    loaded=period;
@@ -29,4 +29,8 @@ export function createHistoricalBorderRenderer(){
   ctx.restore();
   return gpu;
  };
+ return Object.assign(render,{dispose(){
+  void gpuTask?.then(gpu=>gpu.dispose(),()=>{});
+  gpuTask=undefined;loaded=undefined;
+ }});
 }

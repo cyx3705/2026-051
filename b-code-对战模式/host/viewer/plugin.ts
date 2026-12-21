@@ -227,6 +227,7 @@ try{
  }
 });
 combatLayer.frameUploads=!renderMode;
+combatLayer.fieldPlanes=map.renderer.gpu?.planes;
 // The solver reads areas on the mode backend. A one-item query starts the
 // same cached province/county work without sending polygons to the browser.
 const solverMap=createHostMap(apiFetch);
@@ -771,6 +772,7 @@ window.addEventListener('keydown',e=>{
     const drawFront=frontline.active&&!frontline.scene?.peacetime&&!peace&&(!renderMode||!frontline.gpu)&&!state.frontfieldOverlay;
     if(frameState.liveComposite&&(!drawFront||frontline.layer!=='control'||!frontline.colors?.field))frontline.hideControl();
     if(drawFront){
+     gpu.planes?.flush();
      frameState.terrainFrame={canvas:gpu.canvas,revision:gpu.draws,width:gpu.canvas.width,height:gpu.canvas.height};
      frontline.draw(ctx,frameCamera,frameState);
     }

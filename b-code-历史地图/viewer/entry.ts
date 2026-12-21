@@ -53,7 +53,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
  const logo=new Image();
  logo.src=NOMOS_MAPLAB_LOGO;
  const hud=document.createElement('canvas'),paintHud=createSettledHud(hud,logo);
- const borders=createHistoricalBorderRenderer();
+ const borders=createHistoricalBorderRenderer(map.renderer.gpu?.planes);
  const arctic=createArcticWater();
  let loaded:{timeline:HistoricalTimeline;view:MapViewSettings;config:FrameConfig;shot:HistoricalShot;
   changes?:ReturnType<typeof createTerritoryEffects>;land?:Awaited<ReturnType<typeof loadLandLayer>>}|undefined;
@@ -195,7 +195,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
    ctx.fillStyle='#252821';ctx.textBaseline='middle';
    ctx.fillText(footer,pad*1.5,y+size);
   },
-  dispose(){arctic.dispose();inserts.clear();restore();territories();departure();annotations();eventSlot();loaded=undefined;document.getElementById('renderSurface')?.remove();},
+  dispose(){borders.dispose();arctic.dispose();inserts.clear();restore();territories();departure();annotations();eventSlot();loaded=undefined;document.getElementById('renderSurface')?.remove();},
  };
 }
 

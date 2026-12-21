@@ -36,7 +36,8 @@ function containsCountry(country:CountryShape,x:number,y:number){
  return false;
 }
 
-export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads=false,onready=()=>{}){
+export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads=false,onready=()=>{},
+ planes?:Parameters<typeof CountryFillGPU.create>[2]){
  let gpu:CountryFillGPU|undefined;
  let gpuTask:Promise<CountryFillGPU>|undefined;
  let paintedKey:string|undefined;
@@ -70,7 +71,7 @@ export function createHistoricalRegionLayer(fetcher:typeof apiFetch,frameUploads
    const task=(async()=>{
     try{
      const year=Number(date.slice(0,4));
-     gpuTask??=CountryFillGPU.create(lifetime.signal,frameUploads).then(surface=>gpu=surface).catch(error=>{
+     gpuTask??=CountryFillGPU.create(lifetime.signal,frameUploads,planes).then(surface=>gpu=surface).catch(error=>{
       gpuTask=undefined;
       throw error;
      });
