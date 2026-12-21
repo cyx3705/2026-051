@@ -1,5 +1,5 @@
 import {build} from 'esbuild'
-import {chromium} from 'playwright'
+import {launchChromium} from '../../b-code-共享组件/media/host/chromium.mjs';
 import {resolve} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -10,7 +10,7 @@ test('NOMOS-MAP-DIRECTORY-002 anonymous grid, dated points and mesh share the GP
   export {createFieldPreview} from './viewer/field-preview'
   export {GlobeCamera,compilePolityField,admitted} from '../../2026-052-NomosCore/b-code-图引擎/src/component-api'
  `,resolveDir:root,loader:'ts'},tsconfig:resolve(root,'tsconfig.json'),bundle:true,format:'iife',globalName:'api',write:false})
- const browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer']})
+ const browser=await launchChromium({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer']})
  try{
   const page=await browser.newPage()
   page.on('pageerror',e=>console.error(e))

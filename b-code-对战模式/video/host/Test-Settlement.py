@@ -3,13 +3,13 @@ from pathlib import Path
 import json
 import struct
 from subprocess import run
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 import numpy as np
 import shapely as sh
 
 import Settlement as s
+from nomos_fields import cache
 import settlement_topology as topo
 from test_coast_fixture import coast_fixture
 
@@ -41,7 +41,7 @@ def photo_areas_at(point, linework, level=None, *, boundary_root=None):
 
 class SettlementTest(unittest.TestCase):
     def test_river_evidence_uses_configured_core_data_root(self):
-        with TemporaryDirectory() as directory, patch.dict('os.environ', NOMOS_DATA_DIR=directory):
+        with cache.temporary_directory() as directory, patch.dict('os.environ', NOMOS_DATA_DIR=directory):
             water = Path(directory) / '内水场'
             water.mkdir()
             tile = dict(mercatorBounds=[0, 0, 2000, 2000], origin=[100, 100], offset=0, count=1)
@@ -146,7 +146,7 @@ class SettlementTest(unittest.TestCase):
         self.assertTrue(chosen[2].equals(county))
 
     def test_point_catalog_uses_snapshot_membership_without_fitting_or_finding_borders(self):
-        with TemporaryDirectory() as tmp:
+        with cache.temporary_directory() as tmp:
             root = Path(tmp)
             points = root/'政权归属场'
             points.mkdir()
@@ -520,4 +520,5 @@ class SettlementTest(unittest.TestCase):
 
 
 if __name__=='__main__':
-    unittest.main()
+    with cache.tool_environment():
+        unittest.main()

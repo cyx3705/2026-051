@@ -1,3 +1,4 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import {serverEntry,modeDir} from './core-host.mjs';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
@@ -6,10 +7,9 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {readFile,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {build} from 'esbuild';
-import {chromium} from 'playwright';
+import {launchChromium} from '../../../b-code-共享组件/media/host/chromium.mjs';
 
 async function bundleModule(relPath){
  const targetUrl=new URL(relPath,import.meta.url);
@@ -161,7 +161,7 @@ test('MAP-OVERLAY-007 battle export supplies terrain defaults and respects expli
 });
 
 test('MAP-SETTINGS-001 GATE: frontline preferences survive browser and host restarts', {timeout:300000},async t=>{
- const runtime=await mkdtemp(join(tmpdir(),'nomos-settings-restart-'));
+ const runtime=await mkdtemp(join(scratchDirectory(),'nomos-settings-restart-'));
  const socket=createServer();
  socket.listen(0,'127.0.0.1');
  await once(socket,'listening');
@@ -221,7 +221,7 @@ test('MAP-SETTINGS-001 GATE: frontline preferences survive browser and host rest
    terrainFractal:state.terrainFractal};
  });
  await start();
- browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--ignore-gpu-blocklist']});
+ browser=await launchChromium({channel:'chromium',args:['--enable-webgl','--ignore-gpu-blocklist']});
  const page=await openPage(false);
  await page.evaluate(async()=>{
   for(const [key,value] of Object.entries({frontSpeed:1.45,frontLayer:'mobility',combatVisible:true,arrows:true,terrainFractal:false})){
@@ -331,7 +331,7 @@ test('GATE: director and MCP always use frontend viewer settings for frontFieldS
  assert.equal(cmdProps.includes('dynamics'),false,'nomos_attack_city must not override frontend dynamics');
  assert.equal(cmdProps.includes('includeImage'),false,'nomos_attack_city must not accept image flags');
 
- const dir=await mkdtemp(join(tmpdir(),'nomos-gate-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-gate-'));
  const director=new NomosDirector({draftDirectory:dir});
  t.after(async()=>{await director.close();await rm(dir,{recursive:true,force:true});});
 

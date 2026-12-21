@@ -1,3 +1,4 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import {serverEntry,modeDir} from './core-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,10 +6,9 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import {launchChromium} from '../../../b-code-共享组件/media/host/chromium.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
@@ -295,7 +295,7 @@ async function checkActiveBattle(page){
 async function startTestService(t){
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const runtimeDir = await mkdtemp(resolve(tmpdir(), 'nomos-battle-e2e-'));
+  const runtimeDir = await mkdtemp(resolve(scratchDirectory(), 'nomos-battle-e2e-'));
 
   const proc = spawn(process.execPath, [serverEntry], {
     cwd: ROOT,
@@ -423,7 +423,7 @@ test('NomosBattle host e2e: base runtime, battle solvers, engine routes, and MCP
     assert.equal((await fetch(baseUrl + path)).status, 404, path);
   }
 
-  const browser = await chromium.launch({channel:'chromium'});
+  const browser = await launchChromium({channel:'chromium'});
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(100000);

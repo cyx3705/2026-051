@@ -1,3 +1,4 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -5,10 +6,10 @@ import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {glob,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {build} from 'esbuild';
+import {launchChromium} from '../../../b-code-共享组件/media/host/chromium.mjs';
 import {chromium} from 'playwright';
 
 const entry=resolve(import.meta.dirname,'../../../b-code-共享组件/server/video-export.ts');
@@ -35,7 +36,7 @@ test('NOMOS-MAP-ENGINE-002 modes never depend on the retired Core host directory
 
 test('NOMOS-HOST-VIDEO-001 segmented render, intro, outro, validation and resume with the real browser driver',async t=>{
  if(!existsSync(chromium.executablePath()))return t.skip('Chromium not installed');
- const folder=await mkdtemp(join(tmpdir(),'nomos-segments-'));
+ const folder=await mkdtemp(join(scratchDirectory(),'nomos-segments-'));
  let raw=false;
  const server=createServer((_,res)=>{
   res.writeHead(200,{'Content-Type':'text/html'});
@@ -85,7 +86,7 @@ test('NOMOS-HOST-VIDEO-001 segmented render, intro, outro, validation and resume
     async afterVideo(){},
     async launchRenderBrowser(args){
      launches++;
-     const browser=await chromium.launch({headless:true,args});
+     const browser=await launchChromium({headless:true,args});
      return browser;
     },
    };

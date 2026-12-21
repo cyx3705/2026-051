@@ -1,26 +1,24 @@
+import {scratchDirectory,workspaceTestEnvironment} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cp,mkdtemp,readFile,realpath,rm,writeFile,stat} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {basename,join,relative,resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
-import {chromium} from 'playwright';
+import {launchChromium} from '../../b-code-共享组件/media/host/chromium.mjs';
 import {core,root,manifest} from '../install.mjs';
 import {ensureHostHandle} from '../../../2026-052-NomosCore/b-code-图引擎/dist/host-client.js';
 
 // Never mutate a running installation. Build once in a private copy and use
 // snapshot-only requests after edits, so polling cannot force a rebuild.
 test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap',{timeout:210000},async t=>{
- const temp=await mkdtemp(join(tmpdir(),'nomos-workspace-'));
- const cache=process.platform==='win32'&&await stat('F:/').catch(()=>null)?await mkdtemp('F:/nomos-photo-test-'):undefined;
- if(cache)process.env.NOMOS_SELECTION_CACHE=cache;
+ const temp=await mkdtemp(join(scratchDirectory(),'nomos-workspace-'));
+ Object.assign(process.env,workspaceTestEnvironment('photo.selections'));
  const modules=join(temp,'2026-051-NomosModules'),engine=join(temp,'2026-052-NomosCore');
  let host,browser;
  t.after(async()=>{
   await browser?.close();
   await host?.close();
-  if(cache&&/^F:\/nomos-photo-test-[a-zA-Z0-9]+$/.test(cache))await rm(cache,{recursive:true,force:true,maxRetries:8});
   await rm(temp,{recursive:true,force:true,maxRetries:8,retryDelay:250});
  });
  const dataDir=await realpath(process.env.NOMOS_DATA_DIR||join(core,'b-Data'));
@@ -62,7 +60,7 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
  const shared=manifest.moduleRoots.shared;
  const files=Object.values(manifest.moduleRoots).map(dir=>dir+'/module.json');
  const original=await Promise.all(files.map(text));
- browser=await chromium.launch({channel:'chromium'});
+ browser=await launchChromium({channel:'chromium'});
  const page=await browser.newPage({viewport:{width:860,height:600}});
  page.setDefaultTimeout(50000);
  const errors=[];
@@ -251,7 +249,7 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
   const {camera,state}=window.nomosMap.renderer;
   return state.countryPaintMap.ownerAt(camera.x,camera.y,'SMR').startsWith('photo-');
  }));
- if(cache){
+ {
   const cached=photo.locator('[data-photo-saved]');
   await cached.locator('option').filter({hasText:'1 次'}).waitFor({state:'attached'});
   await photo.locator('[data-photo-save]').click();

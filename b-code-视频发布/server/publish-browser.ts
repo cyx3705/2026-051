@@ -1,8 +1,8 @@
+import {scratchDirectory,toolEnvironment} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
 import type {Readable,Writable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -14,11 +14,11 @@ export async function openBrowser(headless:boolean){
   '/usr/bin/chromium','/usr/bin/google-chrome'
  ].find(existsSync);
  if(!exe||!existsSync(exe))throw Error('请用 NOMOS_PUBLISH_BROWSER 指定 Edge 或 Chrome 可执行文件');
- const profile=await mkdtemp(join(tmpdir(),'nomos-publish-'));
+ const profile=await mkdtemp(join(scratchDirectory(),'nomos-publish-'));
  const child=spawn(exe,['--remote-debugging-pipe','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check',
   '--disable-background-networking','--disable-extensions','--disable-sync','--disable-features=msEdgeFirstRunExperience',
   '--window-size=1360,900','--lang=zh-CN',...headless?['--headless=new']:[],'about:blank'],
-  {windowsHide:headless,stdio:['ignore','ignore','ignore','pipe','pipe']});
+  {env:{...process.env,...toolEnvironment()},windowsHide:headless,stdio:['ignore','ignore','ignore','pipe','pipe']});
  const input=child.stdio[3] as Writable,output=child.stdio[4] as Readable;
  let id=0,buffer='',sessionId:string|undefined,closed=false;
  const pending=new Map<number,{resolve:(value:any)=>void;reject:(error:Error)=>void}>();

@@ -1,7 +1,7 @@
 // Manual benchmark. Each navigation uses a fresh context in a shared browser process.
-import {chromium} from 'playwright';
+import {launchChromium} from '../../../b-code-共享组件/media/host/chromium.mjs';
 (async()=>{
- const browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+ const browser=await launchChromium({channel:'chromium',args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
  try{
  const runs=process.argv.slice(2);
  for(const port of runs.length?runs:['8047','8047','8047']){

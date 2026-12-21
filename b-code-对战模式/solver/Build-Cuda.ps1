@@ -42,7 +42,7 @@ cd /d "$stage"
 "$nvcc" -std=c++17 -O3 --default-stream per-thread --fmad=false --prec-div=true --prec-sqrt=true -gencode arch=compute_75,code=compute_75 -gencode arch=compute_89,code=sm_89 -shared -I. -I"$headers/include/node" -I"$PSScriptRoot/include" -Xcompiler /utf-8 "$source" "$headers/x64/node.lib" -o NomosFrontlineCuda.node
 "@
 [IO.File]::WriteAllText($batch, ($command -replace "\r?\n", "`r`n") + "`r`n", [Text.UTF8Encoding]::new($false))
-& cmd.exe /d /c $batch
+& node (Join-Path $core 'b-缓存库/run-compiler.mjs') $batch
 if ($LASTEXITCODE -ne 0) { throw 'CUDA solver build failed' }
 $compiled = Join-Path $stage 'NomosFrontlineCuda.node'
 try {

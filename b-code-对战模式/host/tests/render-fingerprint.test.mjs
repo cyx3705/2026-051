@@ -1,7 +1,7 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,rm,stat,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -15,7 +15,7 @@ async function source(name){
 const {mapDataFingerprint,renderIdentity,renderBundleFiles,hashRenderInput}=await source('render-fingerprint');
 const {allocateExportFolder}=await source('export-folder');
 async function temp(t){
- const dir=await mkdtemp(join(tmpdir(),'nomos-fingerprint-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-fingerprint-'));
  t.after(()=>rm(dir,{force:true,recursive:true}));
  return dir;
 }

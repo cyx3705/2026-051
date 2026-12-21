@@ -1,7 +1,7 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -29,7 +29,7 @@ test('video project selection accepts battle scripts and registered modes and re
 });
 
 test('project and script files resolve nested payloads and large sidecars relative to their source',async t=>{
- const dir=await mkdtemp(join(tmpdir(),'nomos-video-source-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-video-source-'));
  t.after(()=>rm(dir,{force:true,recursive:true}));
  const scripts=join(dir,'scripts');await mkdir(scripts);
  const file=join(scripts,'scene.nomos');
@@ -57,7 +57,7 @@ test('project and script files resolve nested payloads and large sidecars relati
 });
 
 test('staged projects restore their selected payload within the export folder',async t=>{
- const dir=await mkdtemp(join(tmpdir(),'nomos-video-staged-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-video-staged-'));
  t.after(()=>rm(dir,{force:true,recursive:true}));
  const folder='1-test',output=join(dir,folder);
  await mkdir(output);
@@ -74,7 +74,7 @@ test('staged projects restore their selected payload within the export folder',a
 });
 
 test('battle mode stages one shared browser payload for both battle scripts and explicit video projects',async t=>{
- const dir=await mkdtemp(join(tmpdir(),'nomos-video-mode-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-video-mode-'));
  t.after(()=>rm(dir,{force:true,recursive:true}));
  await assert.rejects(selectVideoMode({}).mode.prepare(undefined,null,{}),/须提供对战剧本/);
  const source='battle Austria vs Hungary duration=5 intro=0 fps=24 title=Cup\n@0 situation text=Opening';

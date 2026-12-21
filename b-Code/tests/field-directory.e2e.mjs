@@ -1,16 +1,16 @@
 // NOMOS-MAP-DIRECTORY-001. Run against a temporary host and a clean browser profile.
-import {chromium} from 'playwright'
+import {scratchDirectory} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
+import {launchChromium} from '../../b-code-共享组件/media/host/chromium.mjs';
 import {ensureHostHandle} from '../../../2026-052-NomosCore/b-code-图引擎/dist/host-client.js'
 import {mkdtemp,rm} from 'node:fs/promises'
-import {tmpdir} from 'node:os'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 const root=resolve(import.meta.dirname,'../../../2026-052-NomosCore')
-const runtimeDir=await mkdtemp(resolve(tmpdir(),'nomos-catalog-'))
+const runtimeDir=await mkdtemp(resolve(scratchDirectory(),'nomos-catalog-'))
 let host,browser
 try{
  host=await ensureHostHandle('http://127.0.0.1:0',{root,runtimeDir})
- browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer','--force_high_performance_gpu']})
+ browser=await launchChromium({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer','--force_high_performance_gpu']})
  const page=await browser.newPage({viewport:{width:1280,height:850}})
  const errors=[]
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})

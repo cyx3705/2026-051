@@ -1,4 +1,5 @@
-import {chromium,type Page} from 'playwright';
+import {launchChromium} from './chromium.mjs';
+import type {Page} from 'playwright';
 import {withRenderPage,exportCanvasVideo,warmCanvasEncoder,type PageOptions,type MovieOptions} from '../../server/video-export.js';
 import {EXPORTS,NOMOS_RENDER_URL} from './paths.js';
 
@@ -10,7 +11,7 @@ type FilmOptions=View&Omit<MovieOptions,'origin'|'outputDir'>&{
 
 export function withVideoPage<T>({width,height,path,photoGraphics,appearance}:View,signal:AbortSignal,work:(page:Page)=>Promise<T>){
  return withRenderPage<Page,T>({origin:NOMOS_RENDER_URL,width,height,path,appearance,vulkan:photoGraphics},
-  signal,settings=>chromium.launch(settings),work);
+  signal,settings=>launchChromium(settings),work);
 }
 
 export function encodeVideo(options:FilmOptions,signal:AbortSignal,progress:(fraction:number)=>void){

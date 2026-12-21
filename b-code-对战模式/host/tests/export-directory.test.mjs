@@ -1,7 +1,7 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,rm,utimes,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -16,7 +16,7 @@ const {listExportDirectory,previousExportSettings,readExportPage,readRenderSumma
 const {buildDefaults}=await loadTs('../../video/host/video-description.ts');
 
 test('MCP-005: export directory orders by time, finds named videos and hydrates selected folders',async t=>{
- const root=await mkdtemp(join(tmpdir(),'nomos-export-directory-'));
+ const root=await mkdtemp(join(scratchDirectory(),'nomos-export-directory-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const make=async name=>{const folder=join(root,name);await mkdir(folder);return folder;};
  const cover=await make('03-cover'),earlier=await make('02-earlier'),later=await make('02-later');
@@ -37,7 +37,7 @@ test('MCP-005: export directory orders by time, finds named videos and hydrates 
 });
 
 test('partial exports retain their source duration, clip window and effective output settings',async t=>{
- const root=await mkdtemp(join(tmpdir(),'nomos-render-summary-'));
+ const root=await mkdtemp(join(scratchDirectory(),'nomos-render-summary-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const folder='38-P2',dir=join(root,folder);
  await mkdir(dir);

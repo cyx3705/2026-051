@@ -18,7 +18,7 @@ import time
 
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]/"2026-052-NomosCore/b-code-图引擎/scripts"))
-from nomos_fields import FieldPath, NativeTiles
+from nomos_fields import FieldPath, NativeTiles, cache
 
 from terrain_cuda_runtime import install_windows_cuda
 from terrain_sr_model import (
@@ -513,4 +513,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    with cache.tool_environment():
+        main()

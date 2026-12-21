@@ -1,6 +1,6 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import {randomUUID} from 'node:crypto';
 import {rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {NOMOS_RENDER_URL} from './paths.js';
 
@@ -22,7 +22,7 @@ export async function withHistoryMusic<T>(clipId:unknown,offset:number,signal:Ab
  render:(music?:{file:string;start:number;track:string})=>Promise<T>){
  if(clipId===undefined)return render();
  const {data,track,start,total}=await readMusicClip(clipId,signal);
- const file=join(tmpdir(),'nomos-history-'+randomUUID()+'.audio');
+ const file=join(scratchDirectory(),'nomos-history-'+randomUUID()+'.audio');
  try{
   await writeFile(file,data,{flag:'wx',signal});
   return await render({file,start:(start+offset)%total,track});

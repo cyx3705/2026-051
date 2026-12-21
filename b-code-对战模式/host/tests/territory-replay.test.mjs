@@ -1,8 +1,8 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {build} from 'esbuild';
 
@@ -123,7 +123,7 @@ test('an unavailable county fails the replay atomically',async()=>{
 });
 
 test('MAP-COMBAT-014 restores a verified political prefix and replays only outstanding awards',async t=>{
- const dir=await mkdtemp(join(tmpdir(),'nomos-territory-test-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-territory-test-'));
  t.after(()=>rm(dir,{force:true,recursive:true}));
  const first={id:'t1',time:1,duration:2,country:'A',fromSide:'red',toSide:'neutral',
   settlement:{time:1,topology:'adm-v1',affectedIds:['A','B'],pair:['A','B'],budget:[0,0],spent:[0,0],

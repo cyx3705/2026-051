@@ -1,8 +1,8 @@
+import {scratchDirectory} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fields from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.ts';
 import {glob,mkdir,mkdtemp,readFile,rm,writeFile,readdir} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -732,7 +732,7 @@ test('NOMOS-STUDIO-PHOTO-042 separates overseas footprints while retaining their
 
 test('NOMOS-STUDIO-PHOTO-041 NOMOS-STUDIO-PHOTO-050 packages both covers with each completed video',async()=>{
  const {filmPath,packageFilm}=await loadTs('../../b-code-拍照模式/host/film-package.ts');
- const base=await mkdtemp(join(tmpdir(),'nomos-bundle-'));
+ const base=await mkdtemp(join(scratchDirectory(),'nomos-bundle-'));
  try{
   const library=join(base,'library'),signal=new AbortController().signal;
   const draft={name:'低地/联合国',script:{nativeName:'Demo',lines:{complete:['简介']},markers}};
@@ -1886,7 +1886,7 @@ async function readProductionScript(){
 }
 
 test('MODE-HISTORY-001 stages the westward production timeline and rejects invalid calendar dates',async t=>{
- const dir=await mkdtemp(join(tmpdir(),'nomos-historical-video-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-historical-video-'));
  t.after(()=>rm(dir,{force:true,recursive:true}));
  const {modeId,payload}=await readProductionScript();
  assert.equal(modeId,'historical-map');
@@ -3107,7 +3107,7 @@ test('MODE-HISTORY-012 keeps sourced map events on their dated timeline and in t
   assert.throws(()=>parseHistoricalTimeline({...payload,events:[declaration,{...yorktown,...patch}]}),message);
  }
  assert.equal(parseHistoricalTimeline({...payload,events:undefined}).events,undefined);
- const dir=await mkdtemp(join(tmpdir(),'nomos-historical-events-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-historical-events-'));
  t.after(()=>rm(dir,{force:true,recursive:true}));
  const prepared=await historicalVideoMode.prepare(timeline,null);
  const file=await prepared.stage(dir);
@@ -3603,7 +3603,7 @@ function historyFixture(){
 
 test('MODE-HISTORY-070 discovers a new script and reloads only its directory cues without code registration',async t=>{
  const {listHistoryProjects,openHistoryProject}=await loadTs('../../b-code-历史地图/host/history-projects.ts');
- const root=await mkdtemp(join(tmpdir(),'nomos-scripts-'));
+ const root=await mkdtemp(join(scratchDirectory(),'nomos-scripts-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const dir=join(root,'[正片]样片');
  await mkdir(dir);
@@ -3640,7 +3640,7 @@ test('MODE-HISTORY-070 discovers a new script and reloads only its directory cue
 
 test('MODE-HISTORY-064 registers sibling topics by id and resolves only the requested folder',async t=>{
  const {listHistoryProjects,openHistoryProject}=await loadTs('../../b-code-历史地图/host/history-projects.ts');
- const root=await mkdtemp(join(tmpdir(),'nomos-topics-'));
+ const root=await mkdtemp(join(scratchDirectory(),'nomos-topics-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const fixture=historyFixture();
  async function register(folder,id){

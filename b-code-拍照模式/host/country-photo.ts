@@ -4,7 +4,7 @@ import {mapAppearance} from '../../b-code-共享组件/media/contracts/map-appea
 import {readFile} from '../../../2026-052-NomosCore/b-code-图引擎/server/field-store.js';
 import {dirname, resolve} from 'node:path';
 import {MAX_STILL_RENDER_DIMENSION} from '../../../2026-052-NomosCore/b-code-图引擎/src/render-surface.js';
-import {chromium} from 'playwright';
+import {launchChromium} from '../../b-code-共享组件/media/host/chromium.mjs';
 import {countryZhName} from '../src/country-meta.js';
 import type {StillElevation,Bounds} from '../../b-code-共享组件/media/src/engine-types.js';
 import {DATA} from '../../b-code-共享组件/media/host/paths.js';
@@ -68,7 +68,7 @@ export async function renderCountryPhoto(options:CountryPhotoOptions){
  const args = ['--enable-webgl', '--ignore-gpu-blocklist'];
  if (process.platform === 'win32') args.push('--use-gl=angle', '--use-angle=vulkan');
  signal?.throwIfAborted();
- const browser = await chromium.launch({headless: true, args});
+ const browser = await launchChromium({headless: true, args});
  const abort=()=>{void browser.close().catch(()=>{});};
  signal?.addEventListener('abort',abort,{once:true});
  try {

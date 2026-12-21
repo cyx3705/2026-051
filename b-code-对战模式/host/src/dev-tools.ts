@@ -1,6 +1,6 @@
+import {scratchDirectory} from '../../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import {execFile} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
@@ -38,7 +38,7 @@ function inspect(request:DevRequest):Promise<DevReport>{
 }
 
 async function inspectSource(request:DevRequest):Promise<DevReport>{
- const dir=await mkdtemp(join(tmpdir(),'nomos-module-dev-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-module-dev-'));
  try{
   // The checker never inherits live service addresses, tokens, NODE_OPTIONS or user config.
   const env:NodeJS.ProcessEnv={

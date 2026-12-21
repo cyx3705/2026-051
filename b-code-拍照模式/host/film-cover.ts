@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {launchChromium} from '../../b-code-共享组件/media/host/chromium.mjs';
 import {readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {basename,join,resolve} from 'node:path';
@@ -173,7 +173,7 @@ export async function generateFilmCovers(dir:string,signal:AbortSignal,stem=base
   readFile(join(dir,'参考图','1-国家简介.jpg'),{signal}),
  ]);
  const art=coverArt(JSON.parse(snapshot),JSON.parse(draft).edited,'data:image/jpeg;base64,'+overview.toString('base64'));
- const browser=await chromium.launch({channel:'chromium'});
+ const browser=await launchChromium({channel:'chromium'});
  const close=()=>void browser.close();
  signal.addEventListener('abort',close);
  try{

@@ -1,5 +1,5 @@
 import {build} from 'esbuild'
-import {chromium} from 'playwright'
+import {launchChromium} from '../../b-code-共享组件/media/host/chromium.mjs';
 import {resolve} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,7 +12,7 @@ test('resistance uses the terrain context, widths, relief barrier and traffic si
    export {NomosLineFields} from './line-fields'
    export {combinedGLSL} from '../../b-算子库/11-多尺度算子/fieldRender/ops'
  `,resolveDir:src,loader:'ts'},tsconfig:resolve(src,'../tsconfig.json'),bundle:true,format:'iife',globalName:'lib',write:false})
- const browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer']})
+ const browser=await launchChromium({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer']})
  try{
   const page=await browser.newPage()
   await page.route('http://localhost/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html>'}))

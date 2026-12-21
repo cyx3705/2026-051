@@ -238,4 +238,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.path.insert(0, str(ROOT.parent / '2026-052-NomosCore/b-缓存库'))
+    import nomos_cache as cache
+    with cache.tool_environment():
+        main()

@@ -1,3 +1,4 @@
+import {scratchDirectory} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -15,7 +16,6 @@ test('NOMOS-MODULE-001 modes own independent entries without private servers',as
 });
 
 import {mkdtemp,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -24,7 +24,7 @@ import {historyTools,photoTools} from '../../b-code-共享组件/media/contracts
 test('NOMOS-MODULE-003 Studio declares the same history and photo operations used in the browser',async t=>{
  const {activate}=await import('../../b-code-历史地图/dist/module.js');
  const {activate:activatePhoto}=await import('../../b-code-拍照模式/dist/module.js');
- const dir=await mkdtemp(join(tmpdir(),'nomos-history-tools-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-history-tools-'));
  const life=new AbortController();
  const context={runtimeDir:dir,signal:life.signal,origin:'http://127.0.0.1:1'};
  const history=activate({...context,id:'historical-map'}),photo=activatePhoto({...context,id:'country-photo'});

@@ -1,5 +1,5 @@
 import {build} from 'esbuild'
-import {chromium} from 'playwright'
+import {launchChromium} from '../../b-code-共享组件/media/host/chromium.mjs';
 import {resolve} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -19,7 +19,7 @@ const {outputFiles}=await build({stdin:{contents:`
  export {GlobeCamera} from './globe'
  export {createArcticWater,arcticRegion} from '../../../2026-051-NomosModules/b-code-历史地图/viewer/render-layers'
 `,resolveDir:src,loader:'ts'},tsconfig:resolve(src,'../tsconfig.json'),bundle:true,format:'iife',globalName:'testGPU',write:false})
-const b=await chromium.launch({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer']})
+const b=await launchChromium({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer']})
 try{
  const p=await b.newPage()
  await p.route('http://localhost/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html>'}))

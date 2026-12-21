@@ -1,7 +1,7 @@
+import {scratchDirectory} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -26,7 +26,7 @@ const musicLib=await loadTs('../../b-code-共享曲库/server/music-library.ts')
 const battlePaths=await loadTs('../../b-code-对战模式/host/src/paths.ts');
 
 async function tempDir(t){
- const dir=await mkdtemp(join(tmpdir(),'nomos-video-form-'));
+ const dir=await mkdtemp(join(scratchDirectory(),'nomos-video-form-'));
  t.after(()=>rm(dir,{recursive:true,force:true}));
  return dir;
 }

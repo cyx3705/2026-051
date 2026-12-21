@@ -1,10 +1,10 @@
 // Run after building 052. Exercise its production worker, host, WebGL shaders and installed field packs.
+import {scratchDirectory} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import {build} from 'esbuild'
-import {chromium} from 'playwright'
+import {launchChromium} from '../../b-code-共享组件/media/host/chromium.mjs';
 import {createRequire} from 'node:module'
 import {resolve} from 'node:path'
 import {mkdtemp,rm} from 'node:fs/promises'
-import {tmpdir} from 'node:os'
 import assert from 'node:assert/strict'
 
 const root=resolve(import.meta.dirname,'../../../2026-052-NomosCore')
@@ -12,11 +12,11 @@ const {ensureHostHandle}=createRequire(resolve(root,'package.json'))('@nomos/cor
 const src=resolve(root,'b-code-图引擎/src')
 const bundle=await build({entryPoints:[resolve(src,'gpu.ts')],tsconfig:resolve(src,'../tsconfig.json'),
   bundle:true,format:'iife',globalName:'engine',write:false})
-const runtimeDir=await mkdtemp(resolve(tmpdir(),'nomos-zoom-'))
+const runtimeDir=await mkdtemp(resolve(scratchDirectory(),'nomos-zoom-'))
 let host,browser
 try{
   host=await ensureHostHandle('http://127.0.0.1:0',{root,runtimeDir})
-  browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer','--force_high_performance_gpu']})
+  browser=await launchChromium({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer','--force_high_performance_gpu']})
   const page=await browser.newPage()
   const errors=[],windows=[],tiles=[]
   page.on('pageerror',e=>errors.push(e.message))

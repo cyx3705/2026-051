@@ -1,4 +1,5 @@
-import {chromium,type Page} from 'playwright';
+import {launchChromium} from '../../../b-code-共享组件/media/host/chromium.mjs';
+import type {Page} from 'playwright';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
@@ -116,7 +117,7 @@ export async function generateExportCover(
  const firstFrame=async(page=renderPage):Promise<ExportCoverResult>=>{
   if(!videoPath||!existsSync(videoPath))throw Error('无法生成封面：未找到视频文件或剧本');
   const frame=await extractFirstFrame(videoPath,signal);
-  const browser=page?undefined:await chromium.launch({headless:true});
+  const browser=page?undefined:await launchChromium({headless:true});
   try{
    const target=page??await browser!.newPage();
    const images=await target.evaluate(composeExportCovers,{image:'data:image/jpeg;base64,'+frame.toString('base64'),...typography});
@@ -129,7 +130,7 @@ export async function generateExportCover(
  const browserArgs=process.platform==='win32'
   ?['--use-gl=angle','--use-angle=vulkan','--enable-webgl','--ignore-gpu-blocklist']
   :['--enable-webgl','--ignore-gpu-blocklist'];
- const browser=renderPage?undefined:await chromium.launch({headless:true,args:browserArgs});
+ const browser=renderPage?undefined:await launchChromium({headless:true,args:browserArgs});
  try{
   const page=renderPage??await browser!.newPage({viewport:{width:1920,height:1080},deviceScaleFactor:1});
   if(renderPage)await page.setViewportSize({width:1920,height:1080});

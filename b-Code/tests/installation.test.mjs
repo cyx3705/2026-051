@@ -1,14 +1,14 @@
+import {scratchDirectory} from '../../../2026-052-NomosCore/b-缓存库/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
-import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ensureHostHandle} from '../../../2026-052-NomosCore/b-code-图引擎/dist/host-client.js';
 import {root,manifest} from '../install.mjs';
 
 test('NOMOS-MODULE-006 all seven modules detach and return without restarting Core',{timeout:90000},async t=>{
- const runtimeDir=await mkdtemp(join(tmpdir(),'nomos-install-'));
+ const runtimeDir=await mkdtemp(join(scratchDirectory(),'nomos-install-'));
  const modules=Object.entries(manifest.moduleRoots);
  assert.equal(new Set(modules.map(([,dir])=>dir)).size,7);
  const modes=[];
