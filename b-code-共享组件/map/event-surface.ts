@@ -4,7 +4,7 @@ import type {EventKind} from '../../../2026-052-NomosCore/b-code-图引擎/contr
  * four selectable cartographic text-box styles with crisp serif typography, leader stems,
  * world-space locked sizing with adaptive supersampling & mipmaps, and solar-lit globe projection. */
 import { nomosFont } from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
-import { EARTH_R, NomosGlobeGLSL, NomosGlobeUniforms, type GlobeFrame } from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import { EARTH_R, fieldRender, NomosGlobeUniforms, type GlobeFrame } from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import type { Camera } from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 
 export type EventBoxStyle = 1 | 2 | 3 | 4;
@@ -267,70 +267,9 @@ export function curvePoint(cx: number, baseY: number, k: number, s: number): { x
   };
 }
 
-const PATCH_VS = `#version 300 es
-precision highp float;
-precision highp int;
-layout(location=0) in vec2 aGrid;
-uniform vec2 uPinRel;
-uniform vec2 uPinOffsetM;
-uniform vec2 uStampSizeM;
-uniform vec2 uRotCS;
-uniform vec2 uResolution;
-uniform float uPixel;
-${NomosGlobeGLSL}
-out vec2 vUv;
-out float vFacing;
-void main() {
-  vUv = aGrid;
-  vec2 local = vec2(aGrid.x * uStampSizeM.x - uPinOffsetM.x, uPinOffsetM.y - aGrid.y * uStampSizeM.y);
-  vec2 offset = vec2(local.x * uRotCS.x - local.y * uRotCS.y, local.x * uRotCS.y + local.y * uRotCS.x);
-  vec2 rel = uPinRel + offset;
-  if (uGlobeMode == 0) {
-    vFacing = 1.0;
-    gl_Position = vec4(rel / (uResolution * 0.5 * uPixel), 0.0, 1.0);
-    return;
-  }
-  float dlon = rel.x / GLOBE_R;
-  float c0 = uGlobeOrigin.z, s0 = uGlobeOrigin.w;
-  float t = tanh(rel.y / GLOBE_R);
-  float s = (s0 + t) / (1.0 + s0 * t);
-  float c = c0 / (cosh(rel.y / GLOBE_R) * (1.0 + s0 * t));
-  float dc = -2.0 * sin(dlon * 0.5) * sin(dlon * 0.5);
-  float ds = t * c0 * c0 / (1.0 + s0 * t);
-  float dcLat = -ds * (s + s0) / max(1e-6, c + c0);
-  vec3 pos = vec3(c * sin(dlon), ds * c0 - (dcLat + c * dc) * s0, dcLat * c0 + ds * s0 + c * c0 * dc);
-  vec3 ray = pos - uGlobeCamPos;
-  vFacing = dot(-ray, vec3(pos.xy, 1.0 + pos.z)) / max(length(ray), 1e-9);
-  float z = dot(ray, uGlobeFwd);
-  gl_Position = vec4((dot(ray, uGlobeRight) - z * uGlobeShiftX) / uGlobeFov.x, dot(ray, uGlobeUp) / uGlobeFov.y, 0.0, z);
-}`;
+const PATCH_VS = fieldRender.event.vertex;
 
-const PATCH_FS = `#version 300 es
-precision highp float;
-precision highp int;
-uniform sampler2D uStampTex;
-uniform vec2 uResolution;
-uniform float uAlpha;
-${NomosGlobeGLSL}
-in vec2 vUv;
-in float vFacing;
-out vec4 fragColor;
-void main() {
-  if (vFacing <= 0.0) discard;
-  vec4 tex = texture(uStampTex, vUv);
-  if (tex.a < 0.003) discard;
-  float lit = 1.0;
-  if (uGlobeMode == 1) {
-    GlobeHit g = globeIntersect(gl_FragCoord.xy, uResolution);
-    if (!g.hit) discard;
-    if (uGlobeSolar == 1) {
-      lit = mix(0.64, 1.0, globeSolarDayMask(g)) * clamp(mix(1.0, uGlobeExposure, 0.42), 0.78, 1.24) * uGlobeIrisGain;
-    }
-  }
-  float a = uAlpha * smoothstep(0.0, 0.16, vFacing);
-  if (a < 0.003) discard;
-  fragColor = vec4(tex.rgb * lit, tex.a) * a;
-}`;
+const PATCH_FS = fieldRender.event.fragment;
 
 let measureCtx: { font: string; measureText(s: string): { width: number } } | null = null;
 function getMeasureCtx() {

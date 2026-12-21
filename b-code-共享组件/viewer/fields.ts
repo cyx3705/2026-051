@@ -1,5 +1,5 @@
 import {createHostMap,gridCell,gridSize,renderFields,type FieldTile,type ScalarField,type FieldWindow} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
-import {createFieldAccelerator,prepareWebGLPrograms} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import {fieldRender,createFieldAccelerator,prepareWebGLPrograms} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 
 const el=(id:string)=>document.getElementById(id)!;
 const input=(id:string)=>el(id) as HTMLInputElement;
@@ -15,30 +15,7 @@ async function createDisplay(){
   const gl=canvas.getContext('webgl2',{alpha:false,depth:false,antialias:false,failIfMajorPerformanceCaveat:true});
   if(!gl)throw Error('场预览需要硬件 WebGL2');
   const programs=prepareWebGLPrograms(gl);
-  const program=programs.link(`#version 300 es
-    void main(){
-      vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
-      gl_Position=vec4(p*2.-1.,0.,1.);
-    }`,`#version 300 es
-    precision highp float;
-    uniform highp sampler2D values,coverage;
-    uniform bool slope;
-    out vec4 color;
-    const vec3 palette[5]=vec3[5](vec3(18,43,56),vec3(23,99,106),vec3(64,185,148),vec3(250,230,154),vec3(255,135,74));
-    void main(){
-      ivec2 p=ivec2(gl_FragCoord.xy);
-      p.y=textureSize(values,0).y-1-p.y;
-      vec3 rgb;
-      if(texelFetch(coverage,p,0).r==0.)rgb=vec3(72,77,83);
-      else{
-        float v=max(0.,texelFetch(values,p,0).r);
-        float t=slope?sqrt(v*100./60.):log(1.+v)/log(20001.);
-        float k=floor(clamp(t,0.,1.)*511.+.5)*(4./511.);
-        int i=min(3,int(k));
-        rgb=mix(palette[i],palette[i+1],k-float(i));
-      }
-      color=vec4(rgb/255.,1.);
-    }`);
+  const program=programs.link(fieldRender.preview.vertex,fieldRender.preview.fragment);
   await programs.ready();
   gl.useProgram(program);
   gl.disable(gl.DITHER);

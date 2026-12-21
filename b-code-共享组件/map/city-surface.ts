@@ -1,4 +1,4 @@
-import { NomosGlobeGLSL, NomosGlobeUniforms, type GlobeFrame } from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import { fieldRender, NomosGlobeUniforms, type GlobeFrame } from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import type { Camera } from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import { prepareWebGLPrograms } from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 
@@ -8,73 +8,9 @@ export interface CityStamp {
   alpha: number;
 }
 
-const vertex = `#version 300 es
-precision highp float;
-layout(location=0) in vec4 rect;
-layout(location=1) in vec4 uvRect;
-layout(location=2) in float opacity;
-uniform vec2 resolution;
-uniform float pixel;
-${NomosGlobeGLSL}
-out vec2 uv;
-flat out float alpha;
-out float facing;
-void main(){
-  const vec2 corners[6]=vec2[6](vec2(0,0),vec2(1,0),vec2(0,1),vec2(0,1),vec2(1,0),vec2(1,1));
-  int cell=gl_VertexID/6;
-  vec2 q=(vec2(cell%4,cell/4)+corners[gl_VertexID%6])/vec2(4.,2.);
-  vec2 rel=rect.xy+q*rect.zw;
-  uv=uvRect.xy+q*uvRect.zw;
-  alpha=opacity;
-  facing=1.;
-  if(uGlobeMode==0){
-    gl_Position=vec4(rel/(resolution*.5*pixel),0.,1.);
-    return;
-  }
-  float dlon=rel.x/GLOBE_R;
-  float c0=uGlobeOrigin.z,s0=uGlobeOrigin.w;
-  float t=tanh(rel.y/GLOBE_R);
-  float s=(s0+t)/(1.+s0*t);
-  float c=c0/(cosh(rel.y/GLOBE_R)*(1.+s0*t));
-  float dc=-2.*sin(dlon*.5)*sin(dlon*.5);
-  float ds=t*c0*c0/(1.+s0*t);
-  float dcLat=-ds*(s+s0)/max(1e-6,c+c0);
-  vec3 pos=vec3(c*sin(dlon),ds*c0-(dcLat+c*dc)*s0,dcLat*c0+ds*s0+c*c0*dc);
-  vec3 ray=pos-uGlobeCamPos;
-  facing=dot(-ray,vec3(pos.xy,1.+pos.z))/max(length(ray),1e-9);
-  float z=dot(ray,uGlobeFwd);
-  gl_Position=vec4((dot(ray,uGlobeRight)-z*uGlobeShiftX)/uGlobeFov.x,dot(ray,uGlobeUp)/uGlobeFov.y,0.,z);
-}`;
+const vertex = fieldRender.city.vertex;
 
-const fragment = `#version 300 es
-precision highp float;
-precision highp int;
-uniform sampler2D atlas;
-uniform vec2 resolution;
-${NomosGlobeGLSL}
-in vec2 uv;
-flat in float alpha;
-in float facing;
-out vec4 color;
-void main(){
-  // Average the premultiplied glyph over the projected screen pixel. Limit
-  // offsets to the atlas gutter even at grazing angles near the horizon.
-  vec2 limit=1.0/vec2(textureSize(atlas,0));
-  vec2 dx=.25*dFdx(uv),dy=.25*dFdy(uv);
-  vec2 a0=clamp(dx+dy,-limit,limit),a1=clamp(dx-dy,-limit,limit);
-  if(facing<=0.)discard;
-  vec4 tex=.25*(texture(atlas,uv+a0)+texture(atlas,uv-a0)
-               +texture(atlas,uv+a1)+texture(atlas,uv-a1));
-  if(tex.a<0.004)discard;
-  float cityLit=1.0;
-  if(uGlobeMode==1&&uGlobeSolar==1){
-    GlobeHit g=globeIntersect(gl_FragCoord.xy,resolution);
-    if(!g.hit)discard;
-    cityLit=mix(0.62,1.0,globeSolarDayMask(g))*clamp(mix(1.0,uGlobeExposure,0.45),0.78,1.25)*uGlobeIrisGain;
-  }
-  float a=alpha*smoothstep(0.,.16,facing);
-  color=vec4(min(tex.rgb*cityLit,vec3(tex.a)),tex.a)*a;
-}`;
+const fragment = fieldRender.city.fragment;
 
 interface AtlasEntry { page: number; uv: [number,number,number,number] }
 interface AtlasPage { texture: WebGLTexture; x: number; y: number; rowHeight: number; rows: number[] }

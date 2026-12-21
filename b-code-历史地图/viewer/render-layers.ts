@@ -1,5 +1,5 @@
 import type {MapLayerFlags,MapViewSettings} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
-import {DEG,GlobeCamera,lonLatToMercator,NomosGlobeGLSL,NomosGlobeUniforms,prepareWebGLPrograms,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import {DEG,GlobeCamera,lonLatToMercator,fieldRender,NomosGlobeUniforms,prepareWebGLPrograms,type GlobeFrame} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import type {Camera,FrameConfig,Point} from '../../b-code-共享组件/media/src/engine-types.js';
 import {defaultSunsetAt,sunsetLongitudeForView} from '../../b-code-共享组件/media/src/globe-math.js';
 import {filmSunLongitude} from '../../b-code-拍照模式/contracts/film-lighting.js';
@@ -75,40 +75,7 @@ async function createWaterPass(){
  const gl=canvas.getContext('webgl2',{failIfMajorPerformanceCaveat:true,alpha:true,premultipliedAlpha:true,antialias:false,depth:false});
  if(!gl)throw Error('北极补色需要 WebGL2');
  const programs=prepareWebGLPrograms(gl);
- const program=programs.link(`#version 300 es
- void main(){
-  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
-  gl_Position=vec4(p*2.-1.,0.,1.);
- }`,`#version 300 es
- precision highp float;
- precision highp int;
- ${NomosGlobeGLSL}
- uniform highp sampler2D source;
- uniform ivec2 rim[48];
- uniform int count;
- uniform vec2 origin,screen;
- out vec4 color;
- void main(){
-  ivec2 size=textureSize(source,0);
-  ivec2 cell=ivec2(int(gl_FragCoord.x),size.y-1-int(gl_FragCoord.y));
-  vec4 pixel=texelFetch(source,cell,0);
-  if(pixel.a==0.||any(greaterThan(pixel.rgb,vec3(0.))))discard;
-  vec2 p=origin+vec2(cell)+.5;
-  GlobeHit hit=globeIntersect(vec2(p.x,screen.y-p.y),screen);
-  if(!hit.hit||hit.normalEcef.z<sin(radians(84.4)))discard;
-  vec3 weighted=vec3(0.);
-  float total=0.;
-  for(int i=0;i<count;i++){
-    vec3 sea=texelFetch(source,rim[i],0).rgb;
-    if(all(equal(sea,vec3(0.))))continue;
-    vec2 d=vec2(rim[i]-cell);
-    float w=1./(1.+dot(d,d));
-    weighted+=w*sea;
-    total+=w;
-  }
-  if(total<=0.)discard;
-  color=vec4(weighted/total,1.);
- }`);
+ const program=programs.link(fieldRender.arctic.vertex,fieldRender.arctic.fragment);
  await programs.ready();
  const texture=gl.createTexture();
  gl.bindTexture(gl.TEXTURE_2D,texture);
