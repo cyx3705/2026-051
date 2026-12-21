@@ -64,7 +64,7 @@ try{
  await preview('省份归属点')
  await preview('政权归属场')
  assert.equal(await tile('预览省份归属点').count(),1)
- await preview('控制等级场')
+ await preview('政权分区场')
  await preview('经济场 · 2023 GDP')
  assert.deepEqual(await layers(),before)
  await tile('关闭预览经济场 · 2023 GDP').click()

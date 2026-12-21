@@ -7,7 +7,7 @@ export const CODE=resolve(here,'..');
 export const ROOT=resolve(CODE,basename(CODE)==='media'?'../..':'..');
 export const DATA=resolve(process.env.NOMOS_DATA_DIR||resolve(ROOT,'../2026-052-NomosCore/b-Data'));
 export function historyAssetPath(file:string){
- if(file.startsWith('polity-subdivision'))return resolve(DATA,'控制等级场',file);
+ if(file.startsWith('polity-subdivision'))return resolve(DATA,'政权分区场',file);
  if(file.startsWith('province-history')||file==='history-state-changes.json')return resolve(DATA,'省份归属场',file);
  if(file.startsWith('treaty-history')||['westward-parcels.json','westward-disputes.json','north-america-history.json'].includes(file))
   return resolve(DATA,'事件场',file);

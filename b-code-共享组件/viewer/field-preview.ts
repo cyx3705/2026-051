@@ -1,3 +1,4 @@
+import {polityPartitionStyle} from '../map/polity-style.js';
 import {fieldRender,globeVectorView,NomosGlobeUniforms,prepareWebGLPrograms,apiFetch,compilePolityField,type FieldSource,claimed,controlled,admitted}
  from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 import {fieldDay,layerGrid,type GridDescriptor,type GridWindow}
@@ -68,13 +69,13 @@ export function createFieldPreview(map:NomosMap,life:AbortSignal,fail:(error:Err
    }else if(!geometry){
     const response=await apiFetch('/api/map/all/polity-subdivision',{signal});
     if(!response.ok)throw Error('读取时序分区失败 '+response.status);
-    const sources:(FieldSource&{first?:string;until?:string;palette?:Parameters<typeof compilePolityField>[1]})[]=
+    const sources:(FieldSource&{first?:string;until?:string})[]=
      response.status===204?[]:await response.json();
     signal.throwIfAborted();
-    const partitions=sources.map(source=>({source,paint:compilePolityField(source,source.palette??{claimed,controlled,admitted})}));
+    const partitions=sources.map(source=>({source,paint:compilePolityField(source,polityPartitionStyle(source.owner)?.palette??{claimed,controlled,admitted})}));
     geometry=day=>partitions.flatMap(({source,paint})=>{
      if(source.first&&day<source.first||source.until&&day>=source.until)return [];
-     return [paint.at(!source.first&&!source.until&&!source.palette&&day>'2000-01-01'?'2000-01-01':day)];
+     return [paint.at(!source.first&&!source.until&&day>'2000-01-01'?'2000-01-01':day)];
     });
    }
    signal.throwIfAborted();

@@ -5,10 +5,6 @@ export const claimed={rgb:[145,210,255],alpha:.99} as const;
 export const admitted={rgb:[8,36,161],alpha:1} as const;
 export const controlled={rgb:[0,137,246],alpha:.98} as const;
 
-export function legacyPigment(name:string|undefined,hasStart:boolean){
- return name==='claimed'?claimed:name==='controlled'?controlled:name==='admitted'||hasStart?admitted:claimed;
-}
-
 export const controlLegend=([claimed,controlled,admitted] as const).map(({rgb},i)=>
  ['rgb('+rgb.join(',')+')',['宣称领土','谈判实控','建州领土'][i]] as const);
 
@@ -24,3 +20,45 @@ export const landStyle={
   return colors[kind]??'#6b452b';
  },
 } as const;
+
+// Historical partitions carry dated classifications. Appearance belongs to the shared theme.
+const britishRed={rgb:[208,20,70],alpha:1} as const;
+const britishColonies={
+ palette:{claimed:britishRed,controlled:britishRed,settled:{rgb:[255,178,18],alpha:1}},
+ legend:{claimed:'英方主张',controlled:'英方实际控制',settled:'英方定居区'},
+} as const;
+const partitionStyles = {
+ 'British North America':{
+  palette:{interior:{rgb:[229,199,178],alpha:0.93},colony:{rgb:[192,77,98],alpha:0.98}},
+  legend:{interior:'其余英属北美底图范围',colony:'东部殖民地（概略）'},
+ },
+ 'Canada':{
+  palette:{territory:{rgb:[255,192,164],alpha:0.97},numbered:{rgb:[255,102,45],alpha:1},province:{rgb:[174,8,52],alpha:1}},
+  legend:{territory:'联邦辖地',numbered:'编号条约覆盖辖地',province:'已建省'},
+ },
+ 'English Colonial Empire':britishColonies,
+ 'Spanish Empire':{
+  palette:{claimed:{rgb:[253,225,134],alpha:0.73},controlled:{rgb:[211,104,17],alpha:1},settled:{rgb:[145,27,14],alpha:1}},
+  legend:{claimed:'西班牙主张',controlled:'西班牙实际控制',settled:'西班牙定居区'},
+ },
+ 'First French colonial empire':{
+  palette:{claimed:{rgb:[89,201,248],alpha:0.73},controlled:{rgb:[27,36,246],alpha:1},settled:{rgb:[255,108,0],alpha:1}},
+  legend:{claimed:'法国主张',controlled:'法国实际控制',settled:'法国定居区'},
+ },
+ 'British Colonial Empire':britishColonies,
+ 'New France':{
+  palette:{claimed:{rgb:[89,201,248],alpha:0.72},controlled:{rgb:[27,36,246],alpha:1},settled:{rgb:[255,108,0],alpha:1}},
+  legend:{claimed:'法国主张',controlled:'实际控制',settled:'定居区'},
+ },
+ 'New Netherland':{
+  palette:{claimed:{rgb:[107,222,180],alpha:0.73},controlled:{rgb:[7,125,116],alpha:1},settled:{rgb:[255,155,12],alpha:1}},
+  legend:{claimed:'荷兰主张',controlled:'荷兰实际控制',settled:'荷兰定居区'},
+ },
+ 'New Sweden':{
+  palette:{claimed:{rgb:[202,176,243],alpha:0.73},controlled:{rgb:[99,48,184],alpha:1},settled:{rgb:[255,186,40],alpha:1}},
+  legend:{claimed:'瑞典主张',controlled:'瑞典实际控制',settled:'瑞典定居区'},
+ },
+} as const;
+export function polityPartitionStyle(owner:string){
+ return Object.hasOwn(partitionStyles,owner)?partitionStyles[owner as keyof typeof partitionStyles]:undefined;
+}

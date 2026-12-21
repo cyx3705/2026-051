@@ -2762,7 +2762,7 @@ test('MODE-HISTORY-037 fades one slot gradually while keeping its frame and the 
 test('MODE-HISTORY-026/040 keeps secession light across the change of owner and other pulses inside the host field',async()=>{
  const {readWestwardProject}=await loadTs('../../b-code-历史地图/host/video-mode.ts');
  const {journeyAt,journeyTime}=await loadTs('../../b-code-历史地图/contracts/journey.ts');
- const {compileControlField,resolvePolityFlash}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/control-field.ts');
+ const {compilePolityField,resolvePolityFlash,claimed}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/polity-partitions.ts');
  const {compileFlashes,createDepartureEffect}=await loadTs('../../b-code-历史地图/viewer/history-changes.ts');
  const {historyAssetPath}=await loadTs('../../b-code-共享组件/media/host/paths.ts');
  const read=async name=>JSON.parse(await fields.readFile(historyAssetPath(name+'.json'),'utf8'));
@@ -2772,7 +2772,10 @@ test('MODE-HISTORY-026/040 keeps secession light across the change of owner and 
  assert.equal(parcels.events.length,420);
  assert.equal(parcels.events.filter(e=>e.date==='1795-08-03').length,17);
  assert.ok(parcels.events.some(e=>e.id==='westward-land-r598'&&e.description.includes('黑山')));
- const field=compileControlField(polity.owner,polity);
+ // Flashes consume the full transfer list independently of the visible plan.
+ const transfer=polity.spans.find(s=>s.id);
+ const {at:field}=compilePolityField({...polity,inks:['claimed'],
+  plan:[[Date.parse(transfer.start)/86400000,transfer.first,transfer.count,0]]},{claimed});
  const {westwardChanges}=await loadTs('../../b-code-历史地图/viewer/north-america.ts');
  const changes=westwardChanges(periods,states);
  const flash=compileFlashes(field(t.startDate),changes);
@@ -2904,15 +2907,19 @@ test('MODE-HISTORY-014 separates dated cessions, reservations, unratified entrie
 
 test('MODE-HISTORY-015 MODE-HISTORY-016 applies the transfer date before state shading and reverses when scrubbing backwards',async()=>{
  const {createLandLayer}=await loadTs('../../b-code-历史地图/viewer/north-america.ts');
- const {compileControlField}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/control-field.ts');
- const compilePolity=source=>compileControlField(payload.regionCountry,source);
+ const {compilePolityField,admitted,claimed}=await loadTs('../../../2026-052-NomosCore/b-code-图引擎/src/polity-partitions.ts');
+ const compilePolity=source=>compilePolityField(source,{admitted,claimed}).at;
  const {payload}=parseHistoricalProject(JSON.parse(await readFile(new URL('../../z-视频/[正片]昭昭天命/project.json',import.meta.url),'utf8')));
  const spans=[
   {code:'ga',start:'1788-01-02',until:'1901-01-01'},
   {code:'oh',start:'1803-03-01',until:'1901-01-01'},
   {id:'R7',until:'1790-08-07'},{id:'R11',until:'1795-08-03'},{id:'R598',until:'1877-02-28'},
  ].map((s,i)=>({...s,first:i*3,count:3}));
- const polity={origin:[0,0],spans,vertices:Buffer.alloc(spans.length*24).toString('base64')};
+ const day=date=>Date.parse(date)/86400000;
+ const polity={owner:payload.regionCountry,origin:[0,0],spans,vertices:Buffer.alloc(spans.length*24).toString('base64'),
+  inks:['admitted','claimed'],plan:[
+   [day('1776-07-04'),6,9,1],[day('1788-01-02'),0,3,0,6,9,1],[day('1790-08-07'),0,3,0,9,6,1],
+   [day('1795-08-03'),0,3,0,12,3,1],[day('1803-03-01'),0,6,0,12,3,1],[day('1877-02-28'),0,6,0]]};
  const field=compilePolity(polity);
  function status(day){
   return field(day).spans.map(({first,count})=>[first,count]);
@@ -2928,7 +2935,7 @@ test('MODE-HISTORY-015 MODE-HISTORY-016 applies the transfer date before state s
  const layer=createLandLayer({version:4,features:[{id:'R11',kind:'us',events:[{date:'1795-08-03',kind:'cession'}]}]});
  // No canvas, country readback or projection should be needed during playback.
  for(const view of ['changes','cessions'])layer.draw(null,null,1920,1080,'1803-03-01',view);
- assert.throws(()=>compilePolity({...polity,vertices:''}),/分区数据不完整/);
+ assert.throws(()=>compilePolity({...polity,vertices:''})('1803-03-01'),/分区数据不完整/);
 });
 
 test('MODE-HISTORY-028 keeps host fields, colours and labels intact outside a timed flash',async()=>{
