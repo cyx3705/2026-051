@@ -73,7 +73,9 @@
     ]
   },
   "documents": {
-    "fictionalCountryBrief": ".agents/skills/nomos-country-brief/SKILL.md",
+    "historyVideo": ".agents/skills/nomos-history-video/SKILL.md",
+    "countryVideo": ".agents/skills/nomos-country-video/SKILL.md",
+    "battleVideo": ".agents/skills/nomos-battle-video/SKILL.md",
     "conventions": "b-Office/现行约定.md"
   },
   "commands": {

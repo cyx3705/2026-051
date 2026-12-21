@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nomos 历史正片"
+  short_description: "编排历史地图专题与事件右栏，预览镜头并按需导出切片或整片"
+  default_prompt: "请用 $nomos-history-video 预览《昭昭天命》正文第 20 秒，核对事件、日期和镜头，先不导出。"

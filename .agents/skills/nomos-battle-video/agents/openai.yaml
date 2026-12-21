@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nomos 架空对战"
+  short_description: "根据战局回执逐轮导演架空对战，处理战报、停战划界和成片导出"
+  default_prompt: "请用 $nomos-battle-video 查看当前架空战局，只推演一轮，汇报城市控制变化后停下。"

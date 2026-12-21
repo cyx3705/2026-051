@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nomos 国家视频与国情底稿"
+  short_description: "根据疆界与设定撰写国情底稿，或按选区逐轮制片、配乐和导出"
+  default_prompt: "请用 $nomos-country-video 根据我给的疆界和历史设定写一篇可用作 setting 的国情底稿，区分既定背景与推演，先不制片。"

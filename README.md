@@ -12,6 +12,16 @@
 | `b-code-拍照模式` | `country-photo` | 选区、全境制图、单国视频 |
 | `b-code-对战模式` | `battle` | 对战工具、地图编辑、导播、仲裁和专用求解器 |
 
+## 视频制作技能
+
+| 项目技能 | 示例请求 |
+|---|---|
+| [`$nomos-history-video`](.agents/skills/nomos-history-video/SKILL.md) | 预览《昭昭天命》的格林维尔条约事件，只导出 15 秒切片。 |
+| [`$nomos-country-video`](.agents/skills/nomos-country-video/SKILL.md) | 继续现有会话，只调整城市轮的标注，保留正文和底稿。 |
+| [`$nomos-battle-video`](.agents/skills/nomos-battle-video/SKILL.md) | 读取当前战局，推演一轮后汇报变化，暂不签署和约。 |
+
+各视频技能包含续做、导出和交付检查。国家视频技能也支持[单独撰写国情底稿](.agents/skills/nomos-country-video/SKILL.md#国情底稿)。
+
 ## 安装和运行
 
 在同级目录准备 Core 和数据。使用 Node.js 24，在 Core 安装依赖并构建原生内核，在本仓执行 `npm ci` 和 `npm run build`。构建脚本读取 `project.manifest.json`，安装共享组件绑定，编译各模块及宿主，并更新本机清单。启动 `npm --prefix ../2026-052-NomosCore start`。安装清单只能引用可信本地代码。
@@ -20,7 +30,7 @@
 
 首次安装后，保存七个模块的 `module.json`、组件注册表、工作台、控制面板及入口依赖时，052 宿主自动编译并切换。模块只提供源码、声明和首次安装的构建参数。在 051 运行 `npm run test:hot` 可在隔离副本中验证。修改安装绑定、构建参数、原生求解器或新增一级模块时执行 `npm run build`。使用 CPU 后端时设置 `NOMOS_FRONT_SOLVER=cpu`。GPU 构建依赖 CUDA、MSVC 和匹配的 Node 开发头文件。仲裁依赖 Python 与 Shapely。对战脚本与视频目录为 `z-视频`。
 
-打开 [美国西进](http://127.0.0.1:8047/?mode=historical-map&history=westward-expansion) 或 [拍照模式](http://127.0.0.1:8047/?mode=country-photo)。历史地图和单国介绍复用共享组件的视频导出管线，需要 Playwright 的 Chromium 以及 PATH 中的 FFmpeg 和 FFprobe，输出至 `b-Code/exports`。
+打开 [美国西进](http://127.0.0.1:8047/?mode=historical-map&history=westward-expansion) 或 [拍照模式](http://127.0.0.1:8047/?mode=country-photo)。历史地图和单国介绍复用共享组件的视频导出管线，需要 Playwright 的 Chromium 以及 PATH 中的 FFmpeg 和 FFprobe。登记专题整片与单国视频写入 `z-视频`，历史切片和直接传 `project` 的导出写入 `b-Code/exports`。
 
 历史地图模式在 Core 主图上提供项目面板、时间轴和导出。预览和导出共用宿主的政权配色、行政标注、各场开关与混合系数。保存模式源码后 Core 自动编译并热更新。历史地图与拍照独立加载，仅共享导出互斥状态。
 打开[模块工具](http://127.0.0.1:8047/?panel=tools)，选择「历史地图模式」。从 `nomos_list_history_projects` 取得专题编号，例如 `westward-expansion`。用 `nomos_history_preview` 和 `{"id":"westward-expansion","time":20}` 查询正文第 20 秒并打开返回的预览地址。`nomos_history_events` 可按专题、日期和关键词查事件，`nomos_history_land` 查地块证据，`nomos_history_sidebar` 查阅或校验右栏稿。
@@ -92,9 +102,9 @@
 
 ## 为架空国家准备国情底稿
 
-在本项目中用 [`$nomos-country-brief`](.agents/skills/nomos-country-brief/SKILL.md) 将疆界、历史假设和已有设定写成一篇可独立阅读的国家介绍。可以直接说「用 $nomos-country-brief 写低地联合国的国情底稿。三国从关税同盟走向联邦，首都在布鲁塞尔，只纳入欧洲部分。讲清地方为什么同意联合，以及居民生活怎样改变。」
+用 [`$nomos-country-video`](.agents/skills/nomos-country-video/SKILL.md#国情底稿) 将疆界、历史假设和已有设定写成一篇可独立阅读的国家介绍。可以直接说「用 $nomos-country-video 只写低地联合国的国情底稿。三国从关税同盟走向联邦，首都在布鲁塞尔，只纳入欧洲部分。讲清地方为什么同意联合，以及居民生活怎样改变。」
 
-底稿可单独修订。需要制片时，把正文作为下方 `start` 的 `setting`，与对应的 `selection` 一起传入。正文含换行、空白和标点最多 4000 个 Unicode 码点。技能本身不启动视频任务。可查看[低地联合国示例](.agents/skills/nomos-country-brief/references/lowlands.md)。
+只写或修订底稿时不启动视频任务。需要制片时，把正文作为下方 `start` 的 `setting`，与对应的 `selection` 一起传入。正文含换行、空白和标点最多 4000 个 Unicode 码点。可查看[低地联合国示例](.agents/skills/nomos-country-video/references/lowlands.md)。
 
 ## 用 MCP 制作国家视频
 
@@ -141,7 +151,7 @@
 
    `cityLabels` 是境内标注样本。改界后 `economyShares` 按来源国给出最终选区的经济场积分占比。缺少同口径地区 GDP 时，用核实的同年同币种各来源国 GDP 乘对应占比再求和，标为估算。仅权重由服务计算，统计数由客户端 AI 核实与换算。人口须另行核算。
 4. 十轮完成后，按返回的 `durationSec` 选择合适曲长。单次试听最多 60 秒，调用 `nomos_music`，先 `{"action":"list","country":"ITA"}`，再 `{"action":"listen","track":"返回的 relPath","startSec":0,"durationSec":60}`，听过再选择。回到 `nomos_country_video` 调 `select_music`，传 `session`、`clipId`。
-5. 调 `export` 并轮询 `status`，两步都传 `session`。完成后返回本地文件路径和下载路径，以及已有封面的 `coverPath`、`coverPath4x3`。拍照模式按可用处理器和内存启用一至三路渲染，首次准备时进度可能暂时为零。各路通过临时本机回环连接按帧号交给同一个编码器。准备和编码期间可 `cancel`。工作草稿在 `b-Code/exports/film-drafts`。每次成功导出会在 `z-视频/<国名>-<日期>-<时间>-<编号>/` 保存一部 MP4、两张封面、文案、配乐、十张参考图、草稿、`scene.json` 和供 B 站投稿面板直接预填的 `video-info.json`（历史地图导出同步生成同名 `.video-info.json`）。旧版成片仍支持按原链接下载。
+5. 调 `export` 并轮询 `status`，两步都传 `session`。完成后返回本地文件路径和下载路径，以及已有封面的 `coverPath`、`coverPath4x3`。拍照模式按可用处理器和内存启用一至三路渲染，首次准备时进度可能暂时为零。各路通过临时本机回环连接按帧号交给同一个编码器。准备和编码期间可 `cancel`。工作草稿在 `b-Code/exports/film-drafts`。成功导出后在 `z-视频/N/` 保存一部 MP4、两张封面、文案、配乐、十张参考图、草稿、`scene.json` 和 `video-info.json`。N 为含 `[架空国家]` 前缀的完整片名，同名重导会替换旧目录。旧版成片仍支持按原链接下载。
 
 ### 改界后的首都与国旗
 
@@ -168,11 +178,11 @@ npm run render:cover -- --folder "z-视频/[正片]昭昭天命"
 
 三种类型使用固定半角前缀作为名称的一部分：`[架空对战]`、`[架空国家]`、`[正片]`。封面画面与简介正文展示去掉前缀后的名称。统一表单 v1 包含 `schemaVersion: 1`、`kind`、`title`、`description`、`tags`、`partition`、`declaration`（不存路径或平台高风险字段）。
 
-三种模式同名重导均覆盖旧目录（包括对战视频，不再追加 ` (2)`）。历史事件切片及未注册工程导出仍写往 `b-Code/exports/historical-map-<时间>.mp4` 及 `.video-info.json`，不进入发布对齐目录。旧 `z-视频` 目录不迁移，发布面板将其标为不合规并列出原因，且锁定合规视频的标题和封面。
+同名重导会覆盖原有成片。登记的历史专题在原目录更新视频、封面和表单，保留剧本和素材。对战不再追加 ` (2)`。历史事件切片及直接传 `project` 的导出仍写往 `b-Code/exports/historical-map-<时间>.mp4` 及 `.video-info.json`，不进入发布对齐目录。旧 `z-视频` 目录不迁移，发布面板将其标为不合规并列出原因，且锁定合规视频的标题和封面。
 
 ### 单国视频封面
 
-拍照模块用国家简介的全境参考图、选区轮廓、国名与放大国旗分别独立渲染 `cover.jpg`（16:9，1920 × 1080）和 `cover-4x3.jpg`（4:3，1440 × 1080），两种比例各自满幅构图不留黑边。无需启动 Battle。
+拍照模块用国家简介的全境参考图、选区轮廓、国名与放大国旗分别独立渲染 `N.jpg`（16:9，1920 × 1080）和 `N-4x3.jpg`（4:3，1440 × 1080），两种比例各自满幅构图不留黑边。无需启动 Battle。
 
 在项目根目录构建后，可用下方命令为已有成片补做封面。指定目录须含 `scene.json`、`draft.json` 和 `参考图/1-国家简介.jpg`。重跑会替换两张同名封面，保留视频和其他资料。
 
