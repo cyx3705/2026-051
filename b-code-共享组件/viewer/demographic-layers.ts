@@ -42,8 +42,19 @@ export function attachDemographicLayers(map:NomosMap,signal?:AbortSignal){
     await loadUs();
     if(move!==version||!state.ethnicityOverlay)return;
    }
-   const tract=query&&tracts?.at(lon,lat);
-   const hits=distributionAt(data.regions,lon,lat);
+   let tract:Awaited<ReturnType<UsTracts['at']>>,hits:Settlement[];
+   try{
+    tract=query?await tracts?.at(lon,lat):undefined;
+    if(move!==version||signal?.aborted||!state.ethnicityOverlay)return;
+    hits=tract?[]:await distributionAt(data.regions,lon,lat);
+   }catch{
+    if(move===version&&!signal?.aborted){
+     tip.textContent='CUDA 区域查询暂不可用';
+     tip.hidden=false;
+    }
+    return;
+   }
+   if(move!==version||signal?.aborted||!state.ethnicityOverlay)return;
    if(tract&&us){
     const total=tract.counts.reduce((s,v)=>s+v,0);
     const groups=tract.counts.map((n,i)=>({n,name:us.groups[i]})).filter(g=>g.n).sort((a,b)=>b.n-a.n);

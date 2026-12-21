@@ -1,5 +1,5 @@
-import {createHostMap,gridCell,gridSize,renderFields,type FieldTile,type ScalarField,type FieldWindow} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
-import {fieldRender,createFieldAccelerator,prepareWebGLPrograms} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
+import {createHostMap,gridCell,gridSize,renderFields,type FieldTile} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/index.js';
+import {fieldRender,prepareWebGLPrograms} from '../../../2026-052-NomosCore/b-code-图引擎/src/component-api.js';
 
 const el=(id:string)=>document.getElementById(id)!;
 const input=(id:string)=>el(id) as HTMLInputElement;
@@ -9,7 +9,6 @@ const {width,height}=canvas;
 const places=[[139.74,35.56],[121.28,31.25],[13.405,52.52],[11.52,47.55],[113.58,22.71]];
 const map=createHostMap(location.origin);
 const F=map.fields, slope=F.ops.slope(F.height);
-const gpu=createFieldAccelerator();
 // Display the numeric query result without constructing an RGBA image on the CPU.
 async function createDisplay(){
   const gl=canvas.getContext('webgl2',{alpha:false,depth:false,antialias:false,failIfMajorPerformanceCaveat:true});
@@ -43,8 +42,6 @@ async function createDisplay(){
 }
 let display:Awaited<ReturnType<typeof createDisplay>>|undefined;
 let mode=0, tiles:FieldTile[]|undefined, pointer=[width/2,height/2], active:AbortController|undefined;
-const verify=el('verify') as HTMLButtonElement;
-let current:{result:ScalarField,window:FieldWindow}|undefined;
 let kmFraction=0;
 new ResizeObserver(()=>{el('bar').style.width=(kmFraction*canvas.clientWidth)+'px';}).observe(canvas);
 const unit=()=>['加权值','人/km²','%'][mode];
@@ -76,7 +73,6 @@ function params(){
 async function update(){
   active?.abort();
   const {signal}=active=new AbortController();
-  verify.hidden=true;
   el('error').textContent='';
   const {sigma,weight}=params(), level=Number(input('level').value);
   const [lon,lat]=places[place.selectedIndex], centre=gridCell(lon,lat,level);
@@ -84,13 +80,13 @@ async function update(){
   const dy=6371.0088*gridSize(level).degrees*Math.PI/180, dx=dy*Math.cos(lat*Math.PI/180);
   el('msg').className='';
   el('msg').textContent='正在计算…';
-  const before=performance.now(),passes=gpu?.passes??0;
+  const before=performance.now();
   try{
     display??=await createDisplay();
     signal.throwIfAborted();
-    const pop=sigma?F.populationDensity.gaussianBlur(sigma*1000):F.populationDensity;
-    const result=pop.divide(slope.multiply(weight).add(1));
-    const next=await renderFields([result,F.populationDensity,slope],{level,x,y,width,height,signal,accelerator:gpu});
+    const pop=sigma?F.ops.blur(F.populationDensity,sigma*1000):F.populationDensity;
+    const result=F.ops.div(pop,F.ops.add(F.ops.mul(slope,weight),1));
+    const next=await renderFields([result,F.populationDensity,slope],{level,x,y,width,height,signal});
     signal.throwIfAborted();
     tiles=next;
     const km=dx*width>180?50:dx*width>85?20:10;
@@ -100,10 +96,7 @@ async function update(){
     kmFraction=km/(width*dx);
     el('bar').style.width=(kmFraction*canvas.clientWidth)+'px';
     el('precision').textContent='中心格距约 '+Math.round(dx*1000)+' × '+Math.round(dy*1000)+' 米。高程细分采用双线性插值。';
-    el('backend').textContent=(gpu && gpu.passes>passes?'WebGL2 平滑 · Float32':'CPU 求值 · Float64')+' · GPU 着色';
-    current={result,window:{level,x,y,width,height,signal}};
-    verify.hidden=!gpu || gpu.passes===passes;
-    verify.disabled=false;
+    el('backend').textContent='CUDA 求值 · Float64 · WebGL2 着色';
     el('msg').textContent=place.selectedOptions[0].text+'　'+width+' × '+height+'　'+Math.round(performance.now()-before)+' ms';
     draw();
   }catch(error){
@@ -112,25 +105,6 @@ async function update(){
     el('msg').textContent=String(error);
   }
 }
-verify.onclick=async()=>{
-  if(!current || !tiles)return;
-  const {result,window}=current, tile=tiles[0];
-  verify.disabled=true;
-  try{
-    const cpu=await result.render(window);
-    let worst=0, peak=0, missing=0;
-    for(let i=0;i<cpu.values.length;i++){
-      if(cpu.coverage[i]!==tile.coverage[i])missing++;
-      else if(cpu.coverage[i]){
-        worst=Math.max(worst,Math.abs(cpu.values[i]-tile.values[i]));
-        peak=Math.max(peak,Math.abs(cpu.values[i]));
-      }
-    }
-    el('error').textContent='最大绝对误差 '+worst.toPrecision(3)+'，占峰值的 '+
-      (peak?worst/peak:0).toExponential(2)+'。覆盖标记差异 '+missing+' 格。';
-  }catch(e){if(!window.signal?.aborted)el('error').textContent=String(e);}
-  finally{verify.disabled=false;}
-};
 document.querySelectorAll('nav button').forEach((btn,i,buttons)=>btn.addEventListener('click',()=>{
   mode=i;
   buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));

@@ -10,7 +10,7 @@ test('resistance uses the terrain context, widths, relief barrier and traffic si
    export {NomosGPU} from './gpu'
    export {NOMOS_GPU_VS} from './gpu-shader'
    export {NomosLineFields} from './line-fields'
-   export {combinedGLSL} from '../../b-算子库/src/combined_webgl'
+   export {combinedGLSL} from '../../b-算子库/11-多尺度算子/fieldRender/ops'
  `,resolveDir:src,loader:'ts'},tsconfig:resolve(src,'../tsconfig.json'),bundle:true,format:'iife',globalName:'lib',write:false})
  const browser=await chromium.launch({channel:'chromium',args:['--enable-webgl','--disable-software-rasterizer']})
  try{
