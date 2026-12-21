@@ -3,7 +3,7 @@ import {computeAdaptiveSurgeKm,computeGeographicDistanceMetres,geographicLatitud
 import type {CudaSubsteps,SubstepResult} from './frontline-cuda.js';
 import {CITY_ATTACK_ARROW_FADE,CITY_ATTACK_ARROW_HOLD,type CityAttackArrow,type CityAttackBranchProgress,type CityAttackHold,type CityAttackPath,type GridModel,type GridSnapshot,type Drive,type SnapshotDrive} from '../contracts/battle-types.js';
 import {createCityAttackPlanner} from './city-attack-layout.js';
-import {protectedPocketComponents} from './pocket-geography.js';
+import {exposedPocketCells,protectedPocketComponents} from './pocket-geography.js';
 import {analyzeFrontlineComponents,propagateFrontlineComponents} from './front-components.js';
 /* Authoritative grid solver. Rendering is a pure read-only transform. */
 
@@ -692,21 +692,29 @@ class FrontModel{
   const ac=this.activeCount,active=this.active,p=this.phi,dom=this.domain,sea=this.sea,w=this.w,h=this.h,cidArr=this.compId,q=this.bfsQueue,cm=this.cityMask,age=this.pocketAge;
   const b0=m.bounds[0],b3=m.bounds[3],metric=m.metric,sx=this.dx*metric,sy=this.dy*metric;
   const stamp=this.perimStamp,cells=this.bfsCells,perim=this.perimCells;
+  const cuts=exposedPocketCells(m,p,this.affected,active,this.bandK,this.bandCount,cidArr,q,cells);
+  if(cuts){
+   for(let k=0;k<cuts;k++){
+    const i=cells[k];
+    p[i]=(p[i]<0 ? .5 : -.5)*this.cell;
+    this.changed[i]=this.time;this.affected[i]=1;age[i]=0;
+   }
+   this.extend();this.rebuildBand();
+  }
   cidArr.fill(-1);
   stamp.fill(0);
   const compNeg:boolean[]=[],compEnemy:boolean[]=[],compEnemyLand:boolean[]=[],compCity:boolean[]=[],compSize:number[]=[],compLandCount:number[]=[];
   const compPStart:number[]=[],compPEnd:number[]=[],compCx:number[]=[],compCy:number[]=[],compRadM:number[]=[];
-  let maxNegLand=0,maxNegSize=0,maxNegId=-1,maxPosLand=0,maxPosSize=0,maxPosId=-1,cellCursor=0,perimCursor=0,totalLandCells=0;
+  let maxNegLand=0,maxNegSize=0,maxNegId=-1,maxPosLand=0,maxPosSize=0,maxPosId=-1,perimCursor=0,totalLandCells=0;
   for(let k=0;k<ac;k++){
    const root=active[k];if(cidArr[root]>=0)continue;
    const cid=compNeg.length,isNeg=p[root]<0,sMark=cid+1;
    let qh=0,qt=0,touchesEnemy=false,touchesEnemyLand=false,hasCity=false,landCount=0,sumX=0,sumY=0;
    let minGx=w,maxGx=0,minGy=h,maxGy=0,deepAbs=-1,deepX=0,deepY=0;
-   const cStart=cellCursor,pStart=perimCursor;
+   const pStart=perimCursor;
    cidArr[root]=cid;q[qt++]=root;
    while(qh<qt){
     const cur=q[qh++],gx=cur%w,gy=(cur-gx)/w,curIsSea=Boolean(sea?.[cur]);
-    cells[cellCursor++]=cur;
     if(!curIsSea)landCount++;
     const wx=b0+gx*sx,wy=b3-gy*sy,av=Math.abs(p[cur]);
     sumX+=wx;sumY+=wy;
@@ -736,7 +744,6 @@ class FrontModel{
    totalLandCells+=landCount;
    if(isNeg){if(landCount>maxNegLand||(landCount===maxNegLand&&qt>maxNegSize)){maxNegLand=landCount;maxNegSize=qt;maxNegId=cid;}}
    else{if(landCount>maxPosLand||(landCount===maxPosLand&&qt>maxPosSize)){maxPosLand=landCount;maxPosSize=qt;maxPosId=cid;}}
-   void cStart;
   }
   const numComps=compNeg.length;
   const compIsPocket=new Uint8Array(numComps),compMaxAge=new Float32Array(numComps);
@@ -1252,7 +1259,8 @@ class FrontModel{
     }
     if((v<0)!==(nv<0)){changed[i]=subTime+dt*Math.abs(v)/(Math.abs(v)+Math.abs(nv));affected[i]=1;}
    }this.phi=next;this.next=p;}
-  if(!gpu||audit){this.relaxEikonal();}
+  // CUDA extends the off-domain cells before publishing its mirror.
+  if(!gpu||audit){this.relaxEikonal();this.extend();}
   if(gpu){
    if(audit){
     for(let i=0;i<this.n;i++){
@@ -1263,7 +1271,6 @@ class FrontModel{
     this.heatUntil=gpu.heatUntil;this.phi=gpu.field;this.changed=gpu.changed;this.affected=gpu.affected;
    }
   }
-  this.extend();
   if(gpu){
    // The device returns 32 active-cell flags per word. Preserve ascending lane order.
    let count=0;

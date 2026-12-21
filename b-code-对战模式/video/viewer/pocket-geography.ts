@@ -102,7 +102,7 @@ export async function preparePocketGeography(grid:Grid,thirdCountries:Uint8Array
  const {coast,capitals}=await pending;
  const {bounds,width:w,height:h,domain}=grid;
  const sea=precomputedCoastSea&&precomputedCoastSea.length===w*h?precomputedCoastSea:rasterizeCoastIndex(coast,bounds,w,h);
- const externalEdges:number[]=[];
+ const externalEdges:number[]=[],coastEdges:number[]=[];
  const isLand=(i:number)=>Boolean(domain[i])&&!grid.sea?.[i];
  const isExternal=(i:number)=>Boolean(sea[i]||(!domain[i]&&thirdCountries[i]));
  for(let i=0;i<domain.length;i++){
@@ -110,9 +110,103 @@ export async function preparePocketGeography(grid:Grid,thirdCountries:Uint8Array
   const x=i%w;
   const v=Number(x>0&&isExternal(i-1))+Number(x<w-1&&isExternal(i+1));
   const hEdges=Number(i>=w&&isExternal(i-w))+Number(i+w<domain.length&&isExternal(i+w));
-  if(v||hEdges)externalEdges.push(i,v,hEdges);
+  if(!v&&!hEdges)continue;
+  externalEdges.push(i,v,hEdges);
+  // A neutral neighbour protects a pocket but must never act as a sea wall.
+  const cv=Number(x>0&&sea[i-1])+Number(x<w-1&&sea[i+1]);
+  const ch=Number(i>=w&&sea[i-w])+Number(i+w<domain.length&&sea[i+w]);
+  if(cv||ch)coastEdges.push(i,cv,ch);
  }
- grid.pocketGeography={capitals:capitalCells(grid,[...capitals,...(grid.cities??[]).filter(c=>c.capital)]),externalEdges};
+ grid.pocketGeography={capitals:capitalCells(grid,[...capitals,...(grid.cities??[]).filter(c=>c.capital)]),externalEdges,coastEdges};
+}
+
+const MAX_STRIP_WIDTH=4,MIN_STRIP_LENGTH=7,EDGE_SHARE=.60;
+const COAST_X=1,COAST_Y=2,CAPITAL=4,STRIP=8,SEEN=16,CUT=32;
+
+// A thin strip can still be part of the largest component. Trace short cross
+// sections from hostile land to hostile land or coast, then test each strip
+// as a whole before changing either side. Reuse the pocket pass's scratch.
+export function exposedPocketCells(grid:Grid,phi:Float32Array,affected:Uint8Array,
+ active:Int32Array,band:Int32Array,count:number,flags:Int32Array,queue:Int32Array,cells:Int32Array){
+ const {domain,sea,width:w,height:h,pocketGeography:geo}=grid;
+ const coast=geo?.coastEdges??[];
+ flags.fill(0);
+ for(let k=0;k<coast.length;k+=3)flags[coast[k]]=(coast[k+1]?COAST_X:0)|(coast[k+2]?COAST_Y:0);
+ for(const i of geo?.capitals??capitalCells(grid,(grid.cities??[]).filter(c=>c.capital)))flags[i]|=CAPITAL;
+ let size=0;
+ const dirs=[-1,1,-w,w];
+ for(let k=0;k<count;k++){
+  const i=active[band[k]],x=i%w;
+  if(sea?.[i])continue;
+  const neg=phi[i]<0;
+  for(const d of dirs){
+   const horizontal=d===1||d===-1;
+   if(horizontal?(x===0||x===w-1):(i<w||i>=w*(h-1)))continue;
+   const enemy=i-d;
+   if(!domain[enemy]||sea?.[enemy]||(phi[enemy]<0)===neg)continue;
+   for(let span=1,j=i;span<=MAX_STRIP_WIDTH;span++,j+=d){
+    if(horizontal?(j%w===0||j%w===w-1):(j<w||j>=w*(h-1)))break;
+    const next=j+d;
+    if(!sea?.[next]&&domain[next]&&(phi[next]<0)===neg)continue;
+    if(!domain[next]&&!sea?.[next]&&!(flags[j]&(horizontal?COAST_X:COAST_Y)))break;
+    for(let at=i;at!==next;at+=d)if(!(flags[at]&STRIP)){flags[at]|=STRIP;cells[size++]=at;}
+    break;
+   }
+  }
+ }
+ for(let k=0;k<size;k++){
+  const root=cells[k];
+  if(flags[root]&SEEN)continue;
+  const neg=phi[root]<0;
+  let n=1,left=w,right=0,top=h,bottom=0,edges=0,hostile=0,links=0,changed=false,protectedLand=false;
+  flags[root]|=SEEN;queue[0]=root;
+  for(let q=0;q<n;q++){
+   const i=queue[q],x=i%w,y=(i-x)/w;
+   left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+   if(flags[i]&CAPITAL||!x||x===w-1||!y||y===h-1){protectedLand=true;}
+   if(affected[i])changed=true;
+   let front=false,shore=!!(flags[i]&(COAST_X|COAST_Y));
+   for(const d of dirs){
+    if((d===1&&x===w-1)||(d===-1&&!x))continue;
+    const j=i+d;
+    if(sea?.[j]){shore=true;continue;}
+    if(!domain[j])continue;
+    if((phi[j]<0)!==neg){
+     if(!(flags[j]&STRIP))front=true;
+     if(affected[j])changed=true;
+    }else if(!(flags[j]&STRIP))links++;
+    else if(!(flags[j]&SEEN)){flags[j]|=SEEN;queue[n++]=j;}
+   }
+   // A one-cell coast steps diagonally. Join its samples for the shape
+   // test only; territorial connectivity and enemy contact stay four-sided.
+   if(shore&&x>0&&x<w-1){
+    for(const j of [i-w-1,i-w+1,i+w-1,i+w+1]){
+     if((flags[j]&(STRIP|SEEN))===STRIP&&(phi[j]<0)===neg){flags[j]|=SEEN;queue[n++]=j;}
+    }
+   }
+   if(front)hostile++;
+   if(front||shore)edges++;
+  }
+  const dx=right-left+1,dy=bottom-top+1;
+  if(protectedLand||!changed||Math.max(dx,dy)<MIN_STRIP_LENGTH||dx*dx+dy*dy<3*n)continue;
+  if(edges<=EDGE_SHARE*n||hostile*4<n||links>2*MAX_STRIP_WIDTH)continue;
+  for(let q=0;q<n;q++)flags[queue[q]]|=CUT;
+ }
+ let cuts=0,redCuts=0;
+ for(let k=0;k<size;k++){
+  const i=cells[k];
+  if(flags[i]&CUT){cells[cuts++]=i;if(phi[i]<0)redCuts++;}
+ }
+ if(!cuts)return 0;
+ // A narrow theatre can contain an entire side. Never erase its main force.
+ let red=0,blue=0;
+ for(const i of active)if(!sea?.[i]){if(phi[i]<0)red++;else blue++;}
+ let kept=0;
+ for(let k=0;k<cuts;k++){
+  const i=cells[k];
+  if(phi[i]<0?redCuts*2<red:(cuts-redCuts)*2<blue)cells[kept++]=i;
+ }
+ return kept;
 }
 
 /** Only sea and third-country sides enter the numerator. The full grid

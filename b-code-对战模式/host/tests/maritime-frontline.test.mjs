@@ -41,6 +41,66 @@ function polyBounds(rings){
  return [x0,y0,x1,y1];
 }
 
+test('NOMOS-BATTLE-POCKET-001 cuts exposed tongues on land and at sea without annexing ordinary coasts',async()=>{
+ const {NomosFrontModel}=await moduleFrom('../../video/viewer/frontline-model.ts');
+ const w=48,h=30,n=w*h,start=12,row=10,index=(x,y)=>y*w+x;
+ function fixture({shore='',thickness=3,length=23,capital=false,untouched=false,reverse=false,detached=false,last=false}={}){
+  const domain=new Uint8Array(n).fill(1),sea=new Uint8Array(n),phi=new Float32Array(n);
+  const coastEdges=[],externalEdges=[],sign=reverse?-1:1;
+  for(let x=0;x<w;x++){
+   for(let y=0;y<h;y++){
+    const i=index(x,y),main=!last&&x<start-Number(detached);
+    const strip=x>=start&&x<start+length&&y>=row&&y<row+thickness;
+    phi[i]=sign*(main||strip?-750:750);
+    if(shore&&y<row){
+     if(shore==='sea'){sea[i]=1;phi[i]=-750*sign;}
+     else domain[i]=0;
+    }
+   }
+   if(shore==='coast')coastEdges.push(index(x,row),0,1);
+   if(shore)externalEdges.push(index(x,row),0,1);
+  }
+  const grid={width:w,height:h,participants:['A','B'],bounds:[0,0,(w-1)*1500,(h-1)*1500],metric:1,dt:.1,
+   domain,sea,phi,evidence:new Float32Array(n),nearest:Int32Array.from({length:n},(_,i)=>i),
+   pocketGeography:{capitals:capital?[index(16,row)]:[],coastEdges,externalEdges},
+   drives:[],campaign:{enabled:false},dynamics:{seed:47,stableSeconds:3,temperature:0,correlationSeconds:1.3,thermalSpeedGroundMetresPerSecond:0}};
+  const m=new NomosFrontModel(grid);
+  if(!untouched)m.affected[index(start+2,row+thickness)]=1;
+  return {m,sign};
+ }
+ for(const options of [{},{shore:'sea'},{shore:'coast',reverse:true},{thickness:1},{detached:true}]){
+  const {m,sign}=fixture(options),before=m.captureSnapshot();
+  m.updatePockets(.05);
+  for(let x=start;x<start+23;x++)for(let y=row;y<row+(options.thickness??3);y++){
+   const i=index(x,y);
+   assert.ok(m.phi[i]*sign>0,'cut '+JSON.stringify(options));
+   assert.equal(m.affected[i],1);assert.equal(m.changed[i],0);
+  }
+  assert.ok(m.phi[index(start-2,row)]*sign<0);
+  if(options.shore==='sea')assert.ok(m.phi[index(start+2,row-1)]*sign<0);
+  assert.equal(m.pocketDrives.length,0);
+  const result=m.phi.slice();
+  m.restoreSnapshot(0,before);m.updatePockets(.05);assert.deepEqual(m.phi,result);
+ }
+ // A stair-stepped coast is one exposed strip even if adjacent coastal
+ // samples touch only at a corner. Do not give the sea a land connection.
+ const {m:diagonal}=fixture({shore:'sea',thickness:1});
+ const steps=[];
+ for(let x=start;x<start+23;x++){
+  const y=row+Math.floor((x-start)/2);
+  for(let j=row;j<y;j++)diagonal.data.sea[index(x,j)]=diagonal.sea[index(x,j)]=1;
+  const i=index(x,y);steps.push(i);diagonal.phi[i]=-750;
+ }
+ diagonal.rebuildBand();diagonal.updatePockets(.05);
+ assert.ok(steps.every(i=>diagonal.phi[i]>0));
+ for(const options of [{untouched:true,shore:'coast'},{capital:true},{last:true},{shore:'neutral'},
+  {length:5},{thickness:4},{thickness:10},{length:w-start}]){
+  const {m}=fixture(options);
+  m.updatePockets(.05);
+  assert.ok(m.phi[index(start+2,row)]<0,'preserve '+JSON.stringify(options));
+ }
+});
+
 test('maritime coalition builds active sea theater, preserves islands, and isolates sea from land shares',async()=>{
  const {buildCombatCoalition}=await moduleFrom('../../video/viewer/combat-builder.ts');
  const {extractFrontlineAnchors,collectBattleTelemetry}=await moduleFrom('../../video/viewer/battle-compiler-runtime.ts');
