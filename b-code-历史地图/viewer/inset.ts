@@ -1,56 +1,13 @@
 import {drawMapPanel,font,ink,muted,line} from './map-panel.js';
-import {insetLayout,aspect,cardWidth,pad,imageWidth,imageHeight,type InsetBounds} from '../contracts/history-panel.js';
+import {insetLayout,cardWidth,pad,imageWidth,imageHeight,type InsetBounds} from '../contracts/history-panel.js';
 export {insetLayout};
-import type {FrameConfig} from '../../b-code-共享组件/media/src/engine-types.js';
-import type {NomosMap} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
-import {DEG,lonLatToMercator} from '../../../2026-052-NomosCore/b-code-图引擎/src/globe.js';
-import {renderPageUrl} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
+import {validTopicId,validPhotoId} from '../contracts/project.js';
 
-export type CameraStill={kind:'camera';date:string;lon:number;lat:number;heightKm:number;pitch:number;bearing:number};
+export type MapPhoto={kind:'photo';topicId:string;event:string;date:string};
 export type Picture={kind:'image';src:string};
 export type ArchiveStill={kind:'archive';sha256:string};
-export type Inset={title:string;caption?:string;source:CameraStill|Picture|ArchiveStill;opacity?:number};
+export type Inset={title:string;caption?:string;source:MapPhoto|Picture|ArchiveStill;opacity?:number};
 export type PreparedInset=Inset&{image:HTMLImageElement|HTMLCanvasElement};
-type StillFrame=FrameConfig&{bearing:number;photoDate:string};
-type StillApi={renderAt(t:number,frame:StillFrame):Promise<HTMLCanvasElement>};
-type StillWindow=Window&{nomosRender?:StillApi};
-
-export function stillFrame(s:CameraStill,height:number):StillFrame{
- const center=lonLatToMercator(s.lon*DEG,s.lat*DEG);
- return {width:Math.round(height*aspect),height,projection:'globe',photoDate:s.date,
-  camera:{...center,scale:s.heightKm*1000/(height*Math.cos(s.lat*DEG))},
-  globePitch:s.pitch,bearing:s.bearing*DEG,globeLighting:'studio',
-  layers:{height:true,landscape:true,water:true,regionFill:true,borders:true,cities:true,events:false}};
-}
-
-// A render-only mode in a separate document. Never seek, resize or rotate
-// the editor's map, and never mount any film captions or nested insets here.
-export function stillCamera(map:NomosMap,signal:AbortSignal):StillApi{
- return {async renderAt(_,frame){
-  await map.seekHistoryDate(frame.photoDate,signal);
-  signal.throwIfAborted();
-  map.renderer.globe.bearing=frame.bearing;
-  return map.renderFrame(frame);
- }};
-}
-
-async function openCamera(url:string,signal:AbortSignal){
- const child=document.createElement('iframe');
- child.setAttribute('aria-hidden','true');
- child.style.cssText='position:fixed;left:-4000px;top:0;visibility:hidden;pointer-events:none;border:0';
- child.width='900';child.height='600';child.src=url;
- document.body.append(child);
- const remove=()=>child.remove();
- signal.addEventListener('abort',remove,{once:true});
- const until=AbortSignal.timeout(120000);
- while(!(child.contentWindow as StillWindow)?.nomosRender){
-  signal.throwIfAborted();
-  if(until.aborted){remove();throw Error('局部地图相机启动超时');}
-  await new Promise(resolve=>setTimeout(resolve,50));
- }
- return (child.contentWindow as StillWindow).nomosRender!;
-}
-
 // Keep a bounded, self-contained raster. Export requires no local paths or network.
 export async function readPicture(src:File){
  if(!['image/png','image/jpeg','image/webp'].includes(src.type))throw Error('请选择 PNG、JPEG 或 WebP 图片');
@@ -82,47 +39,26 @@ export async function decodeArchive(sha256:string){
  return image;
 }
 
-// Copy each finished exposure before the next call reuses the render surface.
+async function decodePhoto(photo:MapPhoto){
+ if(!validTopicId(photo.topicId)||!validPhotoId(photo.event))throw Error('无效的局部图片编号');
+ const image=new Image();
+ image.src='/modes/historical-map/api/insets/'+photo.topicId+'/'+photo.event+'.webp';
+ try{await image.decode();}catch{throw Error('无法读取视频目录局部图 '+photo.event+'.webp');}
+ return image;
+}
+
 export function createInsetLibrary(signal:AbortSignal){
- let camera:Promise<StillApi>|undefined,url='';
- let queue=Promise.resolve();
- const cache=new Map<string,Promise<HTMLCanvasElement|HTMLImageElement>>();
- let lifetime:AbortController|undefined;
- const clear=()=>{
-  lifetime?.abort();lifetime=undefined;camera=undefined;
-  queue=Promise.resolve();cache.clear();
- };
+ const cache=new Map<string,Promise<HTMLImageElement>>();
+ const clear=()=>cache.clear();
  signal.addEventListener('abort',clear,{once:true});
- function prepare(inset:Inset,height:number,view:FrameConfig|ReturnType<NomosMap['getView']>):Promise<PreparedInset>{
+ function prepare(inset:Inset):Promise<PreparedInset>{
   signal.throwIfAborted();
   const s=inset.source;
-  const size=Math.max(480,Math.min(1440,Math.round(height/1080*400)));
-  const path=renderPageUrl(location.origin,'/?render=1&mode=historical-map&still=1',view);
-  if(url!==path){clear();url=path;}
-  const key=s.kind==='image'?s.src:JSON.stringify([size,s]);
+  const key=s.kind==='image'?s.src:JSON.stringify(s);
   let ready=cache.get(key);
   if(!ready){
-   if(s.kind!=='camera'){
-    ready=s.kind==='archive'?decodeArchive(s.sha256):decodePicture(s.src);
-    void ready.catch(()=>{if(cache.get(key)===ready)cache.delete(key);});
-   }
-   else{
-    const local=(lifetime??=new AbortController()).signal;
-    const capture=async()=>{
-     local.throwIfAborted();signal.throwIfAborted();
-     const api=await (camera??=openCamera(path,local));
-     const frame=stillFrame(s,size);
-     const canvas=await api.renderAt(0,frame);
-     local.throwIfAborted();
-     if(canvas.width!==frame.width||canvas.height!==frame.height)throw Error('局部地图尺寸不匹配');
-     const image=document.createElement('canvas');
-     image.width=canvas.width;image.height=canvas.height;
-     image.getContext('2d')!.drawImage(canvas,0,0);
-     return image;
-    };
-    ready=queue.then(capture);
-    queue=ready.then(()=>{},()=>{if(!local.aborted)clear();});
-   }
+   ready=s.kind==='archive'?decodeArchive(s.sha256):s.kind==='photo'?decodePhoto(s):decodePicture(s.src);
+   void ready.catch(()=>{if(cache.get(key)===ready)cache.delete(key);});
    cache.set(key,ready);
    if(cache.size>6)cache.delete(cache.keys().next().value!);
   }
@@ -164,8 +100,8 @@ function paintCard(ctx:CanvasRenderingContext2D,item:PreparedInset,top:number,fo
  ctx.textAlign='left';ctx.textBaseline='middle';
  if(title){
   ctx.font=font(27,700);ctx.fillStyle=ink;
-  ctx.fillText(title,30,top/2+5,source.kind==='camera'?177:cardWidth-60);
-  if(source.kind==='camera'){
+  ctx.fillText(title,30,top/2+5,source.kind==='photo'?177:cardWidth-60);
+  if(source.kind==='photo'){
    ctx.textAlign='right';ctx.fillStyle=muted;ctx.font=font(21);
    ctx.fillText('事件日  '+source.date,cardWidth-30,top/2+6,188);ctx.textAlign='left';
   }

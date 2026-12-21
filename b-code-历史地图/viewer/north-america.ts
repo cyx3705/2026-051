@@ -1,4 +1,4 @@
-import {isWestward,secessions} from '../contracts/westward.js';
+import {usesUsLand} from '../contracts/westward.js';
 import {calendarDayMs,type HistoricalEvent,type HistoricalTimeline,type LandView} from '../contracts/project.js';
 import {drawBorders,type BorderInk} from './northern-borders.js';
 import type {MapState} from '../../b-code-共享组件/media/src/engine-types.js';
@@ -11,7 +11,10 @@ import {project,type Geometry,type Pose} from './land-geometry.js';
 import {landChanges,visibleChanges,matchesView,parcelEvent,actionName,landTitle,inspectLand,type Atlas,type LandChange,type Feature} from '../contracts/history-land.js';
 export {landChanges,visibleChanges,matchesView,parcelEvent,actionName,type LandChange,type Feature};
 type RenderContext=CanvasRenderingContext2D;
-const threeBlues=(mode?:LandView)=>mode==='changes'||mode==='cessions';
+export function fieldLegend(style:MapFieldStyle,t?:HistoricalTimeline){
+ return t?.regionCountry&&style.legends?style.legends[t.regionCountry]??[]:style.legend;
+}
+const showsPartitions=(mode?:LandView)=>mode==='changes'||mode==='cessions';
 export function createLandLayer(atlas:Atlas,parcels:HistoricalEvent[]=[],changes?:ChangeData,style?:MapFieldStyle){
  if(atlas.version!==4||!atlas.features?.length)throw Error('北美土地专题版本不匹配');
  const rows=landChanges(atlas.features);
@@ -35,7 +38,7 @@ export function createLandLayer(atlas:Atlas,parcels:HistoricalEvent[]=[],changes
  const paths=new Map<Feature,ReturnType<typeof project>>();
  let poseKey='',last='',display:LandChange[]=[];
  function draw(ctx:RenderContext,pose:Pose,width:number,height:number,date:string,mode:LandView,selection?:LandChange,caption=false,cue?:JourneyFrame){
-  const tiered=threeBlues(mode);
+  const tiered=showsPartitions(mode);
   const northern=borders.length>0&&mode==='frontiers';
   if(mode==='off'||tiered&&!selection&&!caption&&!northern)return;
   const {globeFrame:f,camera}=pose;
@@ -113,7 +116,7 @@ export function createLandLayer(atlas:Atlas,parcels:HistoricalEvent[]=[],changes
   if(caption&&width>=700){
    const heading=mode==='cessions'?'美国土地变迁 · 累计 '+through(transfers,date)+' 条地块记录':
     mode==='homelands'?'原住民传统地域 · 历史参考':mode==='frontiers'?'争议范围与历史边界':
-    mode==='treaties'?'加拿大历史条约区':'美国西进 · 领土变迁';
+    mode==='treaties'?'加拿大历史条约区':'领土变迁';
    const label=recent&&parcelEvent(recent,captions)?.title;
    const detail=recent?[recent.date,sameDay>1?'同日共 '+sameDay+' 条':'',label??(actionName(recent.kind)+'  '+recent.feature.zh)].filter(Boolean).join('  '):
     mode==='homelands'?'Driver 等（1953） · Perreault 数字化（2025）':'';
@@ -123,7 +126,9 @@ export function createLandLayer(atlas:Atlas,parcels:HistoricalEvent[]=[],changes
    let line=detail;
    while(line&&ctx.measureText(line).width>max-font*2)line=line.slice(0,-1);
    if(line!==detail)line+='…';
-   const w=Math.max(ctx.measureText(heading).width,ctx.measureText(line).width,tiered?font*19:0)+font*1.5;
+   const entries=style?.legend??[];
+   const slot=entries.reduce((w,[,label])=>Math.max(w,ctx.measureText(label).width+font*2),0);
+   const w=Math.max(ctx.measureText(heading).width,ctx.measureText(line).width,tiered?slot*entries.length:0)+font*1.5;
    const h=font*((line?3.6:2.1)+(tiered?1.65:0));
    ctx.fillStyle='#f5ecd7ee';ctx.fillRect(width-margin-w,height-margin-h,w,h);
    ctx.fillStyle='#302a1e';ctx.fillText(heading,width-margin-font*.75,height-margin-h+font);
@@ -131,8 +136,8 @@ export function createLandLayer(atlas:Atlas,parcels:HistoricalEvent[]=[],changes
    if(tiered){
     ctx.textAlign='left';
     const left=width-margin-w+font*.75;
-    style?.legend.forEach(([color,title],i)=>{
-     const x=left+i*(w-font*1.5)/3,y=height-margin-font*1.12;
+    entries.forEach(([color,title],i)=>{
+     const x=left+i*(w-font*1.5)/entries.length,y=height-margin-font*1.12;
      ctx.fillStyle=color;ctx.fillRect(x,y-font*.43,font*1.18,font*.86);
      ctx.fillStyle='#302a1e';ctx.fillText(title,x+font*1.5,y);
     });
@@ -154,13 +159,13 @@ export async function loadHistoryFootprints(signal:AbortSignal,optional=false):P
  if(!response.ok)throw Error('缺少历史地图数据 history-footprints');
  return response.json();
 }
-export function westwardChanges(periods:ChangeData['periods'],states:ChangeData['states']):ChangeData{
- return {periods,states,departureDays:new Set(Object.keys(secessions))};
+export function usLandChanges(periods:ChangeData['periods'],states:ChangeData['states'],timeline:HistoricalTimeline):ChangeData{
+ return {periods,states,departureDays:new Set(timeline.events?.filter(e=>e.series===timeline.direction?.series&&e.kind==='secession').map(e=>e.date))};
 }
-export async function loadLandLayer(signal:AbortSignal,style:MapFieldStyle,footprints=loadHistoryFootprints(signal)){
+export async function loadLandLayer(signal:AbortSignal,style:MapFieldStyle,timeline:HistoricalTimeline,footprints=loadHistoryFootprints(signal)){
  const [atlas,parcels,areas,states]=await Promise.all([asset('north-america-history',signal),
   asset('westward-parcels',signal),footprints,asset('history-state-changes',signal)]);
- return createLandLayer(atlas,parcels.events,westwardChanges(areas.USA,states),style);
+ return createLandLayer(atlas,parcels.events,usLandChanges(areas.USA,states,timeline),{...style,legend:fieldLegend(style,timeline)});
 }
 
 
@@ -180,10 +185,12 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
  const key=panel.querySelector<HTMLElement>('[data-na-key]')!;
  const blueKey=panel.querySelector<HTMLElement>('[data-na-blues]')!;
  const blueLabel=panel.querySelector<HTMLElement>('[data-na-label]')!;
- blueKey.replaceChildren();
- for(const [color,title] of style.legend){
-  const slot=document.createElement('span'),chip=document.createElement('i');
-  chip.style.background=color;slot.append(chip,title);blueKey.append(slot);
+ function updateKey(){
+  blueKey.replaceChildren();
+  for(const [color,title] of fieldLegend(style,project)){
+   const slot=document.createElement('span'),chip=document.createElement('i');
+   chip.style.background=color;slot.append(chip,title);blueKey.append(slot);
+  }
  }
  const inspect=panel.querySelector<HTMLDetailsElement>('[data-na-inspect]')!;
  const find=panel.querySelector<HTMLInputElement>('[data-na-find]')!;
@@ -253,7 +260,7 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
   choose(false);redraw();
  }
  function syncLegend(fill:boolean){
-  const hidden=!fill||!style.legend.length||!threeBlues(mode());
+  const hidden=!project||!fill||!fieldLegend(style,project).length||!!project.landView&&!showsPartitions(mode());
   if(blueKey.hidden!==hidden)blueKey.hidden=blueLabel.hidden=hidden;
   const label=project?.sidebar?.label??'领土变迁';
   if(blueLabel.textContent!==label)blueLabel.textContent=label;
@@ -263,13 +270,14 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
   syncLegend(true);
   select.value=view;key.textContent=explanation[view];inspect.hidden=view==='off';
   selected=undefined;find.value='';redraw();
-  if(!isWestward(project))return;
+  if(!project||!usesUsLand(project))return;
   if(layer){filter();return;}
   key.textContent='正在读取历史地块…';
-  task??=loadLandLayer(signal,style).then(value=>{
-   if(signal.aborted)return;
+  const owner=project;
+  task??=loadLandLayer(signal,style,owner).then(value=>{
+   if(signal.aborted||owner!==project)return;
    layer=value;key.textContent=explanation[mode()];filter();
-  }).catch(error=>{task=undefined;if(!signal.aborted)key.textContent=error.message;});
+  }).catch(error=>{if(owner!==project)return;task=undefined;if(!signal.aborted)key.textContent=error.message;});
  }
  select.addEventListener('change',()=>{if(project){project.landView=select.value as LandView;refresh();}},{signal});
  find.addEventListener('input',()=>filter(),{signal});
@@ -281,15 +289,17 @@ export function mountLandInspector(panel:HTMLElement,signal:AbortSignal,style:Ma
  return {
   syncLegend,
   set(value?:HistoricalTimeline){
+   if(value!==project){layer=undefined;task=undefined;}
    project=value;
-   panel.querySelector<HTMLElement>('[data-history-layers]')!.hidden=!isWestward(project);
+   updateKey();
+   panel.querySelector<HTMLElement>('[data-history-layers]')!.hidden=!usesUsLand(project);
    refresh();
   },
   flash(frame:MapState,cue?:JourneyFrame){layer?.flash?.(frame,project,cue);},
   departure(f:MapLayerDrawContext,cue:JourneyFrame){layer?.departure?.(f,project,cue);},
   clearSelection(){selected=undefined;},
   draw(ctx:RenderContext,pose:Pose,width:number,height:number,date:string,cue?:JourneyFrame){
-   if(isWestward(project)&&date>=project.startDate&&date<=project.endDate)layer?.draw(ctx,pose,width,height,date,mode(),selected,false,cue);
+   if(project&&usesUsLand(project)&&date>=project.startDate&&date<=project.endDate)layer?.draw(ctx,pose,width,height,date,mode(),selected,false,cue);
   },
  };
 }

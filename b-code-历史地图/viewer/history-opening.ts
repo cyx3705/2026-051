@@ -3,7 +3,7 @@ import type {HistoricalTimeline} from '../contracts/project.js';
 import type {Camera} from '../../b-code-共享组件/media/src/engine-types.js';
 import {defaultBlend,type FieldBlend} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/field-blend.js';
 import {font} from './map-panel.js';
-import {drawWestwardCover} from './westward-cover.js';
+import {drawHistoryCover} from './history-cover.js';
 import {creditsLayout,type HistoryCredits,type CreditsStage} from '../contracts/history-credits.js';
 
 type Context=CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D;
@@ -96,7 +96,7 @@ export function drawCredits(ctx:Context,groups:HistoryCredits,stage:CreditsStage
 export function drawOpening(ctx:Context,t:HistoricalTimeline,first:Camera,stage:OpeningStage,
  logo:HTMLImageElement,w:number,h:number,camera:Camera,left=0,right=w){
  if(stage.cover){
-  drawWestwardCover(ctx,t,stage,camera,w,h,left,right);
+  drawHistoryCover(ctx,t,stage,camera,w,h,left,right);
   return;
  }
  const side=titleSide(t,first)==='right'?1:-1;

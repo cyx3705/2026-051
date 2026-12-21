@@ -9,10 +9,11 @@ import {drawJourney,eventPanelLayout} from './history-caption.js';
 import {mountPanel,type NomosModeContext} from '../../b-code-共享组件/media/viewer/mode.js';
 import html from './panel.html';
 import {createHistoricalRenderer,frameHistoricalMap,mountHistoricalEditor} from './entry.js';
-import {stillCamera,createInsetLibrary,drawInset,type PreparedInset} from './inset.js';
+import type {PhotoAPI} from '../host/history-photo.js';
+import {createInsetLibrary,drawInset,type PreparedInset} from './inset.js';
 import {mountEventImages,historyInset,archiveInset,eventIllustrations,insetTrack} from './history-insets.js';
-import {mountLandInspector} from './north-america.js';
-import {isWestward,westwardId} from '../contracts/westward.js';
+import {fieldLegend,mountLandInspector} from './north-america.js';
+import {usesUsLand,westwardId} from '../contracts/westward.js';
 import {createTerritoryEffects} from './history-changes.js';
 import {type HistoryProjectInfo,type HistoricalTimeline} from '../contracts/project.js';
 
@@ -24,9 +25,16 @@ export async function mount(ctx:NomosModeContext){
  const style=await hostControls.useMapFields();
  if(state.exportMode){
   if(new URLSearchParams(location.search).has('still')){
-   hostControls.registerRenderApi(stillCamera(map,signal));
+   const photo:PhotoAPI={async renderAt(_,frame){
+    await map.seekHistoryDate(frame.photoDate,signal);
+    signal.throwIfAborted();
+    map.renderer.globe.bearing=frame.bearing;
+    return map.renderFrame(frame);
+   }};
+   hostControls.registerRenderApi(photo);
+   const labels=new URLSearchParams(location.search).get('labels')==='1';
    const unmount=map.prepareFrame(frame=>{
-    frame.administrativeLabels=false;
+    frame.administrativeLabels=labels;
     if(frame.provinceAtlas)frame.provinceAtlas={...frame.provinceAtlas,labels:[]};
    });
    return {unmount};
@@ -74,7 +82,7 @@ export async function mount(ctx:NomosModeContext){
   ahead=next;
   const item=lookup(next)!;
   // Retry a failed preload when the corresponding shot reaches the screen.
-  void inserts.prepare(item,state.height,map.getView()).catch(()=>{if(ahead===next)ahead=undefined;});
+  void inserts.prepare(item).catch(()=>{if(ahead===next)ahead=undefined;});
  }
  const images=mountEventImages(panel,signal,()=>{track=undefined;ahead=undefined;map.invalidate();},shot=>{
   hostControls.pauseTimeline();
@@ -97,8 +105,8 @@ export async function mount(ctx:NomosModeContext){
    return;
   }
   shown=undefined;pendingKey=current;
-  cameraStatus.textContent=item.source.kind==='camera'?'正在拍摄局部地图…':'';
-  void inserts.prepare(item,state.height,map.getView()).then(value=>{
+  cameraStatus.textContent=item.source.kind==='photo'?'正在读取局部图片…':'';
+  void inserts.prepare(item).then(value=>{
    if(!signal.aborted&&pendingKey===current){
     shown=value;cameraStatus.textContent='';map.invalidate();
    }
@@ -152,7 +160,7 @@ export async function mount(ctx:NomosModeContext){
   f.ctx.save();
   if(opening)f.ctx.globalAlpha*=opening.panel;
   drawJourney(f.ctx,active,directed,f.globe,f.globeFrame,f.width,f.height,!!f.state.eventsOverlay,
-   !!f.state.regionFill,style.legend,panel.getBoundingClientRect().top,undefined,f.state.eventFrame);
+   !!f.state.regionFill,fieldLegend(style,active),panel.getBoundingClientRect().top,undefined,f.state.eventFrame);
   f.ctx.restore();
   if(credits&&active.credits){
    const left=tools?.getBoundingClientRect().right??0,right=panel.getBoundingClientRect().left;
@@ -206,7 +214,7 @@ export async function mount(ctx:NomosModeContext){
   projectChanged(project){
    active=project;directed=undefined;setStage();
    changes=createTerritoryEffects(project);
-   if(isWestward(project))project.landView??='changes';
+   if(usesUsLand(project))project.landView??='changes';
    inspector.set(project);
    art=eventIllustrations(project);
    track=undefined;

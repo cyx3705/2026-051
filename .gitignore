@@ -83,7 +83,7 @@ Thumbs.db
 /z-视频/*
 !/z-视频/\[正片\]昭昭天命/
 /z-视频/\[正片\]昭昭天命/*
-!/z-视频/\[正片\]昭昭天命/project.json
+!/z-视频/\[正片\]昭昭天命/script.json
 !/z-视频/\[正片\]昭昭天命/sidebar.json
 /b-Code/dist/
 /b-Code/exports/

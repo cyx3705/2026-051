@@ -3,13 +3,20 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import type {HistoryTask} from '../../b-code-共享组件/media/contracts/studio-tools.js';
 import {openHistoryProject} from './history-projects.js';
+import {takeHistoryPhotos,type PhotoRequest} from './history-photo.js';
 import {exportHistory} from './export-history.js';
 
 /** One Studio queue. Terminal receipts survive module replacement between UI polls. */
 export function historyExports(runtime:string,lifetime:AbortSignal,occupied:()=>boolean,render=exportHistory){
  type Job={task:HistoryTask;controller:AbortController;done:Promise<void>};
  const dir=join(runtime,'history-exports');
- let current:Job|undefined;
+ let current:Job|undefined,shooting=false;
+ async function photo(id:string,photos:PhotoRequest[]){
+  if(shooting||current||occupied())throw Error('已有视频或图片正在导出');
+  shooting=true;
+  try{return await takeHistoryPhotos(id,photos,AbortSignal.any([lifetime,AbortSignal.timeout(600000)]));}
+  finally{shooting=false;}
+ }
  const recent=new Map<string,HistoryTask>();
  const file=(id:string)=>join(dir,id+'.json');
  async function status({taskId}:{taskId:string}){
@@ -24,7 +31,7 @@ export function historyExports(runtime:string,lifetime:AbortSignal,occupied:()=>
   return status(args);
  }
  function start(args:any,onProgress?:(n:number)=>void){
-  if(current||occupied())throw Error('已有视频或图片正在导出');
+  if(shooting||current||occupied())throw Error('已有视频或图片正在导出');
   if((args.id===undefined)===(args.project===undefined))throw Error('请提供专题 id 或 project，二选一');
   if(args.view!==undefined&&(!args.view||typeof args.view!=='object'||Array.isArray(args.view)))throw Error('无效的画面设置');
   if(args.slice!==undefined&&(!args.slice||typeof args.slice.eventId!=='string'||!Number.isFinite(args.slice.seconds)||args.slice.seconds<=0))throw Error('切片需要 eventId 和正数 seconds');
@@ -59,5 +66,5 @@ export function historyExports(runtime:string,lifetime:AbortSignal,occupied:()=>
   })();
   return job;
  }
- return {busy:()=>!!current,start,status,cancel,close:()=>current?.controller.abort()};
+ return {busy:()=>shooting||!!current,photo,start,status,cancel,close:()=>current?.controller.abort()};
 }

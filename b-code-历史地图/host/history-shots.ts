@@ -4,9 +4,7 @@ import type {Camera,Point} from '../../b-code-共享组件/media/src/engine-type
 import {historyAssetPath} from '../../b-code-共享组件/media/host/paths.js';
 import {DEG,GlobeCamera,fitDeclarationOutlines,lonLatToMercator} from '../../b-code-共享组件/media/src/globe-math.js';
 import {historicalTimelineEvents,type HistoricalTimeline} from '../contracts/project.js';
-import {isWestward} from '../contracts/westward.js';
-import {readWestwardChanges} from './westward-entries.js';
-import {readHistorySidebar} from './history-sidebar.js';
+import {readUsLand} from './us-land.js';
 import {eventLetters,eventSwapFraction,eventSwapSeconds,mapCenter,moveCamera,type HistoryShot} from '../contracts/journey.js';
 import {sealOffset,sealRadius} from '../../b-code-共享组件/map/index.js';
 import {cameraWindows,planEventPins} from '../contracts/history-markers.js';
@@ -145,8 +143,11 @@ function planEvents(shots:HistoryShot[],resolution:Point,events:HistoricalTimeli
   // During the approach the previous reading still owns the inset.
   for(let i=start-1;i<end;i++){
    const active=reads.slice(Math.max(0,i-eventLetters.length+1),i+1);
-   if(active.some(s=>illustrated.has(s.ids[0])))
+   if(active.some(s=>s.inset||illustrated.has(s.ids[0]))){
     for(const s of active)marked.add(s.entry!.coordinates);
+    // A script photo enters immediately, while the outgoing pin is still fading.
+    if(reads[i].inset&&i>=eventLetters.length)marked.add(points[i-eventLetters.length]);
+   }
   }
   const previous=reads[start-1].camera.scale;
   const avoidSmallPush=(scale:number)=>scale<previous&&scale*1.30>previous?previous:scale;
@@ -219,6 +220,10 @@ export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources|unde
   const camera=home(date);
   const shot:HistoryShot={start,end:cursor,date,camera,phase,ids:id?[id]:[],heading:heading??''};
   if(category)shot.category=category;
+  if(id&&d.markers?.[id]?.inset){
+   if(!t.topicId)throw Error('目录图片需要专题编号');
+   shot.inset={...d.markers[id].inset,topicId:t.topicId};
+  }
   if(coordinates&&records)shot.entry={coordinates,records,...(detail?{detail}:{}),...(source?{source}:{})};
   shots.push(shot);
  }
@@ -241,26 +246,22 @@ export function compileHistoryShots(t:HistoricalTimeline,data:ChangeSources|unde
 }
 
 export async function resolveHistory(t:HistoricalTimeline){
- const d=t.direction,westward=isWestward(t)&&d?.home==='USA';
- if(westward||d?.series||!t.events){
-  if(d&&!westward&&!d.series)throw Error('历史专题须指定事件系列或提供项目事件');
+ const d=t.direction;
+ if(d?.series||!t.events){
+  if(d&&!d.series)throw Error('历史专题须指定事件系列或提供项目事件');
   const field=await readHistoricalEventField();
   t.events=historicalTimelineEvents({...t,events:undefined},field.events)
-   .filter(e=>westward?!e.series||e.series==='us-westward':!d?.series||e.series===d.series);
+   .filter(e=>!d?.series||e.series===d.series||!!d.records&&!e.series);
  }
  if(!d)return t;
  const read=async(name:string)=>JSON.parse(await readFile(historyAssetPath(name+'.json'),'utf8'));
  const areas=await read('history-footprints').catch(e=>{
-  if(westward||e.code!=='ENOENT')throw e;
+  if(d.records||e.code!=='ENOENT')throw e;
   return {};
  });
- let data:ChangeSources|undefined;
- if(westward){
-  data=await readWestwardChanges(read);
-  t.sidebar??=await readHistorySidebar();
- }
+ const data=d.records?await readUsLand(read):undefined;
  // A window supplies camera bounds only, never a political boundary.
- const periods:Extent[]=areas[d.home]??(westward?[]:[{
+ const periods:Extent[]=areas[d.home]??(d.records?[]:[{
   start:t.startDate,until:'9999-12-31',mesh:'',lossMesh:'',
   outline:d.windows.flatMap(([w,s,e,n]):Point[]=>[[w,s],[w,n],[e,s],[e,n]]),
  }]);

@@ -58,6 +58,8 @@ test('NOMOS-MODULE-003 Studio declares the same history and photo operations use
  assert.ok((await call(historyTools.preview,{id,eventId})).eventIds.includes(eventId));
  await assert.rejects(call(historyTools.events,{from:'2026-02-29'}),/日期/);
  await assert.rejects(call(historyTools.open,{id:'../project.json'}),/未注册/);
+ await assert.rejects(call(historyTools.photo,{id,photos:[{eventId:'../outside',heightKm:50}]}),/未入镜/);
+ assert.equal(history.busy(),false);
  await assert.rejects(call(historyTools.export,{id,project}),/二选一/);
  await assert.rejects(call(historyTools.export,{id,slice:{eventId,seconds:-1}}),/切片/);
  await assert.rejects(call(historyTools.status,{taskId:'../invalid'}),/编号/);

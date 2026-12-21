@@ -5,12 +5,12 @@ import {withHistoryMusic} from '../../b-code-共享组件/media/host/music-clip.
 import {withKindPrefix,type VideoForm} from '../../b-code-共享组件/media/contracts/video-form.js';
 import {writeVideoForm} from '../../b-code-共享组件/media/host/video-folder.js';
 import {readRenderAppearance} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/render-appearance.js';
-import {NOMOS_RENDER_URL,ROOT} from '../../b-code-共享组件/media/host/paths.js';
+import {NOMOS_RENDER_URL} from '../../b-code-共享组件/media/host/paths.js';
 import type {VideoRenderAPI,FrameConfig} from '../../b-code-共享组件/media/src/engine-types.js';
-import {parseHistoricalProject,westwardProjectPath,type HistoricalTimeline} from '../contracts/project.js';
+import {parseHistoricalProject,type HistoricalTimeline} from '../contracts/project.js';
 import {historyExportRange} from '../contracts/history-opening.js';
 import {resolveHistory} from './history-shots.js';
-import {generateWestwardCovers} from './westward-cover.js';
+import {generateHistoryCovers} from './history-cover.js';
 
 type Player=Window & {nomosRender:VideoRenderAPI};
 export function historyFeatureTitle(payload:Pick<HistoricalTimeline,'title'|'regionCountry'>){
@@ -54,9 +54,7 @@ export async function exportHistory(input:{project:unknown;view:FrameConfig;musi
   const info=historyVideoInfo(payload,music?.track,input.slice);
   if(alignedFolder){
    await writeVideoForm(alignedFolder,info);
-   if(resolve(alignedFolder,'project.json')===resolve(ROOT,westwardProjectPath)){
-    await generateWestwardCovers(alignedFolder,signal);
-   }
+   await generateHistoryCovers(alignedFolder,project,signal);
   }else{
    await writeFile(output.replace(/\.mp4$/i,'.video-info.json'),JSON.stringify(info,null,2));
   }

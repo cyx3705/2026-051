@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {CODE} from '../../b-code-共享组件/media/host/paths.js';
 import {inspectLand,landTitle,landChanges,parcelEvent,type Atlas} from '../contracts/history-land.js';
 import {sidebarAt,validateSidebar} from '../contracts/history-sidebar.js';
-import {isWestward} from '../contracts/westward.js';
+import {usesUsLand,westwardId} from '../contracts/westward.js';
 import {landViews,type HistoricalEvent} from '../contracts/project.js';
 import type {HostTool} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/host-tools.js';
 import {historyTools as names} from '../../b-code-共享组件/media/contracts/studio-tools.js';
@@ -13,7 +13,6 @@ import {journeyAt} from '../contracts/journey.js';
 import {filmDuration,openingFrames} from '../contracts/history-opening.js';
 import {resolveHistory} from './history-shots.js';
 import {listHistoryProjects,openHistoryProject} from './history-projects.js';
-import {westwardId} from '../contracts/westward.js';
 import {historicalDateAt,historicalModeId,parseHistoricalProject} from '../contracts/project.js';
 
 const fixture={modeId:historicalModeId,schemaVersion:1,payload:{
@@ -24,17 +23,17 @@ const history={
  id:historicalModeId,label:'历史地图',version:'1.0.0',hostMajor:1,groups:{project:'项目与时间轴'},
  mcpTool:{name:'nomos_historical_map',description:'历史地图。list 查看操作，describe 查看参数，call 执行指定操作。'},
  methods:[{
-  id:'listProjects',group:'project',label:'列出历史专题',description:'按专题编号列出已注册的历史工程、政权与国家代码。',
+  id:'listProjects',group:'project',label:'列出历史专题',description:'列出视频目录中的历史剧本、专题编号、政权与国家代码。',
   version:'1.0.0',mcp:names.list,inputSchema:{type:'object',properties:{},additionalProperties:false},
   outputSchema:{type:'object',properties:{projects:{type:'array',items:{type:'object'}}}},
   async run(){return {projects:await listHistoryProjects()};},
  },{
-  id:'openProject',group:'project',label:'打开历史专题',description:'按已注册专题编号读取编排后的工程及预览地址。',
+  id:'openProject',group:'project',label:'打开历史专题',description:'按专题编号读取视频目录剧本，返回编排后的时间轴与预览地址。',
   version:'1.0.0',mcp:names.open,inputSchema:{type:'object',properties:{id:{type:'string'}},required:['id'],additionalProperties:false},
   outputSchema:{type:'object',properties:{project:{type:'object'},projectPath:{type:'string'},previewUrl:{type:'string'}}},
   async run(args){return openHistoryProject(args.id);},
  },{
-  id:'westwardProject',group:'project',label:'打开美国西进',description:'读取美国西进项目和可用于导出的项目路径。',
+  id:'westwardProject',group:'project',label:'打开美国西进',description:'读取美国西进剧本和编排后的时间轴。',
   version:'1.0.0',map:'历史地图视频',mcp:names.westward,inputSchema:{type:'object',properties:{},additionalProperties:false},
   outputSchema:{type:'object',properties:{project:{type:'object'},projectPath:{type:'string'},previewUrl:{type:'string'}}},
   notes:['用 nomos_export_history 的 id 参数导出。事件场从 b-Data/事件场/historical-events.json 读取。'],
@@ -74,17 +73,17 @@ async function events({id,from,to,series,query,offset=0,limit=50}:any){
   (!needle||[e.id,e.title,e.description].join(' ').toLowerCase().includes(needle)));
  return {schemaVersion:1,total:rows.length,events:rows.slice(offset,offset+limit),next:offset+limit<rows.length?offset+limit:undefined};
 }
-async function land({id=westwardId,query='',view='changes',offset=0,limit=25}:any){
+async function land({id,query='',view='changes',offset=0,limit=25}:any){
  if(!landViews.includes(view)||typeof query!=='string')throw Error('无效的地块检索条件');
  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('无效的分页范围');
- const {project}=await openHistoryProject(id);
- if(!isWestward(project.payload))throw Error('此专题没有北美地块史料');
+ const project=id===undefined&&view==='treaties'?undefined:(await openHistoryProject(id??westwardId)).project;
+ if(project&&!usesUsLand(project.payload)&&view!=='treaties')throw Error('此专题没有北美地块史料');
  // These are the same merged atlas and captions that the viewer renders.
  const asset=async(name:string)=>JSON.parse(await readFile(join(CODE,'dist/mode',name+'.json'),'utf8'));
  const [atlas,parcels]:[Atlas,{events:HistoricalEvent[]}]=await Promise.all([asset('north-america-history'),asset('westward-parcels')]);
  if(atlas.version!==4||!atlas.features?.length)throw Error('北美土地专题版本不匹配');
  const captions=new Map(parcels.events.map(e=>[e.id,e]));
- const {items}=inspectLand(landChanges(atlas.features),captions,project.payload,view,query);
+ const {items}=inspectLand(landChanges(atlas.features),captions,project?.payload??{startDate:'0001-01-01',endDate:'9999-12-31'},view,query);
  return {total:items.length,next:offset+limit<items.length?offset+limit:undefined,crosswalk:atlas.crosswalk,
   items:items.slice(offset,offset+limit).map(row=>{
    const {feature,...record}=row;
@@ -121,12 +120,16 @@ export function createHistoryTools(queue:ReturnType<typeof historyExports>){
  const methods:Operation[]=[...history.methods,
   {id:'events',mcp:names.events,description:'按专题或共享事件场查询事件。可按日期、系列和关键词筛选，next 为下一页 offset。',
    inputSchema:schema({id,from:{type:'string'},to:{type:'string'},series:{type:'string'},query:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:1000}}),run:events},
-  {id:'land',mcp:names.land,description:'按专题、图层和关键词查询北美地块史料，返回日期、出处和关联事件。默认美国西进。',
+  {id:'land',mcp:names.land,description:'按专题、图层和关键词查询北美地块史料，返回日期、出处和关联事件。默认美国西进。view=treaties 且不传 id 时按条约资料全时段查询。',
    inputSchema:schema({id,view:{enum:landViews},query:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:100}}),run:land},
   {id:'sidebar',mcp:names.sidebar,description:'读取专题右栏或校验传入的右栏 JSON。传 date 查询当日简介和旗帜。校验后可将 sidebar 用作导出的 view.historySidebar，不改写原稿。',
    inputSchema:{...schema({id,sidebar:{type:'object'},date:{type:'string'}}),oneOf:[{required:['id']},{required:['sidebar']}]},run:sidebar},
   {id:'preview',mcp:names.preview,description:'按正文秒数或事件编号预览历史镜头，返回日期、相机、时长及可直接打开的预览地址。事件编号优先。',
    inputSchema:schema({id,time,eventId:{type:'string'}},['id']),run:preview},
+  {id:'photo',mcp:names.photo,description:'按事件日拍摄普通地图，保存到视频目录 insets/<事件编号>.webp。默认以事件为中心，heightKm 指画面纵向公里数，俯仰与方位用度。仅新建图片，剧本标记单独维护。',
+   inputSchema:schema({id,photos:{type:'array',minItems:1,maxItems:32,items:schema({
+    eventId:{type:'string'},heightKm:{type:'number'},lon:{type:'number'},lat:{type:'number'},pitch:{type:'number'},bearing:{type:'number'}
+   },['eventId','heightKm'])}},['id','photos']),run:({id,photos})=>queue.photo(id,photos)},
   {id:'export',mcp:names.export,description:'提交历史整片或事件切片导出。传专题 id 或完整 project，省略 slice 导出整片。用 nomos_history_export_status 查询进度。',
    inputSchema:{...schema({id,project:{type:'object'},view:{type:'object',description:'画面设置、相机和右栏覆盖'},musicClipId:{type:'string'},
      slice:schema({eventId:{type:'string'},seconds:{type:'number',exclusiveMinimum:0}},['eventId','seconds'])}),oneOf:[{required:['id']},{required:['project']}]},

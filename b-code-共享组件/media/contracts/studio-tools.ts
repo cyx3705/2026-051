@@ -2,7 +2,7 @@ export const historyTools={
  list:'nomos_list_history_projects',open:'nomos_open_history_project',
  westward:'nomos_get_westward_project',validate:'nomos_validate_historical_project',
  land:'nomos_history_land',sidebar:'nomos_history_sidebar',
- events:'nomos_history_events',preview:'nomos_history_preview',
+ photo:'nomos_history_photo',events:'nomos_history_events',preview:'nomos_history_preview',
  export:'nomos_export_history',status:'nomos_history_export_status',cancel:'nomos_cancel_history_export'
 } as const;
 export const photoTools={

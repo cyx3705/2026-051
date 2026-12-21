@@ -198,7 +198,7 @@ export function drawJourney(ctx:Context,t:HistoricalTimeline,cue:JourneyFrame,gl
  if(editing&&!events)return;
  const layout=eventPanelLayout(width,height,panelTop);
  const {scale,k,left}=layout;
- const showKey=!editing&&polity&&legend.length>0&&(t.landView==='changes'||t.landView==='cessions');
+ const showKey=!editing&&polity&&legend.length>0&&(t.landView===undefined||t.landView==='changes'||t.landView==='cessions');
  const context=events&&sidebar?sidebarAt(sidebar,cue.date):undefined;
  const top=header+(context?contextHeight:0),footer=showKey?keyHeight:0;
  const total=events?layout.height/(scale*k):top+footer+12;
@@ -238,9 +238,9 @@ export function drawJourney(ctx:Context,t:HistoricalTimeline,cue:JourneyFrame,gl
   if(events){ctx.fillStyle=gold;ctx.fillRect(10,-1,panelWidth-20,1);}
   ctx.font=font(22);ctx.strokeStyle=line;ctx.lineWidth=1;
   for(const [i,[color,name]] of legend.entries()){
-   const x=32+i*194;
+   const step=(panelWidth-48)/legend.length,x=32+i*step;
    ctx.fillStyle=color;ctx.fillRect(x,19,25,18);ctx.strokeRect(x,19,25,18);
-   ctx.fillStyle=ink;ctx.fillText(name,x+34,28,125);
+   ctx.fillStyle=ink;ctx.fillText(name,x+34,28,Math.max(1,step-49));
   }
   ctx.restore();
  }

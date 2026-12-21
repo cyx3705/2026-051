@@ -5,18 +5,18 @@ import {parseOpening,type HistoryOpening} from './history-opening.js';
 import {parseCredits,type HistoryCredits} from './history-credits.js';
 import {parseDirection,parseShots,journeyAt,type Direction,type HistoryShot} from './journey.js';
 import type {VideoProject} from '../../b-code-共享组件/media/src/engine-types.js';
-import {isWestward,westwardId} from './westward.js';
+import {usesUsLand} from './westward.js';
 import {westwardTerrainId} from './westward-terrain.js';
 import {validateSidebar,type HistorySidebar} from './history-sidebar.js';
 
 export const historicalModeId='historical-map';
-export const westwardProjectPath='z-视频/[正片]昭昭天命/project.json';
 export const westwardProjectEndpoint='/westward-project';
 export const historicalEventsEndpoint='/historical-events';
 export const historicalEventsPath='事件场/historical-events.json';
 export {westwardPolityId} from './westward.js';
 export const historyProjectsEndpoint='/history-projects';
 export type HistoryProjectInfo={id:string;country:string;home:string;title:string};
+export const validPhotoId=(s:string)=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(s);
 export const validTopicId=(id:unknown):id is string=>typeof id==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(id);
 export const calendarDayMs=86_400_000;
 export const landViews=['changes','cessions','homelands','treaties','frontiers','off'] as const;
@@ -175,7 +175,7 @@ export function parseHistoricalTimeline(value:unknown):HistoricalTimeline{
  const opening=parseOpening((value as HistoricalTimeline).opening);
  const credits=parseCredits((value as HistoricalTimeline).credits);
  const direction=parseDirection((value as HistoricalTimeline).direction);
- const westward=isWestward({topicId,regionCountry,direction});
+ const usLand=usesUsLand({regionCountry,direction,landView});
  const sidebar=(value as HistoricalTimeline).sidebar;
  let shots=direction?parseShots((value as HistoricalTimeline).shots,startDate,endDate):undefined;
  // Authoring files acquire their duration when the host resolves the event field.
@@ -188,10 +188,12 @@ export function parseHistoricalTimeline(value:unknown):HistoricalTimeline{
  const [west,south,east,north]=viewBounds;
  if(west<-180||east>180||south<-84||north>84||west>=east||south>=north||east-west>160)throw Error('镜头范围超出可用经纬度');
  if(regionCountry!==undefined&&(typeof regionCountry!=='string'||!regionCountry.trim()))throw Error('政权 ID 无效');
- if(terrainPrediction!==undefined&&((terrainPrediction!==westwardTerrainId&&terrainPrediction!=='westward-240m')||!westward))throw Error('120 米预测高程仅适用于美国西进项目');
- if(landView!==undefined&&(!landViews.includes(landView)||!westward))throw Error('无效的北美土地专题');
- if(!westward&&opening?.cover==='westward')throw Error('西进封面仅适用于美国西进项目');
- if(topicId===westwardId&&(!westward||direction&&direction.home!=='USA'))throw Error('美国西进专题国家不符');
+ if(terrainPrediction!==undefined&&((terrainPrediction!==westwardTerrainId&&terrainPrediction!=='westward-240m')||!usLand))throw Error('120 米预测高程仅适用于美国西进项目');
+ if(landView!==undefined&&(!landViews.includes(landView)||!usLand))throw Error('无效的北美土地专题');
+ for(const [event,m] of Object.entries(direction?.markers??{})){
+  if(m.inset&&(!topicId||!validPhotoId(event)))throw Error('无效的局部图片事件编号 '+event);
+ }
+ if(direction?.records&&!usLand)throw Error('美国地块数据与政权不符');
  const parsedEvents=events===undefined?undefined:parseEvents(events,{startDate,endDate});
  const kinds=new Map(parsedEvents?.map(e=>[e.id,e.kind]));
  // Older project snapshots have space for the letter alone. Rebuild
@@ -234,13 +236,13 @@ export function parseHistoricalProject(value:unknown):VideoProject&{payload:Hist
 export async function loadHistoricalProject(value:unknown,query:()=>Promise<{events:MapEventItem[]}>){
  const project=parseHistoricalProject(value);
  const t=project.payload;
- if(!isWestward(t)||t.direction?.home!=='USA'||
-    !t.events?.some(e=>e.series==='us-westward'&&!e.kind))return project;
+ const series=t.direction?.series;
+ if(!series||!t.events?.some(e=>e.series===series&&!e.kind))return project;
  const field=await query();
  const index=new Map(field.events.map(e=>[e.id,e]));
  const events=t.events.map(e=>{
   const match=index.get(e.id);
-  if(!match?.kind||match.date!==e.date)return e;
+  if(e.series!==series||match?.series!==series||!match.kind||match.date!==e.date)return e;
   return {...e,kind:e.kind??match.kind,canonicalId:e.canonicalId??match.canonicalId,
    geometryRef:match.geometryRef??e.geometryRef,illustration:e.illustration??match.illustration};
  });

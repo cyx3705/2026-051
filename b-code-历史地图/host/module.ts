@@ -2,6 +2,7 @@ import {registerQueue} from '../../b-code-共享组件/media/host/render-queue.j
 import type {ActivateModule} from '../../../2026-052-NomosCore/b-code-图引擎/host/module-api.js';
 import {createTransfers} from '../../b-code-共享组件/server/video/transfer.js';
 import {historyExports} from './history-exports.js';
+import {readHistoryPhoto} from './history-photo.js';
 import {createHistoryTools} from './tool-module.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {bindRenderOrigin} from '../../b-code-共享组件/media/host/paths.js';
@@ -36,6 +37,13 @@ export const activate:ActivateModule=({origin:url,id,signal,runtimeDir})=>{
     return transfers.run(async()=>{
  try{
     const path=u.pathname;
+    const photo=/^\/insets\/([a-z0-9-]+)\/([A-Za-z0-9_-]+)\.webp$/.exec(path);
+    if(req.method==='GET'&&photo){
+      const bytes=await readHistoryPhoto(photo[1],photo[2]);
+      res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+      res.end(bytes);
+      return;
+    }
     if(req.method==='GET'&&path===historyProjectsEndpoint){
       const id=u.searchParams.get('id');
       json(res,200,id===null?(await history.invoke('listProjects') as any).projects:(await history.invoke('openProject',{id}) as any).project);

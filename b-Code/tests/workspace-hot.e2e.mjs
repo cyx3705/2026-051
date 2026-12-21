@@ -25,7 +25,7 @@ test('NOMOS-MODULE-007 source declarations, registry and open workspace hot swap
  });
  const dataDir=await realpath(process.env.NOMOS_DATA_DIR||join(core,'b-Data'));
  for(const [from,to,folders] of [
-  [root,modules,[...manifest.paths.sourceRoots,'tsconfig.json','z-MapLab账号/logo.svg','z-视频/[正片]昭昭天命/sidebar.json']],
+  [root,modules,[...manifest.paths.sourceRoots,'tsconfig.json','z-MapLab账号/logo.svg','z-视频/[正片]昭昭天命/script.json','z-视频/[正片]昭昭天命/sidebar.json']],
   [core,engine,['b-code-图引擎','b-code-内核','b-算子库','b-组合场库','b-缓存库']]
  ]){
   for(const folder of [...folders,'node_modules','package.json','project.manifest.json']){

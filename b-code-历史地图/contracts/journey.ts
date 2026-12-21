@@ -1,6 +1,6 @@
 import {isEventKind} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/event-kinds.js';
 import type {Bounds,Camera,Point} from '../../b-code-共享组件/media/src/engine-types.js';
-import type {HistoricalTimeline} from './project.js';
+import type {HistoricalTimeline,LandView} from './project.js';
 import type {EventPin} from '../../b-code-共享组件/map/index.js';
 import {EARTH_R,wrapLon,lonLatToMercator,DEG,GlobeCamera} from '../../b-code-共享组件/media/src/globe-math.js';
 import {fly} from '../../b-code-共享组件/media/contracts/camera-motion.js';
@@ -10,7 +10,17 @@ export type TerritoryChange={
  /** Closed geographic rings, in longitude/latitude order. */
  rings:Point[][];anchor?:Point;
 };
+// MODE-HISTORY-070. Author cues belong to the film, keyed by the event ID.
+// The host copies only the resolved inset onto the portable shot.
+export type HistoryInset={
+ title:string;caption?:string;views?:LandView[];
+};
+export type EventMarker={
+ category?:string;focus?:Point[];anchor?:Point;inset?:HistoryInset;
+ extentOf?:string;mergeParcels?:boolean;admission?:boolean;mergeExtent?:boolean;
+};
 export type Direction={
+ records?:'us-land';markers?:Record<string,EventMarker>;slice?:{eventId:string;seconds:number};
  home:string;windows:Bounds[];read:number;major:number;focusKm2?:number;
  series?:string;majorEvents?:string[];changes?:TerritoryChange[];
 };
@@ -43,10 +53,20 @@ const phases=['opening','advance','approach','read','group','return','overview',
 export type HistoryShot={
  start:number;end:number;date:string;camera:Camera;phase:typeof phases[number];
  // Frames leading up to this anchor. Zero holds, absent keeps the legacy spline.
- moveFrames?:number;
+ moveFrames?:number;inset?:HistoryInset&{topicId:string};
  ids:string[];heading:string;category?:string;hidePin?:boolean;entry?:HistoryEntry;arrival?:Camera;
 };
 export type JourneyFrame={shot:HistoryShot;date:string;camera:Camera;elapsed:number;remaining:number;shown:string[];rows:HistoryShot[];outgoing?:HistoryShot};
+
+const name=(s:unknown)=>typeof s==='string'&&s.length>0&&s.trim()===s;
+const point=(p:Point)=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85;
+function validateInset(i:HistoryInset){
+ if(!i||!name(i.title)||i.caption!==undefined&&!name(i.caption)||
+  Object.keys(i).some(k=>!['title','caption','views','topicId'].includes(k))||
+  i.views!==undefined&&(!Array.isArray(i.views)||!i.views.length||
+   !i.views.every(v=>['changes','cessions','homelands','treaties','frontiers','off'].includes(v))))
+  throw Error('无效的局部图片标记');
+}
 
 export function parseDirection(d?:Direction){
  if(!d)return;
@@ -54,10 +74,24 @@ export function parseDirection(d?:Direction){
   d.windows.some(b=>!Array.isArray(b)||b.length!==4||!b.every(Number.isFinite)||b[0]<-180||b[2]>180||b[1]<-85||b[3]>85||b[0]>=b[2]||b[1]>=b[3])||
   (d.focusKm2!==undefined&&(!Number.isFinite(d.focusKm2)||d.focusKm2<=0))||
   ![d.read,d.major].every(t=>Number.isFinite(t)&&t>=1&&t<=60))throw Error('本土窗口或阅读时长无效');
- const name=(s:unknown)=>typeof s==='string'&&s.length>0&&s.trim()===s;
+
  if(d.series!==undefined&&!name(d.series))throw Error('历史事件系列无效');
  if(d.majorEvents!==undefined&&(!Array.isArray(d.majorEvents)||!d.majorEvents.every(name)))throw Error('重要事件编号无效');
- const point=(p:Point)=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85;
+ if(d.records!==undefined&&(d.records!=='us-land'||d.home!=='USA'||!d.series))throw Error('无效的历史地块数据源');
+ if(d.slice!==undefined&&(!name(d.slice?.eventId)||!Number.isSafeInteger(d.slice.seconds)||d.slice.seconds<1))throw Error('无效的默认切片事件');
+ if(d.markers!==undefined){
+  if(!d.markers||typeof d.markers!=='object'||Array.isArray(d.markers))throw Error('事件标记须以编号为键');
+  for(const [id,m] of Object.entries(d.markers)){
+   if(!name(id)||!m||typeof m!=='object'||Array.isArray(m)||
+    Object.keys(m).some(k=>!['category','focus','anchor','inset','extentOf','admission','mergeExtent','mergeParcels'].includes(k))||
+    m.category!==undefined&&!name(m.category)||m.anchor!==undefined&&!point(m.anchor)||
+    m.focus!==undefined&&(!Array.isArray(m.focus)||!m.focus.length||!m.focus.every(point))||
+    m.extentOf!==undefined&&(!d.records||!name(m.extentOf)||m.anchor!==undefined)||
+    [m.mergeExtent,m.mergeParcels,m.admission].some(v=>v!==undefined&&(!d.records||typeof v!=='boolean')))
+    throw Error('无效的事件标记 '+id);
+   if(m.inset!==undefined)validateInset(m.inset);
+  }
+ }
  if(d.changes!==undefined){
   if(!Array.isArray(d.changes))throw Error('领土变化须为数组');
   for(const c of d.changes){
@@ -100,6 +134,7 @@ export function parseShots(shots:HistoryShot[]|undefined,start:string,end:string
    throw Error('无效的运镜帧数 '+cursor);
   if(s.arrival!==undefined&&(![s.arrival?.x,s.arrival?.y,s.arrival?.scale].every(Number.isFinite)||s.arrival.scale<=0))
    throw Error('无效的过渡镜头 '+cursor);
+  if(s.inset!==undefined)validateInset(s.inset);
   const e=s.entry;
   if(e?.pin!==undefined&&(!Number.isInteger(e.pin?.slot)||e.pin.slot<0||e.pin.slot>=eventLetters.length||
    !Number.isFinite(e.pin.angle)||(e.pin.kind!==undefined&&!isEventKind(e.pin.kind))))throw Error('无效的事件指针 '+cursor);

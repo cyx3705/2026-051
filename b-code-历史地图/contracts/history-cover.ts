@@ -3,19 +3,27 @@ import {DEG,GlobeCamera,lonLatToMercator} from '../../b-code-共享组件/media/
 import type {HistoricalTimeline} from './project.js';
 
 type MapShot=FrameConfig&{photoDate:string;bearing:number;sunLonFromScene:false};
-export const westwardCoverDate='1849-01-01';
+type Pose=[lon:number,lat:number,scale:number];
+export type HistoryCover={date:string;region:string;kicker:string;wide:Pose;narrow:Pose};
+export function validCover(c:HistoryCover){
+ const pose=(p:Pose)=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)&&
+  Math.abs(p[0])<=180&&Math.abs(p[1])<=85&&p[2]>0;
+ return c&&typeof c.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(c.date)&&Number.isFinite(Date.parse(c.date))&&
+  new Date(c.date).toISOString().slice(0,10)===c.date&&pose(c.wide)&&pose(c.narrow)&&
+  [c.region,c.kicker].every(s=>typeof s==='string'&&s.trim()&&s.length<=80);
+}
 
 // Compose each ratio around the continent. The tighter width needs a
 // different globe pose, not a cut through the coast or the title.
-export function westwardCamera(width:number,height:number){
- const wide=width/height>=1.55;
- return {...lonLatToMercator((wide?-70.2:-70)*DEG,38*DEG),scale:(wide?4910:6260)*1080/height};
+export function coverCamera(cover:HistoryCover,width:number,height:number){
+ const [lon,lat,scale]=width/height>=1.55?cover.wide:cover.narrow;
+ return {...lonLatToMercator(lon*DEG,lat*DEG),scale:scale*1080/height};
 }
 
-export function westwardPlate(width:number,sunLon:number,height=1080){
- const camera=westwardCamera(width,height);
+export function coverPlate(cover:HistoryCover,width:number,sunLon:number,height=1080){
+ const camera=coverCamera(cover,width,height);
  const shot:MapShot={
-  width,height,camera,photoDate:westwardCoverDate,bearing:0,projection:'globe',globePitch:0,
+  width,height,camera,photoDate:cover.date,bearing:0,projection:'globe',globePitch:0,
   globeLighting:'solar',globeAtmosphere:true,sunLon,sunLonFromScene:false,displayQuality:2,
   terrainFractal:true,crossSamples:true,contourDetail:true,
   layers:{height:true,landscape:true,water:true,borders:true,regionFill:true,
@@ -24,8 +32,8 @@ export function westwardPlate(width:number,sunLon:number,height=1080){
  return shot;
 }
 
-export function westwardLettering(t:HistoricalTimeline){
- return {title:t.sidebar?.title??t.title,subject:t.opening?.subtitle??'美国西进运动',
+export function coverLettering(t:HistoricalTimeline){
+ return {title:t.sidebar?.title??t.title,subject:t.opening?.subtitle??'',
   years:t.startDate.slice(0,4)+' — '+t.endDate.slice(0,4)};
 }
 
@@ -43,7 +51,7 @@ export function coverGrid(camera:Camera,width:number,height:number){
    }else path=[];
   }
  }
- for(let lon=-180;lon<=30;lon+=15)line(lon,-30,0,.5,240);
- for(let lat=-15;lat<=75;lat+=15)line(-180,lat,.5,0,420);
+ for(let lon=-180;lon<180;lon+=15)line(lon,-85,0,.5,340);
+ for(let lat=-75;lat<=75;lat+=15)line(-180,lat,.5,0,720);
  return grid;
 }

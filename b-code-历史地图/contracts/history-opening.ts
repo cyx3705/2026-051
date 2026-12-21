@@ -1,13 +1,13 @@
 import type {Camera} from '../../b-code-共享组件/media/src/engine-types.js';
 import {DEG,EARTH_R,lonLatToMercator,wrapLon} from '../../b-code-共享组件/media/src/globe-math.js';
 import {fly} from '../../b-code-共享组件/media/contracts/camera-motion.js';
-import {westwardCamera,westwardCoverDate} from './westward-cover.js';
+import {coverCamera,validCover,type HistoryCover} from './history-cover.js';
 import type {HistoricalTimeline} from './project.js';
 import {creditsFrames,creditsStage} from './history-credits.js';
 
 export interface HistoryOpening {
  enabled?:boolean;
- cover?:'westward';
+ cover?:HistoryCover;
  duration?:number;
  subtitle?:string;
  titleSide?:'auto'|'left'|'right';
@@ -17,7 +17,7 @@ export function parseOpening(value:HistoryOpening|undefined){
  if(value===undefined)return;
  if(!value||typeof value!=='object'||Array.isArray(value)||
    (value.enabled!==undefined&&typeof value.enabled!=='boolean')||
-   (value.cover!==undefined&&value.cover!=='westward')||
+   (value.cover!==undefined&&!validCover(value.cover))||
    (value.duration!==undefined&&(!Number.isFinite(value.duration)||value.duration<2||value.duration>60))||
    (value.subtitle!==undefined&&(typeof value.subtitle!=='string'||!value.subtitle.trim()||value.subtitle.length>36))||
    (value.titleSide!==undefined&&!['auto','left','right'].includes(value.titleSide)))
@@ -62,7 +62,7 @@ export function filmPosition(t:HistoricalTimeline,time:number){
  const cover=t.opening?.cover;
  // Only the visible globe carries the plate date. Wait until the political
  // ink has completely dissolved before seeking back to the opening event.
- const presentation=cover==='westward'?{
+ const presentation=cover?{
   light:1,title:1-ramp(3.3,4.95),ornament:1-ramp(3.5,5.4),
   dates:1-ramp(3,4.55),shade:1-ramp(3.6,6.1),
   fields:1-ramp(2.65,4.35)+ramp(5.5,7.5)
@@ -73,7 +73,7 @@ export function filmPosition(t:HistoricalTimeline,time:number){
   fields:ramp(5.5,7.5)
  };
  const opening={
-  ...presentation,u,cover,coverDate:cover&&u<4.8?westwardCoverDate:undefined,
+  ...presentation,u,cover,coverDate:cover&&u<4.8?cover.date:undefined,
   cities:ramp(6.05,7.65),panel:ramp(7.65,8.95),
   dock:ramp(5.7,7.65),hud:ramp(7.4,8.05)
  };
@@ -92,7 +92,7 @@ export function titleSide(t:HistoricalTimeline,first:Camera){
 export function openingCamera(t:HistoricalTimeline,first:Camera,stage:OpeningStage,[w,h]=t.resolution){
  if(stage.cover){
   const progress=.34*Math.min(1,stage.u/8.96)+.66*ease((stage.u-2.55)/6.41);
-  return fly(westwardCamera(w,h),first,progress);
+  return fly(coverCamera(stage.cover,w,h),first,progress);
  }
  const [west,south,east,north]=t.direction?.windows[0]??t.viewBounds;
  const a=lonLatToMercator(west*DEG,south*DEG),b=lonLatToMercator(east*DEG,north*DEG);

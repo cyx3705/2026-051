@@ -5,13 +5,13 @@ import {filmPosition,filmDuration,openingFrames,openingCamera,type OpeningStage}
 import {drawCredits,drawOpening,openingBlend} from './history-opening.js';
 import {creditsFrames,type CreditsStage} from '../contracts/history-credits.js';
 import {ensureRenderSurface} from '../../../2026-052-NomosCore/b-code-图引擎/src/render-surface.js';
-import {westwardPlate} from '../contracts/westward-cover.js';
+import {coverPlate} from '../contracts/history-cover.js';
 import {drawMapHud} from '../../b-code-共享组件/map/index.js';
 import {journeyAt,journeyTime,type JourneyFrame} from '../contracts/journey.js';
 import {createInsetLibrary,drawInset,type PreparedInset} from './inset.js';
 import {eventIllustrations,insetLookahead,insetTrack} from './history-insets.js';
 import {drawJourney} from './history-caption.js';
-import {prepareSidebar,projectSidebar} from './sidebar-assets.js';
+import {prepareSidebar} from './sidebar-assets.js';
 import {mountSidebar,restoreSidebar} from './sidebar-editor.js';
 import {mountHistoryMusic} from './history-music.js';
 import type {FrameConfig,VideoRenderAPI,ViewSettings} from '../../b-code-共享组件/media/src/engine-types.js';
@@ -19,9 +19,9 @@ import {DEG,GlobeCamera,lonLatToMercator,mercatorToLonLat} from '../../../2026-0
 import {DISPLAY_QUALITY_MIN, DISPLAY_QUALITY_MAX, normalizeDisplayQuality} from '../../../2026-052-NomosCore/b-code-图引擎/src/field-precision.js';
 import {createSettledHud,hudGroundScale} from '../src/viewer-runtime.js';
 import type {MapFieldStyle} from '../../../2026-052-NomosCore/b-code-图引擎/contracts/mode-plugin.js';
-import {isWestward,westwardId} from '../contracts/westward.js';
+import {usesUsLand} from '../contracts/westward.js';
 import {createTerritoryEffects} from './history-changes.js';
-import {loadHistoryFootprints,loadLandLayer} from './north-america.js';
+import {fieldLegend,loadHistoryFootprints,loadLandLayer} from './north-america.js';
 import {meterShot} from '../../b-code-拍照模式/contracts/film-lighting.js';
 import {landViews,type LandView,calendarDayMs,historicalDateAt,historicalEventsAt,parseHistoricalProject,loadHistoricalProject,type HistoryProjectInfo,type HistoricalTimeline} from '../contracts/project.js';
 import type {NomosMap,MapViewSettings} from '../../../2026-052-NomosCore/b-code-图引擎/src/index.js';
@@ -107,7 +107,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
   f.ctx.save();
   if(opening)f.ctx.globalAlpha*=opening.panel;
   drawJourney(f.ctx,loaded.timeline,cue,f.globe,f.globeFrame,f.width,f.height,!!f.state.eventsOverlay,
-   !!f.state.regionFill,style.legend,undefined,undefined,f.state.eventFrame);
+   !!f.state.regionFill,fieldLegend(style,loaded.timeline),undefined,undefined,f.state.eventFrame);
   f.ctx.restore();
  });
  return {
@@ -116,7 +116,7 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
    const {payload:timeline}=await loadHistoricalProject(input,()=>queryHistoricalEvents(signal));
    if(timeline.direction&&!timeline.shots)throw Error('请通过历史地图宿主加载已编排的镜头表');
    const {eventImages,historySidebar,exportFrames,...mapConfig}=config;
-   timeline.sidebar=await prepareSidebar(historySidebar??projectSidebar(timeline));
+   timeline.sidebar=await prepareSidebar(historySidebar??timeline.sidebar);
    const view=historicalFrameView(mapConfig);
    if(timeline.opening?.cover){
     // The deterministic map keeps its last render settings. Always restore
@@ -131,14 +131,13 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
     view.globeAtmosphere??=base.globeAtmosphere;
    }
    const requested=(config as FrameConfig&{landView?:LandView}).landView;
-   if(isWestward(timeline))
-    timeline.landView=requested&&landViews.includes(requested)?requested:timeline.landView??'changes';
-   const westward=isWestward(timeline);
-   const home=timeline.direction?.home??(westward?'USA':undefined);
-   const footprints=home?loadHistoryFootprints(signal,!westward):undefined;
-   const showLand=westward&&timeline.landView!=='off'&&(view.layers?.regionFill??map.renderer.state.regionFill);
+   const usLand=usesUsLand(timeline);
+   if(usLand)timeline.landView=requested&&landViews.includes(requested)?requested:timeline.landView??'changes';
+   const home=timeline.direction?.home;
+   const footprints=home?loadHistoryFootprints(signal,!usLand):undefined;
+   const showLand=usLand&&timeline.landView!=='off'&&(view.layers?.regionFill??map.renderer.state.regionFill);
    const shot=frameHistoricalMap(timeline,config.width,config.height,config.camera);
-   const [areas,land]=await Promise.all([footprints,showLand?loadLandLayer(signal,style,footprints):undefined,
+   const [areas,land]=await Promise.all([footprints,showLand?loadLandLayer(signal,style,timeline,footprints):undefined,
     document.fonts.ready,logo.decode()]);
    const lighting=historicalFilmLighting(timeline,shot.camera,home?areas?.[home]:undefined);
    const offset=openingFrames(timeline);
@@ -161,14 +160,14 @@ export function createHistoricalRenderer(map:NomosMap,signal:AbortSignal,style:M
    }
    opening=position.opening;
    const upcoming=lookahead?.(bodyFrame);
-   if(upcoming)void inserts.prepare(upcoming,height,view).catch(()=>{});
+   if(upcoming)void inserts.prepare(upcoming).catch(()=>{});
    cue=journeyAt(timeline,bodyTime);
    const date=opening?.coverDate??cue?.date??historicalDateAt(timeline,bodyTime);
    if(map.renderer.state.historyDate!==date)await map.seekHistoryDate(date,signal);
    const item=opening?undefined:windowAt?.(cue);
-   picture=item?await inserts.prepare(item,height,view):undefined;
+   picture=item?await inserts.prepare(item):undefined;
    const camera=opening?openingCamera(timeline,shot.camera,opening,[width,height]):cue?.camera??shot.camera;
-   const plate=opening?.coverDate?westwardPlate(width,view.sunLon,height):undefined;
+   const plate=opening?.coverDate&&opening.cover?coverPlate(opening.cover,width,view.sunLon,height):undefined;
    const shotView=opening?{...view,...plate,blend:openingBlend({...map.renderer.state.blend,...view.blend},opening)}:view;
    const frameIndex=credits?openingFrames(timeline)+bodyFrame:index;
    const surface=await map.renderFrame({...shotView,width,height,camera,videoFrame:{index:frameIndex,fps:timeline.fps}});
@@ -265,7 +264,10 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
  if(shots){
   const lookup=new Map(options.project.payload.events?.map(e=>[e.id,e]));
   event.replaceChildren(...shots.filter(s=>s.phase==='read').map(s=>new Option(s.date+' '+(s.heading||lookup.get(s.ids[0])?.title||''),s.ids[0])));
-  if(isWestward(payload)&&lookup.has('westward-treaty-greenville'))event.value='westward-treaty-greenville';
+  if(payload.direction?.slice){
+   event.value=payload.direction.slice.eventId;
+   seconds.value=String(payload.direction.slice.seconds);
+  }
  }
  exportButton.onclick=()=>submit();
  clipButton.onclick=()=>{if(seconds.reportValidity()&&event.value)void submit({eventId:event.value,seconds:seconds.valueAsNumber});};
@@ -283,7 +285,8 @@ function mountHistoricalTimeline(panel:HTMLElement,options:{
    const {signal}=controller;
    signal.throwIfAborted();
    // Get the ticket even when the mode closes during submission, then cancel it.
-   let task=await callTool<HistoryTask>(tools.export,{project:{...options.project,payload},view,slice,musicClipId:music.clipId()});
+   const source=payload.topicId?{id:payload.topicId}:{project:{...options.project,payload}};
+   let task=await callTool<HistoryTask>(tools.export,{...source,view,slice,musicClipId:music.clipId()});
    const {taskId}=task;
    const stop=()=>{
     if(!signal.aborted)cancel.disabled=true;
@@ -397,9 +400,8 @@ export function mountHistoricalEditor(panel:HTMLElement,options:{
    if(controller.signal.aborted)return;
    const project=await loadHistoricalProject(raw,()=>queryHistoricalEvents(controller.signal));
    if(controller.signal.aborted)return;
-   if(!project.payload.topicId&&topic.id===westwardId&&isWestward(project.payload))project.payload.topicId=westwardId;
    if(project.payload.topicId!==topic.id||project.payload.regionCountry!==id)throw Error('专题与所选国家不符');
-   project.payload.sidebar=await prepareSidebar(projectSidebar(project.payload));
+   project.payload.sidebar=await prepareSidebar(project.payload.sidebar);
    const originalSidebar=project.payload.sidebar;
    const warning=await restoreSidebar(project.payload);
    if(controller.signal.aborted)return;

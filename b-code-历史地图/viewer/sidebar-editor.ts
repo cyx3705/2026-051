@@ -2,7 +2,7 @@ import {callTool} from '../../b-code-共享组件/contracts/tool-client.js';
 import {historyTools} from '../../b-code-共享组件/media/contracts/studio-tools.js';
 import {paragraph,sidebarAt,sidebarTextLimit,type HistorySidebar,type SidebarFlag} from '../contracts/history-sidebar.js';
 import {journeyAt,journeyTime} from '../contracts/journey.js';
-import {isWestward} from '../contracts/westward.js';
+import {westwardId} from '../contracts/westward.js';
 import type {HistoricalTimeline} from '../contracts/project.js';
 import {drawSidebarFlag,drawSidebarText} from './history-caption.js';
 import {prepareSidebar} from './sidebar-assets.js';
@@ -10,7 +10,7 @@ import {readPicture} from './inset.js';
 
 function storageKey(t:HistoricalTimeline){
  // The original westward project shipped with the working title in its storage key.
- const westward=isWestward(t)&&t.direction?.home==='USA'&&t.title==='昭昭天命';
+ const westward=t.topicId===westwardId&&t.direction?.home==='USA'&&t.title==='昭昭天命';
  return 'nomos.sidebar.v1.'+JSON.stringify([t.direction?.home,westward?'美国西进':t.topicId??t.title,t.startDate,t.endDate]);
 }
 export async function restoreSidebar(t:HistoricalTimeline){

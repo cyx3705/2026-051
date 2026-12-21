@@ -1,15 +1,15 @@
 import type {Camera} from '../../b-code-共享组件/media/src/engine-types.js';
 import type {OpeningStage} from '../contracts/history-opening.js';
 import type {HistoricalTimeline} from '../contracts/project.js';
-import {coverGrid,westwardLettering,westwardCoverDate} from '../contracts/westward-cover.js';
+import {coverGrid,coverLettering} from '../contracts/history-cover.js';
 
 type Context=CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D;
 
 // Printed over the live globe. All map colours remain in the host fields.
-export function drawWestwardCover(c:Context,t:HistoricalTimeline,
+export function drawHistoryCover(c:Context,t:HistoricalTimeline,
  stage:OpeningStage,camera:Camera,w:number,h:number,left=0,right=w){
- if(!stage.shade)return;
- const {title,subject,years}=westwardLettering(t);
+ if(!stage.shade||!stage.cover)return;
+ const {title,subject,years}=coverLettering(t);
  c.save();
  c.globalAlpha=stage.shade;
  const shade=c.createLinearGradient(w*.34,0,w,0);
@@ -72,7 +72,7 @@ export function drawWestwardCover(c:Context,t:HistoricalTimeline,
  }
  compass(wide?237:127);
  c.globalAlpha=stage.dates;
- spaced('MANIFEST DESTINY',cx,wide?356:237,wide?39:30,wide?9:6,span*.89,gold);
+ spaced(stage.cover.kicker,cx,wide?356:237,wide?39:30,wide?9:6,span*.89,gold);
  c.globalAlpha=stage.title;
  if(wide)spaced(title,cx,538,220,7,span,ivory,700);
  else{
@@ -90,6 +90,6 @@ export function drawWestwardCover(c:Context,t:HistoricalTimeline,
  c.save();c.translate(left,h);c.scale(unit,unit);c.globalAlpha=stage.coverDate?stage.fields:0;
  c.textAlign='left';c.fillStyle=ivory;c.font='italic 32px Georgia';c.fillText('MapLab',64,-63);
  c.fillStyle=gold;c.fillRect(202,-78,1.5,30);
- c.font='25px '+serif;c.fillText('北美洲   /   '+westwardCoverDate.replaceAll('-','.'),227,-62);
+ c.font='25px '+serif;c.fillText(stage.cover.region+'   /   '+stage.cover.date.replaceAll('-','.'),227,-62);
  c.restore();
 }
